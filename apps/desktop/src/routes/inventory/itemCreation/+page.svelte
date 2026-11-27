@@ -1,5 +1,150 @@
-<script>
-  let itemType = "single";
+<script lang="ts">
+  import { invoke } from "@tauri-apps/api/core";
+
+  // Types
+
+  type NewItem = {
+    id: number; 
+    sku: string | null;
+    name: string;
+    cost: number | null;
+    price: number | null;
+    quantity: number | null;
+    discountId: number | null;
+    taxClassId: number | null;
+    vendorId: number | null;
+  };
+
+  //  Form state 
+  
+  let itemType = $state("single");
+  let name = $state("");
+  let quantity = $state<number | null>(null);
+  let sku = $state("");
+  let price = $state<number | null>(null);
+  let discountId = $state<number | null>(null);
+  let taxClassId = $state<number | null>(null);
+  let cost = $state<number | null>(null);
+  let vendorId = $state<number | null>(null);
+
+  //  Page status 
+  let saving = $state(false);
+  let error = $state<string | null>(null);
+  let message = $state<string | null>(null);
+
+  //  Helpers 
+
+  function toNumberOrNull(value: number | null | undefined): number | null {
+    return typeof value === "number" && !Number.isNaN(value) ? value : null;
+  }
+
+  // for invoke() (checking if in a tauri browser)
+  function inTauri(): boolean {
+    return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  }
+
+  // checks for existing id
+  async function idExists(command: string, id: number): Promise<boolean> {
+    const rows = await invoke<{ id: number }[]>(command);
+    return rows.some((row) => row.id === id);
+  }
+
+  function resetForm() {
+    name = "";
+    sku = "";
+    quantity = null;
+    price = null;
+    cost = null;
+    discountId = null;
+    taxClassId = null;
+    vendorId = null;
+  }
+
+  function cancel() {
+    history.back();
+  }
+
+  //  Saving 
+  async function save(event: SubmitEvent) {
+
+    event.preventDefault();
+    if (saving) return;
+
+    error = null;
+    message = null;
+
+    if (!inTauri()) {
+      error = "Saving only works inside the Tauri window (deno task tauri dev).";
+      return;
+    }
+
+    const trimmedName = name.trim();
+    if (trimmedName === "") {
+      error = "Item name is required.";
+      return;
+    }
+
+    const priceValue = toNumberOrNull(price);
+    const costValue = toNumberOrNull(cost);
+    const quantityValue = toNumberOrNull(quantity) ?? 0;
+    const discount = toNumberOrNull(discountId);
+    const taxClass = toNumberOrNull(taxClassId);
+    const vendor = toNumberOrNull(vendorId);
+
+    if ((priceValue ?? 0) < 0 || (costValue ?? 0) < 0) {
+      error = "Price and cost cannot be negative.";
+      return;
+    }
+    if (!Number.isInteger(quantityValue) || quantityValue < 0) {
+      error = "Quantity must be a whole number, 0 or more.";
+      return;
+    }
+    for (const id of [discount, taxClass, vendor]) {
+      if (id !== null && (!Number.isInteger(id) || id < 1)) {
+        error = "IDs must be whole numbers, 1 or more.";
+        return;
+      }
+    }
+
+    saving = true;
+    try {
+      // Check that each ID the user typed exists before saving.
+      if (discount !== null && !(await idExists("read_discount", discount))) {
+        error = `Discount ID ${discount} does not exist.`;
+        return;
+      }
+      if (taxClass !== null && !(await idExists("read_tax_class", taxClass))) {
+        error = `Tax class ID ${taxClass} does not exist.`;
+        return;
+      }
+      if (vendor !== null && !(await idExists("read_vendor", vendor))) {
+        error = `Vendor ID ${vendor} does not exist.`;
+        return;
+      }
+
+      const item: NewItem = {
+        id: 0,
+        sku: sku.trim() || null, // empty SKU is saved as empty (null) for now(to change possibly ask Nico)
+        name: trimmedName,
+        cost: costValue,
+        price: priceValue,
+        quantity: quantityValue,
+        discountId: discount,
+        taxClassId: taxClass,
+        vendorId: vendor,
+      };
+
+      // Rust's create_item takes one argument named `item`.
+      await invoke("create_item", { item });
+
+      message = `Item "${trimmedName}" was saved successfully.`;
+      resetForm();
+    } catch (e) {
+      error = "Could not save the item: " + String(e);
+    } finally {
+      saving = false;
+    }
+  }
 </script>
 
 <svelte:head>
@@ -8,13 +153,23 @@
 
 <div class="page">
   <main class="content">
-    <form class="item-form">
+    <form class="item-form" onsubmit={save}>
+      <!--  Status messages  -->
+      {#if error}
+        <p class="banner error" role="alert">{error}</p>
+      {/if}
+      {#if message}
+        <p class="banner success" role="status">{message}</p>
+      {/if}
+
+      <!--  Name and type  -->
       <div class="top-fields">
         <input
           class="description-input"
           placeholder="Description / Item name"
           aria-label="Item name"
           required
+          bind:value={name}
         />
 
         <label class="type-field">
@@ -26,14 +181,20 @@
       </div>
 
       <div class="form-grid">
-        <!-- Left column -->
+        <!-- ===== Left column ===== -->
         <div class="left-column">
           <section class="panel">
             <h2>Add Inventory</h2>
 
             <div class="row">
               <label for="quantity">Add Qty.</label>
-              <input id="quantity" type="number" min="0" step="1" />
+              <input
+                id="quantity"
+                type="number"
+                min="0"
+                step="1"
+                bind:value={quantity}
+              />
             </div>
           </section>
 
@@ -47,12 +208,12 @@
 
             <div class="row">
               <label for="sku">SKU</label>
-              <input id="sku" placeholder="SKU (optional)" />
+              <input id="sku" placeholder="SKU (optional)" bind:value={sku} />
             </div>
           </section>
         </div>
 
-        <!-- Middle column -->
+        <!-- ===== Middle column ===== -->
         <div class="middle-column">
           <section class="panel">
             <h2>Pricing</h2>
@@ -73,6 +234,7 @@
                   step="0.01"
                   placeholder="0.00"
                   aria-label="Selling price"
+                  bind:value={price}
                 />
               </span>
             </div>
@@ -84,6 +246,7 @@
                 type="number"
                 min="1"
                 placeholder="Discount ID (optional)"
+                bind:value={discountId}
               />
             </div>
 
@@ -94,6 +257,7 @@
                 type="number"
                 min="1"
                 placeholder="Tax class ID (optional)"
+                bind:value={taxClassId}
               />
             </div>
           </section>
@@ -112,6 +276,7 @@
                   min="0"
                   step="0.01"
                   placeholder="0.00"
+                  bind:value={cost}
                 />
               </span>
             </div>
@@ -123,15 +288,19 @@
                 type="number"
                 min="1"
                 placeholder="Vendor ID (optional)"
+                bind:value={vendorId}
               />
             </div>
           </section>
         </div>
       </div>
 
+      <!--  Buttons  -->
       <div class="form-actions">
-        <button class="cancel-button" type="button">Cancel</button>
-        <button class="save-button" type="button">Save Item</button>
+        <button class="cancel-button" type="button" onclick={cancel}>Cancel</button>
+        <button class="save-button" type="submit" disabled={saving}>
+          {saving ? "Saving…" : "Save Item"}
+        </button>
       </div>
     </form>
   </main>
@@ -167,6 +336,30 @@
     background: #367fca;
     font: inherit;
     cursor: pointer;
+  }
+
+  .save-button:disabled {
+    background: #9db9d9;
+    cursor: not-allowed;
+  }
+
+  /* Status messages */
+  .banner {
+    margin: 0 0 14px;
+    padding: 10px 12px;
+    border-radius: 3px;
+  }
+
+  .banner.error {
+    background: #fdecea;
+    color: #b00020;
+    border: 1px solid #f5c2c0;
+  }
+
+  .banner.success {
+    background: #e8f5e9;
+    color: #1b5e20;
+    border: 1px solid #b7dfb9;
   }
 
   /* Top fields */
@@ -212,7 +405,11 @@
   }
 
   .left-column,
-  .middle-column,
+  .middle-column {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
 
   /* Panels */
   .panel {

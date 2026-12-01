@@ -181,10 +181,7 @@ pub(crate) fn delete_complete_service_order(id: i64) -> Result<(), String> {
 }
 
 /// Reads the item, labour and assembly lines of `order`.
-fn with_lines(
-  connection: &Connection,
-  order: ServiceOrder,
-) -> Result<CompleteServiceOrder, Error> {
+fn with_lines(connection: &Connection, order: ServiceOrder) -> Result<CompleteServiceOrder, Error> {
   Ok(CompleteServiceOrder {
     items: read_lines(connection, order.id, "item", |row| {
       Ok(ServiceOrderItemLine {

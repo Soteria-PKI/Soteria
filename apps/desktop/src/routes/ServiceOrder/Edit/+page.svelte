@@ -153,6 +153,7 @@
       if (token !== loadToken) return;
       complete = found;
       draft = toDraft(found);
+      resetDates();
     } catch (e) {
       if (token !== loadToken) return;
       complete = draft = null;
@@ -166,6 +167,7 @@
     ++loadToken; // drop any in-flight load
     complete = blankOrder();
     draft = toDraft(complete);
+    resetDates();
     error = null;
     loading = false;
   }
@@ -204,15 +206,37 @@
   const quantityValid = (q: number | null) =>
     q !== null && Number.isInteger(q) && q >= 1;
 
+  // A date input holding something that isn't a real date (like 06-31) or is
+  // out of range reports its value as "", the same as an empty field. So the
+  // draft alone can't tell "cleared" from "invalid": ask the input itself.
+  type DateField = "dateCreated" | "dateDue";
+  let badDates = $state<Record<DateField, boolean>>({
+    dateCreated: false,
+    dateDue: false,
+  });
+  const checkDate = (field: DateField) => (e: Event) => {
+    badDates[field] = !(e.currentTarget as HTMLInputElement).validity.valid;
+  };
+  const resetDates = () => {
+    badDates = { dateCreated: false, dateDue: false };
+  };
+  const MAX_DATE = "9999-12-31";
+
+  // An invalid date counts as a change, so Save/Discard stay visible (Save
+  // disabled) instead of vanishing because the field reads as "".
   const dirty = $derived(
     !!complete &&
       !!draft &&
-      JSON.stringify(draft) !== JSON.stringify(toDraft(complete)),
+      (badDates.dateCreated ||
+        badDates.dateDue ||
+        JSON.stringify(draft) !== JSON.stringify(toDraft(complete))),
   );
   // date_created is the only NOT NULL column.
   const valid = $derived(
     !!draft &&
       draft.dateCreated.trim() !== "" &&
+      !badDates.dateCreated &&
+      !badDates.dateDue &&
       draft.lines.every((l) => quantityValid(l.quantity)),
   );
 
@@ -291,7 +315,7 @@
       await invoke("update_complete_service_order", {
         order: toInput(order.id, draft),
       });
-      await load(order.id); // re-read so the page reflects what was saved
+      await goto("/ServiceOrder");
     } catch (e) {
       saveError = e instanceof Error ? e.message : String(e);
     } finally {
@@ -327,16 +351,30 @@
             <dd>
               <input
                 class="form-input"
-                class:field-missing={draft.dateCreated.trim() === ""}
+                class:field-missing={draft.dateCreated.trim() === "" ||
+                  badDates.dateCreated}
                 type="date"
+                max={MAX_DATE}
                 bind:value={draft.dateCreated}
+                oninput={checkDate("dateCreated")}
+                onchange={checkDate("dateCreated")}
+                onblur={checkDate("dateCreated")}
                 required
               />
             </dd>
 
             <dt class="input-label">Due date</dt>
             <dd>
-              <input class="form-input" type="date" bind:value={draft.dateDue} />
+              <input
+                class="form-input"
+                class:field-missing={badDates.dateDue}
+                type="date"
+                max={MAX_DATE}
+                bind:value={draft.dateDue}
+                oninput={checkDate("dateDue")}
+                onchange={checkDate("dateDue")}
+                onblur={checkDate("dateDue")}
+              />
             </dd>
 
             <dt class="input-label">Employee</dt>
@@ -502,7 +540,10 @@
                 type="button"
                 class="btn btn-secondary"
                 disabled={saving}
-                onclick={() => (draft = toDraft(complete!))}
+                onclick={() => {
+                  draft = toDraft(complete!);
+                  resetDates();
+                }}
               >
                 Discard
               </button>

@@ -1,5 +1,8 @@
 pub mod backend;
-pub use backend::db::{database_connection::connect_database, tables::crud_tables};
+pub use backend::db::{
+  database_connection::connect_database,
+  tables::{complete_service_order, crud_tables},
+};
 use std::fs;
 use tauri::Manager;
 
@@ -19,7 +22,12 @@ pub fn run() {
     })
     .invoke_handler(tauri_handler! {
       appointment, assembly, category, customer, discount, employee, item, item_box,
-      labour, purchase_order, service_order, sale, service, tag, tax_class, vendor
+      labour, purchase_order, service_order, sale, service, tag, tax_class, vendor;
+      complete_service_order::read_complete_service_order,
+      complete_service_order::read_one_complete_service_order,
+      complete_service_order::create_complete_service_order,
+      complete_service_order::update_complete_service_order,
+      complete_service_order::delete_complete_service_order,
     })
     .run(tauri::generate_context!())
     .expect("error while running tauri application");

@@ -4,63 +4,122 @@
   import { goto } from "$app/navigation";
   import { invoke } from "@tauri-apps/api/core";
   import type { ServiceOrder } from "$lib/types/ServiceOrder";
+  import type { CompleteServiceOrder } from "$lib/types/CompleteServiceOrder";
   import type { Item } from "$lib/types/Item";
+  import type { Labour } from "$lib/types/Labour";
+  import type { Assembly } from "$lib/types/Assembly";
   import type { Employee } from "$lib/types/Employee";
   import type { Customer } from "$lib/types/Customer";
 
   // /ServiceOrder/Edit?id=<id> edits an existing order;
   // /ServiceOrder/Edit (no id) creates a new one.
 
+  // One item, labour or assembly on the order. `name` and `sku` are only for
+  // display.
+  type LineKind = "item" | "labour" | "assembly";
+  type Line = {
+    kind: LineKind;
+    id: number;
+    name: string;
+    sku: string | null;
+    quantity: number | null; // null while the quantity input is empty
+  };
+
+  const KIND_LABEL: Record<LineKind, string> = {
+    item: "Item",
+    labour: "Labour",
+    assembly: "Assembly",
+  };
+
   // Editable copy of the order: the fields on the Figma create/edit screen.
   // Dates and notes are "" while empty so they can bind to inputs.
   type Draft = {
-    itemId: number | null;
     dateCreated: string;
     dateDue: string;
     employeeId: number | null;
     customerId: number | null;
     notesInternal: string;
     notesReceipt: string;
+    lines: Line[];
   };
 
   const today = () => new Date().toISOString().slice(0, 10);
 
-  const blankOrder = (): ServiceOrder => ({
-    id: 0,
-    dateCreated: today(),
-    dateDue: null,
-    employeeId: null,
-    customerId: null,
-    notesReceipt: null,
-    notesInternal: null,
-    itemId: null,
-    labourId: null,
-    assemblyId: null,
+  const blankOrder = (): CompleteServiceOrder => ({
+    serviceOrder: {
+      id: 0,
+      dateCreated: today(),
+      dateDue: null,
+      employeeId: null,
+      customerId: null,
+      notesReceipt: null,
+      notesInternal: null,
+    },
+    items: [],
+    labours: [],
+    assemblies: [],
   });
 
-  const toDraft = (o: ServiceOrder): Draft => ({
-    itemId: o.itemId,
-    dateCreated: o.dateCreated ?? "",
-    dateDue: o.dateDue ?? "",
-    employeeId: o.employeeId,
-    customerId: o.customerId,
-    notesInternal: o.notesInternal ?? "",
-    notesReceipt: o.notesReceipt ?? "",
+  // Items, then labour, then assemblies, each sorted by name by the backend.
+  const toLines = (c: CompleteServiceOrder): Line[] => [
+    ...c.items.map(({ item, quantity }) => ({
+      kind: "item" as const,
+      id: item.id,
+      name: item.name,
+      sku: item.sku,
+      quantity,
+    })),
+    ...c.labours.map(({ labour, quantity }) => ({
+      kind: "labour" as const,
+      id: labour.id,
+      name: labour.name,
+      sku: labour.sku,
+      quantity,
+    })),
+    ...c.assemblies.map(({ assembly, quantity }) => ({
+      kind: "assembly" as const,
+      id: assembly.id,
+      name: assembly.name,
+      sku: assembly.sku,
+      quantity,
+    })),
+  ];
+
+  const toDraft = (c: CompleteServiceOrder): Draft => ({
+    dateCreated: c.serviceOrder.dateCreated ?? "",
+    dateDue: c.serviceOrder.dateDue ?? "",
+    employeeId: c.serviceOrder.employeeId,
+    customerId: c.serviceOrder.customerId,
+    notesInternal: c.serviceOrder.notesInternal ?? "",
+    notesReceipt: c.serviceOrder.notesReceipt ?? "",
+    lines: toLines(c),
   });
 
-  // Fields not on the form (labour, assembly) are kept as they were.
-  const toServiceOrder = (base: ServiceOrder, d: Draft): ServiceOrder => ({
-    ...base,
-    itemId: d.itemId,
-    dateCreated: d.dateCreated,
-    dateDue: d.dateDue.trim() || null,
-    employeeId: d.employeeId,
-    customerId: d.customerId,
-    notesInternal: d.notesInternal.trim() || null,
-    notesReceipt: d.notesReceipt.trim() || null,
-  });
+  // Body of create_complete_service_order / update_complete_service_order.
+  const toInput = (id: number, d: Draft) => {
+    const linesOf = (kind: LineKind) =>
+      d.lines
+        .filter((l) => l.kind === kind)
+        .map((l) => ({ id: l.id, quantity: l.quantity }));
+    const serviceOrder: ServiceOrder = {
+      id,
+      dateCreated: d.dateCreated,
+      dateDue: d.dateDue.trim() || null,
+      employeeId: d.employeeId,
+      customerId: d.customerId,
+      notesInternal: d.notesInternal.trim() || null,
+      notesReceipt: d.notesReceipt.trim() || null,
+    };
+    return {
+      serviceOrder,
+      items: linesOf("item"),
+      labours: linesOf("labour"),
+      assemblies: linesOf("assembly"),
+    };
+  };
 
-  let order = $state<ServiceOrder | null>(null);
+  let complete = $state<CompleteServiceOrder | null>(null);
+  const order = $derived(complete?.serviceOrder ?? null);
   let draft = $state<Draft | null>(null);
   let loading = $state(true);
   let error = $state<string | null>(null);
@@ -69,6 +128,8 @@
   let savedMessage = $state<string | null>(null);
 
   let items = $state<Item[]>([]);
+  let labours = $state<Labour[]>([]);
+  let assemblies = $state<Assembly[]>([]);
   let employees = $state<Employee[]>([]);
   let customers = $state<Customer[]>([]);
 
@@ -84,16 +145,17 @@
     error = null;
     try {
       if (!Number.isInteger(id)) throw new Error("Invalid service order id");
-      const found = await invoke<ServiceOrder | null>("read_one_service_order", {
-        id,
-      });
+      const found = await invoke<CompleteServiceOrder | null>(
+        "read_one_complete_service_order",
+        { id },
+      );
       if (!found) throw new Error(`Service order ${id} not found`);
       if (token !== loadToken) return;
-      order = found;
+      complete = found;
       draft = toDraft(found);
     } catch (e) {
       if (token !== loadToken) return;
-      order = draft = null;
+      complete = draft = null;
       error = e instanceof Error ? e.message : String(e);
     } finally {
       if (token === loadToken) loading = false;
@@ -102,8 +164,8 @@
 
   function initNew() {
     ++loadToken; // drop any in-flight load
-    order = blankOrder();
-    draft = toDraft(order);
+    complete = blankOrder();
+    draft = toDraft(complete);
     error = null;
     loading = false;
   }
@@ -124,31 +186,87 @@
   $effect(() => {
     Promise.all([
       invoke<Item[]>("read_item"),
+      invoke<Labour[]>("read_labour"),
+      invoke<Assembly[]>("read_assembly"),
       invoke<Employee[]>("read_employee"),
       invoke<Customer[]>("read_customer"),
     ])
-      .then(([i, e, c]) => {
+      .then(([i, l, a, e, c]) => {
         items = i;
+        labours = l;
+        assemblies = a;
         employees = e;
         customers = c;
       })
       .catch((e) => (saveError = String(e)));
   });
 
+  const quantityValid = (q: number | null) =>
+    q !== null && Number.isInteger(q) && q >= 1;
+
   const dirty = $derived(
-    !!order && !!draft && JSON.stringify(draft) !== JSON.stringify(toDraft(order)),
+    !!complete &&
+      !!draft &&
+      JSON.stringify(draft) !== JSON.stringify(toDraft(complete)),
   );
   // date_created is the only NOT NULL column.
-  const valid = $derived(!!draft && draft.dateCreated.trim() !== "");
+  const valid = $derived(
+    !!draft &&
+      draft.dateCreated.trim() !== "" &&
+      draft.lines.every((l) => quantityValid(l.quantity)),
+  );
+
+  // ---- Adding and removing lines ----------------------------------------
+
+  const lineKey = (kind: LineKind, id: number) => `${kind}:${id}`;
+
+  // Value of the "add" dropdown: "<kind>:<id>", or "".
+  let newLine = $state("");
+  let newLineQuantity = $state<number | null>(1);
+
+  // An item, labour or assembly already on the order can't be added twice.
+  const onOrder = $derived(
+    new Set(draft?.lines.map((l) => lineKey(l.kind, l.id)) ?? []),
+  );
+
+  const options = $derived<Record<LineKind, (Item | Labour | Assembly)[]>>({
+    item: items,
+    labour: labours,
+    assembly: assemblies,
+  });
+
+  function addLine() {
+    if (!draft || !newLine || !quantityValid(newLineQuantity)) return;
+    const [kind, rawId] = newLine.split(":") as [LineKind, string];
+    const id = Number(rawId);
+    const source = options[kind].find((o) => o.id === id);
+    if (!source || onOrder.has(newLine)) return;
+
+    draft.lines.push({
+      kind,
+      id,
+      name: source.name,
+      sku: source.sku,
+      quantity: newLineQuantity,
+    });
+    newLine = "";
+    newLineQuantity = 1;
+  }
+
+  function removeLine(index: number) {
+    draft?.lines.splice(index, 1);
+  }
+
+  // ---- Saving -------------------------------------------------------------
 
   async function create(addAnother: boolean) {
-    if (!order || !draft || !valid) return;
+    if (!draft || !valid) return;
     saving = true;
     saveError = null;
     savedMessage = null;
     try {
-      await invoke("create_service_order", {
-        serviceorder: toServiceOrder(order, draft),
+      await invoke<number>("create_complete_service_order", {
+        order: toInput(0, draft),
       });
       if (addAnother) {
         initNew();
@@ -170,8 +288,8 @@
     saveError = null;
     savedMessage = null;
     try {
-      await invoke("update_service_order", {
-        with: toServiceOrder(order, draft),
+      await invoke("update_complete_service_order", {
+        order: toInput(order.id, draft),
       });
       await load(order.id); // re-read so the page reflects what was saved
     } catch (e) {
@@ -188,11 +306,11 @@
   </div>
 
   <div class="so-detail">
-    {#if loading && !order}
+    {#if loading && !complete}
       <p class="cell-sub-text">Loading…</p>
     {:else if error}
       <p class="cell-sub-text">{error}</p>
-    {:else if order && draft}
+    {:else if complete && order && draft}
       <header class="so-detail__header">
         <h1>{isNew ? "New service order" : `Service order #${order.id}`}</h1>
       </header>
@@ -205,16 +323,6 @@
       >
         <div class="data-table-container so-detail__card">
           <dl>
-            <dt class="input-label">Item</dt>
-            <dd>
-              <select class="form-input" bind:value={draft.itemId}>
-                <option value={null}>—</option>
-                {#each items as i (i.id)}
-                  <option value={i.id}>{i.name}{i.sku ? ` (${i.sku})` : ""}</option>
-                {/each}
-              </select>
-            </dd>
-
             <dt class="input-label">Creation date</dt>
             <dd>
               <input
@@ -251,6 +359,99 @@
               </select>
             </dd>
           </dl>
+
+          <div class="so-lines">
+            <h2 class="input-label so-lines__title">Contents</h2>
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th class="so-lines__type">Type</th>
+                  <th>Name</th>
+                  <th class="so-lines__sku">SKU</th>
+                  <th class="so-lines__qty">Qty</th>
+                  <th class="so-lines__action"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each draft.lines as line, index (lineKey(line.kind, line.id))}
+                  <tr>
+                    <td class="cell-sub-text">{KIND_LABEL[line.kind]}</td>
+                    <td><span class="cell-primary-text">{line.name}</span></td>
+                    <td class="cell-sub-text">{line.sku?.trim() || "—"}</td>
+                    <td class="so-lines__qty">
+                      <input
+                        class="form-input so-lines__qty-input"
+                        class:field-missing={!quantityValid(line.quantity)}
+                        type="number"
+                        min="1"
+                        step="1"
+                        aria-label="Quantity of {line.name}"
+                        bind:value={draft.lines[index].quantity}
+                      />
+                    </td>
+                    <td class="so-lines__action">
+                      <button
+                        type="button"
+                        class="btn btn-secondary btn-sm"
+                        onclick={() => removeLine(index)}
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                {:else}
+                  <tr>
+                    <td colspan="5" class="cell-sub-text">
+                      Nothing on this order yet.
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+
+            <div class="so-lines__add">
+              <select
+                class="form-input"
+                aria-label="Item, labour or assembly to add"
+                bind:value={newLine}
+              >
+                <option value="">Add an item, labour or assembly…</option>
+                {#each ["item", "labour", "assembly"] as const as kind}
+                  <optgroup label={kind === "labour" ? "Labour" : `${KIND_LABEL[kind]}s`}>
+                    {#each options[kind] as o (o.id)}
+                      {@const key = lineKey(kind, o.id)}
+                      <option value={key} disabled={onOrder.has(key)}>
+                        {o.name}{o.sku ? ` (${o.sku})` : ""}
+                      </option>
+                    {/each}
+                  </optgroup>
+                {/each}
+              </select>
+              <input
+                class="form-input so-lines__qty-input"
+                type="number"
+                min="1"
+                step="1"
+                aria-label="Quantity to add"
+                bind:value={newLineQuantity}
+                onkeydown={(e) => {
+                  // Enter adds the line instead of submitting the whole form.
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addLine();
+                  }
+                }}
+              />
+              <button
+                type="button"
+                class="btn btn-secondary"
+                disabled={!newLine || !quantityValid(newLineQuantity)}
+                onclick={addLine}
+              >
+                Add
+              </button>
+            </div>
+          </div>
         </div>
 
         <div class="data-table-container so-detail__card">
@@ -301,7 +502,7 @@
                 type="button"
                 class="btn btn-secondary"
                 disabled={saving}
-                onclick={() => (draft = toDraft(order!))}
+                onclick={() => (draft = toDraft(complete!))}
               >
                 Discard
               </button>
@@ -368,7 +569,47 @@
     width: 100%;
   }
 
-  /* Mandatory field still empty */
+  /* Item, labour and assembly lines (same as the purchase order lines) */
+  .so-lines {
+    margin-top: 20px;
+  }
+  .so-lines__title {
+    margin: 0 0 8px;
+  }
+  .so-lines :global(.data-table) {
+    width: 100%;
+  }
+  .so-lines__type {
+    width: 72px;
+  }
+  .so-lines__sku {
+    width: 120px;
+  }
+  .so-lines__qty {
+    width: 88px;
+    text-align: right;
+  }
+  .so-lines__action {
+    width: 84px;
+    text-align: right;
+  }
+  .so-lines__qty-input {
+    width: 72px;
+    box-sizing: border-box;
+    text-align: right;
+  }
+  .so-lines__add {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 12px 0 4px;
+  }
+  .so-lines__add select {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  /* Mandatory field still empty, or a quantity below 1 */
   .field-missing,
   .field-missing:focus {
     border-color: #dc2626;

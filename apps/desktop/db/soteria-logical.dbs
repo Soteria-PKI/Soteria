@@ -285,26 +285,65 @@
 			<column name="customer_id" type="INT" mandatory="y" />
 			<column name="notes_receipt" prior="notes-receipt" type="VARCHAR" length="256" />
 			<column name="notes_internal" type="VARCHAR" length="256" />
-			<column name="item_id" type="INT" />
-			<column name="labour_id" type="INT" />
-			<column name="assembly_id" type="INT" />
 			<index name="pk_service_order" unique="PRIMARY_KEY" >
 				<column name="id" />
 			</index>
-			<fk name="fk_service_order_item" to_schema="Soteria_logical" to_table="item" type="NonIdentifying" mandatory="n" cardinality="ZeroMore" range_from="0" range_to="0" >
-				<fk_column name="item_id" pk="id" />
-			</fk>
-			<fk name="fk_service_order_labour" to_schema="Soteria_logical" to_table="labour" type="NonIdentifying" mandatory="n" cardinality="ZeroMore" range_from="0" range_to="0" >
-				<fk_column name="labour_id" pk="id" />
-			</fk>
-			<fk name="fk_service_order_assembly" to_schema="Soteria_logical" to_table="assembly" type="NonIdentifying" mandatory="n" cardinality="ZeroMore" range_from="0" range_to="0" >
-				<fk_column name="assembly_id" pk="id" />
-			</fk>
 			<fk name="fk_service_order_employee" to_schema="Soteria_logical" to_table="employee" type="NonIdentifying" mandatory="y" cardinality="One" range_from="0" range_to="0" >
 				<fk_column name="employee_id" pk="id" />
 			</fk>
 			<fk name="fk_service_order_customer" to_schema="Soteria_logical" to_table="customer" type="NonIdentifying" mandatory="y" cardinality="One" range_from="0" range_to="0" >
 				<fk_column name="customer_id" pk="id" />
+			</fk>
+		</table>
+		<table name="junc_service_order_item" >
+			<column name="service_order_id" type="INT" mandatory="y" />
+			<column name="item_id" type="INT" mandatory="y" />
+			<column name="quantity" type="INT" mandatory="y" >
+				<defo><![CDATA[1]]></defo>
+			</column>
+			<index name="pk_junc_service_order_item" unique="PRIMARY_KEY" >
+				<column name="service_order_id" />
+				<column name="item_id" />
+			</index>
+			<fk name="fk_junc_service_order_item_service_order" to_schema="Soteria_logical" to_table="service_order" delete_action="cascade" type="NonIdentifying" mandatory="y" cardinality="One" range_from="0" range_to="0" >
+				<fk_column name="service_order_id" pk="id" />
+			</fk>
+			<fk name="fk_junc_service_order_item_item" to_schema="Soteria_logical" to_table="item" type="NonIdentifying" mandatory="y" cardinality="One" range_from="0" range_to="0" >
+				<fk_column name="item_id" pk="id" />
+			</fk>
+		</table>
+		<table name="junc_service_order_labour" >
+			<column name="service_order_id" type="INT" mandatory="y" />
+			<column name="labour_id" type="INT" mandatory="y" />
+			<column name="quantity" type="INT" mandatory="y" >
+				<defo><![CDATA[1]]></defo>
+			</column>
+			<index name="pk_junc_service_order_labour" unique="PRIMARY_KEY" >
+				<column name="service_order_id" />
+				<column name="labour_id" />
+			</index>
+			<fk name="fk_junc_service_order_labour_service_order" to_schema="Soteria_logical" to_table="service_order" delete_action="cascade" type="NonIdentifying" mandatory="y" cardinality="One" range_from="0" range_to="0" >
+				<fk_column name="service_order_id" pk="id" />
+			</fk>
+			<fk name="fk_junc_service_order_labour_labour" to_schema="Soteria_logical" to_table="labour" type="NonIdentifying" mandatory="y" cardinality="One" range_from="0" range_to="0" >
+				<fk_column name="labour_id" pk="id" />
+			</fk>
+		</table>
+		<table name="junc_service_order_assembly" >
+			<column name="service_order_id" type="INT" mandatory="y" />
+			<column name="assembly_id" type="INT" mandatory="y" />
+			<column name="quantity" type="INT" mandatory="y" >
+				<defo><![CDATA[1]]></defo>
+			</column>
+			<index name="pk_junc_service_order_assembly" unique="PRIMARY_KEY" >
+				<column name="service_order_id" />
+				<column name="assembly_id" />
+			</index>
+			<fk name="fk_junc_service_order_assembly_service_order" to_schema="Soteria_logical" to_table="service_order" delete_action="cascade" type="NonIdentifying" mandatory="y" cardinality="One" range_from="0" range_to="0" >
+				<fk_column name="service_order_id" pk="id" />
+			</fk>
+			<fk name="fk_junc_service_order_assembly_assembly" to_schema="Soteria_logical" to_table="assembly" type="NonIdentifying" mandatory="y" cardinality="One" range_from="0" range_to="0" >
+				<fk_column name="assembly_id" pk="id" />
 			</fk>
 		</table>
 		<table name="tag" prior="Entity" >
@@ -346,6 +385,9 @@
 			<entity schema="Soteria_logical" name="sale" color="C1D8EE" x="1064" y="475" />
 			<entity schema="Soteria_logical" name="service" color="C1D8EE" x="1444" y="1045" />
 			<entity schema="Soteria_logical" name="service_order" color="C1D8EE" x="1064" y="836" />
+			<entity schema="Soteria_logical" name="junc_service_order_item" color="C1D8EE" x="760" y="1368" />
+			<entity schema="Soteria_logical" name="junc_service_order_labour" color="C1D8EE" x="1064" y="1368" />
+			<entity schema="Soteria_logical" name="junc_service_order_assembly" color="C1D8EE" x="1368" y="1368" />
 			<entity schema="Soteria_logical" name="tag" color="C1D8EE" x="570" y="608" />
 			<entity schema="Soteria_logical" name="tax_class" color="C1D8EE" x="152" y="1197" />
 			<entity schema="Soteria_logical" name="vendor" color="C1D8EE" x="494" y="190" />

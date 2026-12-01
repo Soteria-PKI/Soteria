@@ -277,14 +277,44 @@ CREATE TABLE IF NOT EXISTS  service_order (
 	customer_id          INTEGER   ,
 	notes_receipt        TEXT     ,
 	notes_internal       TEXT     ,
-	item_id              INT     ,
-	labour_id            INT     ,
-	assembly_id          INT     ,
-	FOREIGN KEY ( item_id ) REFERENCES item( id )  ,
-	FOREIGN KEY ( labour_id ) REFERENCES labour( id )  ,
-	FOREIGN KEY ( assembly_id ) REFERENCES assembly( id )  ,
 	FOREIGN KEY ( employee_id ) REFERENCES employee( id )  ,
-	FOREIGN KEY ( customer_id ) REFERENCES customer( id )  
+	FOREIGN KEY ( customer_id ) REFERENCES customer( id )
+ );
+
+---------------------------------------------------
+---          junc_service_order_item            ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  junc_service_order_item (
+	service_order_id     INTEGER NOT NULL   ,
+	item_id              INTEGER NOT NULL   ,
+	quantity             INTEGER NOT NULL DEFAULT 1   ,
+	CONSTRAINT pk_junc_service_order_item PRIMARY KEY ( service_order_id, item_id ),
+	FOREIGN KEY ( service_order_id ) REFERENCES service_order( id ) ON DELETE CASCADE  ,
+	FOREIGN KEY ( item_id ) REFERENCES item( id )
+ );
+
+---------------------------------------------------
+---          junc_service_order_labour          ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  junc_service_order_labour (
+	service_order_id     INTEGER NOT NULL   ,
+	labour_id            INTEGER NOT NULL   ,
+	quantity             INTEGER NOT NULL DEFAULT 1   ,
+	CONSTRAINT pk_junc_service_order_labour PRIMARY KEY ( service_order_id, labour_id ),
+	FOREIGN KEY ( service_order_id ) REFERENCES service_order( id ) ON DELETE CASCADE  ,
+	FOREIGN KEY ( labour_id ) REFERENCES labour( id )
+ );
+
+---------------------------------------------------
+---         junc_service_order_assembly         ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  junc_service_order_assembly (
+	service_order_id     INTEGER NOT NULL   ,
+	assembly_id          INTEGER NOT NULL   ,
+	quantity             INTEGER NOT NULL DEFAULT 1   ,
+	CONSTRAINT pk_junc_service_order_assembly PRIMARY KEY ( service_order_id, assembly_id ),
+	FOREIGN KEY ( service_order_id ) REFERENCES service_order( id ) ON DELETE CASCADE  ,
+	FOREIGN KEY ( assembly_id ) REFERENCES assembly( id )
  );
 
 CREATE TABLE IF NOT EXISTS database_version (

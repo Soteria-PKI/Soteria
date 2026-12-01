@@ -119,9 +119,6 @@ define_table_crud! {
     customer_id: Option<i64>,
     notes_receipt: Option<String>,
     notes_internal: Option<String>,
-    item_id: Option<i64>,
-    labour_id: Option<i64>,
-    assembly_id: Option<i64>,
   }
 
   pub struct Tag {

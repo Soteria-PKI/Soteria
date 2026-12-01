@@ -6,16 +6,22 @@
   // Filter is a nullable condition boolean : <List items = {}></List>
   // href (optional) builds the link each row navigates to when clicked
   // onDelete (optional) adds a Delete button at the end of each row
+  // cells (optional) draws chosen columns with a snippet instead of the plain
+  // value, e.g. cells={{ contents: contentsCell }}
+  import type { Snippet } from "svelte";
+
   let {
     items,
     filter,
     href,
     onDelete,
+    cells = {},
   }: {
     items: I[];
     filter: F[] | F;
     href?: (item: I) => string;
     onDelete?: (item: I) => void;
+    cells?: Partial<Record<string, Snippet<[I]>>>;
   } = $props();
 
   let properties: string[] = $derived(
@@ -60,8 +66,11 @@
           <tr>
             {#each properties as property, i}
               {@const value = valueOf(item, property)}
+              {@const cell = cells[property]}
               <td>
-                {#if value === null || value === undefined || value === ""}
+                {#if cell}
+                  {@render cell(item)}
+                {:else if value === null || value === undefined || value === ""}
                   <span class="cell-sub-text">—</span>
                 {:else if i === 0 && href}
                   <a class="order-link" href={href(item)}>{String(value)}</a>

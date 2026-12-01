@@ -119,6 +119,13 @@ define_table_crud! {
     customer_id: Option<i64>,
     notes_receipt: Option<String>,
     notes_internal: Option<String>,
+    /// See `so_status`: 1 En attente, 2 En cours, 3 Fini.
+    pub(crate) status_id: i64,
+  }
+
+  /// A valid service order status (for example "En cours").
+  pub struct SoStatus {
+    name: String,
   }
 
   pub struct Tag {

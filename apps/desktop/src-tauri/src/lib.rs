@@ -22,12 +22,13 @@ pub fn run() {
     })
     .invoke_handler(tauri_handler! {
       appointment, assembly, category, customer, discount, employee, item, item_box,
-      labour, purchase_order, service_order, sale, service, tag, tax_class, vendor;
+      labour, purchase_order, service_order, so_status, sale, service, tag, tax_class, vendor;
       complete_service_order::read_complete_service_order,
       complete_service_order::read_one_complete_service_order,
       complete_service_order::create_complete_service_order,
       complete_service_order::update_complete_service_order,
       complete_service_order::delete_complete_service_order,
+      complete_service_order::set_service_order_status,
     })
     .run(tauri::generate_context!())
     .expect("error while running tauri application");

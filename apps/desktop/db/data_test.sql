@@ -218,12 +218,12 @@ INSERT INTO junc_service_order_item (service_order_id, item_id, quantity) VALUES
 (4, 4, 1),
 (5, 5, 4);
 
-INSERT INTO junc_service_order_labour (service_order_id, labour_id, quantity) VALUES
-(1, 1, 1),
-(2, 2, 1),
-(3, 3, 2),
-(4, 4, 1),
-(5, 5, 1);
+INSERT INTO junc_service_order_labour (service_order_id, labour_id) VALUES
+(1, 1),
+(2, 2),
+(3, 3),
+(4, 4),
+(5, 5);
 
 INSERT INTO junc_service_order_assembly (service_order_id, assembly_id, quantity) VALUES
 (1, 1, 1),

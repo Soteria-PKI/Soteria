@@ -267,6 +267,22 @@ CREATE TABLE IF NOT EXISTS  appointment (
  );
 
 ---------------------------------------------------
+---                  so_status                  ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  so_status (
+	id                   INTEGER PRIMARY KEY  ,
+	name                 TEXT NOT NULL UNIQUE
+ );
+
+-- The backend relies on these ids (1 = waiting, 2 = in progress: stock taken,
+-- 3 = finished: stock taken and the order locked), so they are created here
+-- rather than in the test data.
+INSERT OR IGNORE INTO so_status (id, name) VALUES
+(1, 'En attente'),
+(2, 'En cours'),
+(3, 'Fini');
+
+---------------------------------------------------
 ---                service_order                ---
 ---------------------------------------------------
 CREATE TABLE IF NOT EXISTS  service_order ( 
@@ -277,8 +293,10 @@ CREATE TABLE IF NOT EXISTS  service_order (
 	customer_id          INTEGER   ,
 	notes_receipt        TEXT     ,
 	notes_internal       TEXT     ,
+	status_id            INTEGER NOT NULL DEFAULT 1   ,
 	FOREIGN KEY ( employee_id ) REFERENCES employee( id )  ,
-	FOREIGN KEY ( customer_id ) REFERENCES customer( id )
+	FOREIGN KEY ( customer_id ) REFERENCES customer( id )  ,
+	FOREIGN KEY ( status_id ) REFERENCES so_status( id )
  );
 
 ---------------------------------------------------
@@ -299,7 +317,6 @@ CREATE TABLE IF NOT EXISTS  junc_service_order_item (
 CREATE TABLE IF NOT EXISTS  junc_service_order_labour (
 	service_order_id     INTEGER NOT NULL   ,
 	labour_id            INTEGER NOT NULL   ,
-	quantity             INTEGER NOT NULL DEFAULT 1   ,
 	CONSTRAINT pk_junc_service_order_labour PRIMARY KEY ( service_order_id, labour_id ),
 	FOREIGN KEY ( service_order_id ) REFERENCES service_order( id ) ON DELETE CASCADE  ,
 	FOREIGN KEY ( labour_id ) REFERENCES labour( id )

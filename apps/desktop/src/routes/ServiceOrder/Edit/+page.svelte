@@ -3,8 +3,19 @@
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
   import { invoke } from "@tauri-apps/api/core";
+  import {
+    STATUS_FINISHED,
+    STATUS_WAITING,
+    loadSoStatuses,
+    statusName,
+    statusVariantOf,
+  } from "$lib/serviceOrderStatus";
+  import { soNotice } from "$lib/state/serviceOrderNotice.svelte";
   import type { ServiceOrder } from "$lib/types/ServiceOrder";
   import type { CompleteServiceOrder } from "$lib/types/CompleteServiceOrder";
+  import type { CompleteServiceOrderInput } from "$lib/types/CompleteServiceOrderInput";
+  import type { ServiceOrderSaveResult } from "$lib/types/ServiceOrderSaveResult";
+  import type { SoStatus } from "$lib/types/SoStatus";
   import type { Item } from "$lib/types/Item";
   import type { Labour } from "$lib/types/Labour";
   import type { Assembly } from "$lib/types/Assembly";
@@ -15,14 +26,14 @@
   // /ServiceOrder/Edit (no id) creates a new one.
 
   // One item, labour or assembly on the order. `name` and `sku` are only for
-  // display.
+  // display. Labour has no quantity, so its `quantity` is always null.
   type LineKind = "item" | "labour" | "assembly";
   type Line = {
     kind: LineKind;
     id: number;
     name: string;
     sku: string | null;
-    quantity: number | null; // null while the quantity input is empty
+    quantity: number | null; // also null while the quantity input is empty
   };
 
   const KIND_LABEL: Record<LineKind, string> = {
@@ -30,9 +41,16 @@
     labour: "Labour",
     assembly: "Assembly",
   };
+  const GROUP_LABEL: Record<LineKind, string> = {
+    item: "Items",
+    labour: "Labour",
+    assembly: "Assemblies",
+  };
+  const hasQuantity = (kind: LineKind) => kind !== "labour";
 
-  // Editable copy of the order: the fields on the Figma create/edit screen.
-  // Dates and notes are "" while empty so they can bind to inputs.
+  // Editable copy of the order: the fields on the Figma create/edit screen
+  // plus the status. Dates and notes are "" while empty so they can bind to
+  // inputs.
   type Draft = {
     dateCreated: string;
     dateDue: string;
@@ -40,6 +58,7 @@
     customerId: number | null;
     notesInternal: string;
     notesReceipt: string;
+    statusId: number;
     lines: Line[];
   };
 
@@ -54,6 +73,7 @@
       customerId: null,
       notesReceipt: null,
       notesInternal: null,
+      statusId: STATUS_WAITING,
     },
     items: [],
     labours: [],
@@ -69,12 +89,12 @@
       sku: item.sku,
       quantity,
     })),
-    ...c.labours.map(({ labour, quantity }) => ({
+    ...c.labours.map(({ labour }) => ({
       kind: "labour" as const,
       id: labour.id,
       name: labour.name,
       sku: labour.sku,
-      quantity,
+      quantity: null,
     })),
     ...c.assemblies.map(({ assembly, quantity }) => ({
       kind: "assembly" as const,
@@ -92,15 +112,16 @@
     customerId: c.serviceOrder.customerId,
     notesInternal: c.serviceOrder.notesInternal ?? "",
     notesReceipt: c.serviceOrder.notesReceipt ?? "",
+    statusId: c.serviceOrder.statusId,
     lines: toLines(c),
   });
 
   // Body of create_complete_service_order / update_complete_service_order.
-  const toInput = (id: number, d: Draft) => {
-    const linesOf = (kind: LineKind) =>
+  const toInput = (id: number, d: Draft): CompleteServiceOrderInput => {
+    const linesOf = (kind: "item" | "assembly") =>
       d.lines
         .filter((l) => l.kind === kind)
-        .map((l) => ({ id: l.id, quantity: l.quantity }));
+        .map((l) => ({ id: l.id, quantity: l.quantity ?? 1 }));
     const serviceOrder: ServiceOrder = {
       id,
       dateCreated: d.dateCreated,
@@ -109,11 +130,12 @@
       customerId: d.customerId,
       notesInternal: d.notesInternal.trim() || null,
       notesReceipt: d.notesReceipt.trim() || null,
+      statusId: d.statusId,
     };
     return {
       serviceOrder,
       items: linesOf("item"),
-      labours: linesOf("labour"),
+      labours: d.lines.filter((l) => l.kind === "labour").map((l) => l.id),
       assemblies: linesOf("assembly"),
     };
   };
@@ -121,6 +143,7 @@
   let complete = $state<CompleteServiceOrder | null>(null);
   const order = $derived(complete?.serviceOrder ?? null);
   let draft = $state<Draft | null>(null);
+  let statuses = $state<SoStatus[]>([]);
   let loading = $state(true);
   let error = $state<string | null>(null);
   let saving = $state(false);
@@ -135,6 +158,12 @@
 
   const idParam = $derived(page.url.searchParams.get("id"));
   const isNew = $derived(idParam === null);
+
+  // Status of the saved order (not the one picked in the form). A finished
+  // order is read-only.
+  const savedStatus = $derived(statusName(statuses, order?.statusId));
+  const variant = $derived(statusVariantOf(order?.statusId));
+  const locked = $derived(!isNew && order?.statusId === STATUS_FINISHED);
 
   // Guards against a slow earlier response overwriting a newer one.
   let loadToken = 0;
@@ -192,19 +221,22 @@
       invoke<Assembly[]>("read_assembly"),
       invoke<Employee[]>("read_employee"),
       invoke<Customer[]>("read_customer"),
+      loadSoStatuses(),
     ])
-      .then(([i, l, a, e, c]) => {
+      .then(([i, l, a, e, c, s]) => {
         items = i;
         labours = l;
         assemblies = a;
         employees = e;
         customers = c;
+        statuses = s;
       })
       .catch((e) => (saveError = String(e)));
   });
 
   const quantityValid = (q: number | null) =>
     q !== null && Number.isInteger(q) && q >= 1;
+  const lineValid = (l: Line) => !hasQuantity(l.kind) || quantityValid(l.quantity);
 
   // A date input holding something that isn't a real date (like 06-31) or is
   // out of range reports its value as "", the same as an empty field. So the
@@ -237,7 +269,7 @@
       draft.dateCreated.trim() !== "" &&
       !badDates.dateCreated &&
       !badDates.dateDue &&
-      draft.lines.every((l) => quantityValid(l.quantity)),
+      draft.lines.every(lineValid),
   );
 
   // ---- Adding and removing lines ----------------------------------------
@@ -247,6 +279,13 @@
   // Value of the "add" dropdown: "<kind>:<id>", or "".
   let newLine = $state("");
   let newLineQuantity = $state<number | null>(1);
+  const newLineKind = $derived(
+    newLine ? (newLine.split(":")[0] as LineKind) : null,
+  );
+  const canAdd = $derived(
+    !!newLineKind &&
+      (!hasQuantity(newLineKind) || quantityValid(newLineQuantity)),
+  );
 
   // An item, labour or assembly already on the order can't be added twice.
   const onOrder = $derived(
@@ -260,9 +299,9 @@
   });
 
   function addLine() {
-    if (!draft || !newLine || !quantityValid(newLineQuantity)) return;
-    const [kind, rawId] = newLine.split(":") as [LineKind, string];
-    const id = Number(rawId);
+    if (!draft || !newLineKind || !canAdd) return;
+    const kind = newLineKind;
+    const id = Number(newLine.split(":")[1]);
     const source = options[kind].find((o) => o.id === id);
     if (!source || onOrder.has(newLine)) return;
 
@@ -271,7 +310,7 @@
       id,
       name: source.name,
       sku: source.sku,
-      quantity: newLineQuantity,
+      quantity: hasQuantity(kind) ? newLineQuantity : null,
     });
     newLine = "";
     newLineQuantity = 1;
@@ -289,13 +328,17 @@
     saveError = null;
     savedMessage = null;
     try {
-      await invoke<number>("create_complete_service_order", {
-        order: toInput(0, draft),
-      });
+      const result = await invoke<ServiceOrderSaveResult>(
+        "create_complete_service_order",
+        { order: toInput(0, draft) },
+      );
       if (addAnother) {
         initNew();
-        savedMessage = "Service order created. Ready for the next one.";
+        savedMessage = result.warnings.length
+          ? `Service order created. Low stock: ${result.warnings.join(", ")}`
+          : "Service order created. Ready for the next one.";
       } else {
+        soNotice.warnings = result.warnings;
         await goto("/ServiceOrder");
       }
     } catch (e) {
@@ -307,14 +350,21 @@
 
   async function save() {
     if (isNew) return create(false);
-    if (!order || !draft || !dirty || !valid) return;
+    if (!order || !draft || !dirty || !valid || locked) return;
+    if (
+      draft.statusId === STATUS_FINISHED &&
+      !confirm("Mark this service order as Fini? It can't be changed afterwards.")
+    )
+      return;
     saving = true;
     saveError = null;
     savedMessage = null;
     try {
-      await invoke("update_complete_service_order", {
-        order: toInput(order.id, draft),
-      });
+      const result = await invoke<ServiceOrderSaveResult>(
+        "update_complete_service_order",
+        { order: toInput(order.id, draft) },
+      );
+      soNotice.warnings = result.warnings;
       await goto("/ServiceOrder");
     } catch (e) {
       saveError = e instanceof Error ? e.message : String(e);
@@ -337,7 +387,18 @@
     {:else if complete && order && draft}
       <header class="so-detail__header">
         <h1>{isNew ? "New service order" : `Service order #${order.id}`}</h1>
+        {#if !isNew && savedStatus}
+          <span class="status-pill {variant ? `status-pill-${variant}` : ''}">
+            {savedStatus}
+          </span>
+        {/if}
       </header>
+
+      {#if locked}
+        <p class="cell-sub-text">
+          This service order is finished and can no longer be changed.
+        </p>
+      {/if}
 
       <form
         onsubmit={(e) => {
@@ -345,176 +406,200 @@
           save();
         }}
       >
-        <div class="data-table-container so-detail__card">
-          <dl>
-            <dt class="input-label">Creation date</dt>
-            <dd>
-              <input
-                class="form-input"
-                class:field-missing={draft.dateCreated.trim() === "" ||
-                  badDates.dateCreated}
-                type="date"
-                max={MAX_DATE}
-                bind:value={draft.dateCreated}
-                oninput={checkDate("dateCreated")}
-                onchange={checkDate("dateCreated")}
-                onblur={checkDate("dateCreated")}
-                required
-              />
-            </dd>
+        <!-- A disabled fieldset makes every input in it read-only at once. -->
+        <fieldset disabled={locked}>
+          <div class="data-table-container so-detail__card">
+            <dl>
+              <dt class="input-label">Status</dt>
+              <dd>
+                <select class="form-input" bind:value={draft.statusId}>
+                  {#each statuses as s (s.id)}
+                    <option value={s.id}>{s.name}</option>
+                  {/each}
+                </select>
+              </dd>
 
-            <dt class="input-label">Due date</dt>
-            <dd>
-              <input
-                class="form-input"
-                class:field-missing={badDates.dateDue}
-                type="date"
-                max={MAX_DATE}
-                bind:value={draft.dateDue}
-                oninput={checkDate("dateDue")}
-                onchange={checkDate("dateDue")}
-                onblur={checkDate("dateDue")}
-              />
-            </dd>
+              <dt class="input-label">Creation date</dt>
+              <dd>
+                <input
+                  class="form-input"
+                  class:field-missing={draft.dateCreated.trim() === "" ||
+                    badDates.dateCreated}
+                  type="date"
+                  max={MAX_DATE}
+                  bind:value={draft.dateCreated}
+                  oninput={checkDate("dateCreated")}
+                  onchange={checkDate("dateCreated")}
+                  onblur={checkDate("dateCreated")}
+                  required
+                />
+              </dd>
 
-            <dt class="input-label">Employee</dt>
-            <dd>
-              <select class="form-input" bind:value={draft.employeeId}>
-                <option value={null}>—</option>
-                {#each employees as e (e.id)}
-                  <option value={e.id}>{e.name} ({e.employeeNumber})</option>
-                {/each}
-              </select>
-            </dd>
+              <dt class="input-label">Due date</dt>
+              <dd>
+                <input
+                  class="form-input"
+                  class:field-missing={badDates.dateDue}
+                  type="date"
+                  max={MAX_DATE}
+                  bind:value={draft.dateDue}
+                  oninput={checkDate("dateDue")}
+                  onchange={checkDate("dateDue")}
+                  onblur={checkDate("dateDue")}
+                />
+              </dd>
 
-            <dt class="input-label">Customer</dt>
-            <dd>
-              <select class="form-input" bind:value={draft.customerId}>
-                <option value={null}>—</option>
-                {#each customers as c (c.id)}
-                  <option value={c.id}>{c.name}</option>
-                {/each}
-              </select>
-            </dd>
-          </dl>
+              <dt class="input-label">Employee</dt>
+              <dd>
+                <select class="form-input" bind:value={draft.employeeId}>
+                  <option value={null}>—</option>
+                  {#each employees as e (e.id)}
+                    <option value={e.id}>{e.name} ({e.employeeNumber})</option>
+                  {/each}
+                </select>
+              </dd>
 
-          <div class="so-lines">
-            <h2 class="input-label so-lines__title">Contents</h2>
-            <table class="data-table">
-              <thead>
-                <tr>
-                  <th class="so-lines__type">Type</th>
-                  <th>Name</th>
-                  <th class="so-lines__sku">SKU</th>
-                  <th class="so-lines__qty">Qty</th>
-                  <th class="so-lines__action"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {#each draft.lines as line, index (lineKey(line.kind, line.id))}
+              <dt class="input-label">Customer</dt>
+              <dd>
+                <select class="form-input" bind:value={draft.customerId}>
+                  <option value={null}>—</option>
+                  {#each customers as c (c.id)}
+                    <option value={c.id}>{c.name}</option>
+                  {/each}
+                </select>
+              </dd>
+            </dl>
+
+            <div class="so-lines">
+              <h2 class="input-label so-lines__title">Contents</h2>
+              <table class="data-table">
+                <thead>
                   <tr>
-                    <td class="cell-sub-text">{KIND_LABEL[line.kind]}</td>
-                    <td><span class="cell-primary-text">{line.name}</span></td>
-                    <td class="cell-sub-text">{line.sku?.trim() || "—"}</td>
-                    <td class="so-lines__qty">
-                      <input
-                        class="form-input so-lines__qty-input"
-                        class:field-missing={!quantityValid(line.quantity)}
-                        type="number"
-                        min="1"
-                        step="1"
-                        aria-label="Quantity of {line.name}"
-                        bind:value={draft.lines[index].quantity}
-                      />
-                    </td>
-                    <td class="so-lines__action">
-                      <button
-                        type="button"
-                        class="btn btn-secondary btn-sm"
-                        onclick={() => removeLine(index)}
-                      >
-                        Remove
-                      </button>
-                    </td>
+                    <th class="so-lines__type">Type</th>
+                    <th>Name</th>
+                    <th class="so-lines__sku">SKU</th>
+                    <th class="so-lines__qty">Qty</th>
+                    {#if !locked}<th class="so-lines__action"></th>{/if}
                   </tr>
-                {:else}
-                  <tr>
-                    <td colspan="5" class="cell-sub-text">
-                      Nothing on this order yet.
-                    </td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {#each draft.lines as line, index (lineKey(line.kind, line.id))}
+                    <tr>
+                      <td class="cell-sub-text">{KIND_LABEL[line.kind]}</td>
+                      <td><span class="cell-primary-text">{line.name}</span></td>
+                      <td class="cell-sub-text">{line.sku?.trim() || "—"}</td>
+                      <td class="so-lines__qty">
+                        {#if !hasQuantity(line.kind)}
+                          <span class="cell-sub-text">—</span>
+                        {:else if locked}
+                          {line.quantity}
+                        {:else}
+                          <input
+                            class="form-input so-lines__qty-input"
+                            class:field-missing={!quantityValid(line.quantity)}
+                            type="number"
+                            min="1"
+                            step="1"
+                            aria-label="Quantity of {line.name}"
+                            bind:value={draft.lines[index].quantity}
+                          />
+                        {/if}
+                      </td>
+                      {#if !locked}
+                        <td class="so-lines__action">
+                          <button
+                            type="button"
+                            class="btn btn-secondary btn-sm"
+                            onclick={() => removeLine(index)}
+                          >
+                            Remove
+                          </button>
+                        </td>
+                      {/if}
+                    </tr>
+                  {:else}
+                    <tr>
+                      <td colspan={locked ? 4 : 5} class="cell-sub-text">
+                        Nothing on this order yet.
+                      </td>
+                    </tr>
+                  {/each}
+                </tbody>
+              </table>
 
-            <div class="so-lines__add">
-              <select
-                class="form-input"
-                aria-label="Item, labour or assembly to add"
-                bind:value={newLine}
-              >
-                <option value="">Add an item, labour or assembly…</option>
-                {#each ["item", "labour", "assembly"] as const as kind}
-                  <optgroup label={kind === "labour" ? "Labour" : `${KIND_LABEL[kind]}s`}>
-                    {#each options[kind] as o (o.id)}
-                      {@const key = lineKey(kind, o.id)}
-                      <option value={key} disabled={onOrder.has(key)}>
-                        {o.name}{o.sku ? ` (${o.sku})` : ""}
-                      </option>
+              {#if !locked}
+                <div class="so-lines__add">
+                  <select
+                    class="form-input"
+                    aria-label="Item, labour or assembly to add"
+                    bind:value={newLine}
+                  >
+                    <option value="">Add an item, labour or assembly…</option>
+                    {#each ["item", "labour", "assembly"] as const as kind}
+                      <optgroup label={GROUP_LABEL[kind]}>
+                        {#each options[kind] as o (o.id)}
+                          {@const key = lineKey(kind, o.id)}
+                          <option value={key} disabled={onOrder.has(key)}>
+                            {o.name}{o.sku ? ` (${o.sku})` : ""}
+                          </option>
+                        {/each}
+                      </optgroup>
                     {/each}
-                  </optgroup>
-                {/each}
-              </select>
-              <input
-                class="form-input so-lines__qty-input"
-                type="number"
-                min="1"
-                step="1"
-                aria-label="Quantity to add"
-                bind:value={newLineQuantity}
-                onkeydown={(e) => {
-                  // Enter adds the line instead of submitting the whole form.
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    addLine();
-                  }
-                }}
-              />
-              <button
-                type="button"
-                class="btn btn-secondary"
-                disabled={!newLine || !quantityValid(newLineQuantity)}
-                onclick={addLine}
-              >
-                Add
-              </button>
+                  </select>
+                  {#if newLineKind === null || hasQuantity(newLineKind)}
+                    <input
+                      class="form-input so-lines__qty-input"
+                      type="number"
+                      min="1"
+                      step="1"
+                      aria-label="Quantity to add"
+                      bind:value={newLineQuantity}
+                      onkeydown={(e) => {
+                        // Enter adds the line instead of submitting the form.
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          addLine();
+                        }
+                      }}
+                    />
+                  {/if}
+                  <button
+                    type="button"
+                    class="btn btn-secondary"
+                    disabled={!canAdd}
+                    onclick={addLine}
+                  >
+                    Add
+                  </button>
+                </div>
+              {/if}
             </div>
           </div>
-        </div>
 
-        <div class="data-table-container so-detail__card">
-          <dl>
-            <dt class="input-label">Internal notes</dt>
-            <dd>
-              <input
-                class="form-input"
-                placeholder="Only internal"
-                bind:value={draft.notesInternal}
-              />
-            </dd>
+          <div class="data-table-container so-detail__card">
+            <dl>
+              <dt class="input-label">Internal notes</dt>
+              <dd>
+                <input
+                  class="form-input"
+                  placeholder="Only internal"
+                  bind:value={draft.notesInternal}
+                />
+              </dd>
 
-            <dt class="input-label">Receipt notes</dt>
-            <dd>
-              <input
-                class="form-input"
-                placeholder="Appears on receipts"
-                bind:value={draft.notesReceipt}
-              />
-            </dd>
-          </dl>
-        </div>
+              <dt class="input-label">Receipt notes</dt>
+              <dd>
+                <input
+                  class="form-input"
+                  placeholder="Appears on receipts"
+                  bind:value={draft.notesReceipt}
+                />
+              </dd>
+            </dl>
+          </div>
+        </fieldset>
 
-        {#if saveError || savedMessage || (isNew ? valid : dirty)}
+        {#if !locked && (saveError || savedMessage || (isNew ? valid : dirty))}
           <div class="so-detail__actions">
             {#if saveError}
               <span class="cell-sub-text">{saveError}</span>
@@ -594,6 +679,13 @@
     gap: 8px;
     padding: 0 0 8px;
   }
+  /* The fieldset only groups the inputs; it has no look of its own. */
+  fieldset {
+    border: 0;
+    padding: 0;
+    margin: 0;
+    min-width: 0;
+  }
   dl {
     display: grid;
     grid-template-columns: max-content 1fr;
@@ -650,7 +742,7 @@
     min-width: 0;
   }
 
-  /* Mandatory field still empty, or a quantity below 1 */
+  /* Mandatory field still empty, an invalid date, or a quantity below 1 */
   .field-missing,
   .field-missing:focus {
     border-color: #dc2626;

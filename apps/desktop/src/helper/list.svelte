@@ -8,6 +8,8 @@
   // onDelete (optional) adds a Delete button at the end of each row
   // cells (optional) draws chosen columns with a snippet instead of the plain
   // value, e.g. cells={{ contents: contentsCell }}
+  // rowClass (optional) gives each row a CSS class, e.g. a row-status-* tint
+  // widths (optional) sets the width of chosen columns, e.g. { status: "150px" }
   import type { Snippet } from "svelte";
 
   let {
@@ -16,12 +18,16 @@
     href,
     onDelete,
     cells = {},
+    rowClass,
+    widths = {},
   }: {
     items: I[];
     filter: F[] | F;
     href?: (item: I) => string;
     onDelete?: (item: I) => void;
     cells?: Partial<Record<string, Snippet<[I]>>>;
+    rowClass?: (item: I) => string | undefined;
+    widths?: Partial<Record<string, string>>;
   } = $props();
 
   let properties: string[] = $derived(
@@ -54,7 +60,7 @@
         <thead>
           <tr>
             {#each properties as property}
-              <th>{label(property)}</th>
+              <th style:width={widths[property]}>{label(property)}</th>
             {/each}
             {#if onDelete}<th class="list-action"></th>{/if}
           </tr>
@@ -63,7 +69,7 @@
 
       <tbody>
         {#each filteredItems as item (item.id)}
-          <tr>
+          <tr class={rowClass?.(item) ?? ""}>
             {#each properties as property, i}
               {@const value = valueOf(item, property)}
               {@const cell = cells[property]}

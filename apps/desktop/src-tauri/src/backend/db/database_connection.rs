@@ -9,6 +9,7 @@ pub fn connect_database(database_path: &Path) -> Result<(), String> {
   let conn: Connection = Connection::open(database_path).map_err(|e| e.to_string())?;
   conn.execute_batch(SCHEMA).map_err(|e| e.to_string())?;
   move_service_order_links(&conn).map_err(|e| e.to_string())?;
+  add_service_order_status(&conn).map_err(|e| e.to_string())?;
 
   let command = conn.execute("SELECT version FROM sale WHERE id = 1", ());
   if command.is_err() {
@@ -21,25 +22,181 @@ pub fn connect_database(database_path: &Path) -> Result<(), String> {
 /// `assembly_id`; they now use junction tables so an order can have several of
 /// each. A database created before that change still has the old columns
 /// (`CREATE TABLE IF NOT EXISTS` doesn't alter existing tables), so this
-/// copies their values into the junction tables and clears them, which makes
-/// it run only once per value. It does nothing on a new database.
+/// copies their values into the junction tables, then rebuilds the table
+/// without them. The rebuild matters: the CRUD macro reads columns by
+/// position, so leftover columns before `status_id` would be read as the
+/// status. A link to an item, labour or assembly that no longer exists is
+/// dropped. It does nothing on a new database.
 fn move_service_order_links(conn: &Connection) -> rusqlite::Result<()> {
-  for kind in ["item", "labour", "assembly"] {
-    let has_column: bool = conn.query_row(
-      "SELECT COUNT(*) > 0 FROM pragma_table_info('service_order') WHERE name = ?1",
-      (format!("{kind}_id"),),
-      |row| row.get(0),
-    )?;
-    if !has_column {
-      continue;
-    }
-    conn.execute_batch(&format!(
-      "BEGIN;
-       INSERT OR IGNORE INTO junc_service_order_{kind} (service_order_id, {kind}_id, quantity)
-         SELECT id, {kind}_id, 1 FROM service_order WHERE {kind}_id IS NOT NULL;
-       UPDATE service_order SET {kind}_id = NULL WHERE {kind}_id IS NOT NULL;
-       COMMIT;"
-    ))?;
+  let kinds: Vec<&str> = ["item", "labour", "assembly"]
+    .into_iter()
+    .filter(|kind| has_column(conn, "service_order", &format!("{kind}_id")).unwrap_or(false))
+    .collect();
+  if kinds.is_empty() {
+    return Ok(());
   }
-  Ok(())
+  let keep_status = has_column(conn, "service_order", "status_id")?;
+
+  without_foreign_keys(conn, |conn| {
+    for kind in &kinds {
+      // Labour lines have no quantity; the others start at 1.
+      let (quantity_column, quantity) = if *kind == "labour" { ("", "") } else { (", quantity", ", 1") };
+      conn.execute_batch(&format!(
+        "INSERT OR IGNORE INTO junc_service_order_{kind} (service_order_id, {kind}_id{quantity_column})
+           SELECT id, {kind}_id{quantity} FROM service_order
+           WHERE {kind}_id IN (SELECT id FROM {kind});"
+      ))?;
+    }
+
+    // Same definition as in soteria-schema.sql. Keep the status if the table
+    // already has one.
+    let status = if keep_status { "status_id" } else { "1" };
+    conn.execute_batch(&format!(
+      "CREATE TABLE service_order_new (
+         id                   INTEGER PRIMARY KEY  ,
+         date_created         DATE NOT NULL    ,
+         date_due             DATE     ,
+         employee_id          INTEGER   ,
+         customer_id          INTEGER   ,
+         notes_receipt        TEXT     ,
+         notes_internal       TEXT     ,
+         status_id            INTEGER NOT NULL DEFAULT 1   ,
+         FOREIGN KEY ( employee_id ) REFERENCES employee( id )  ,
+         FOREIGN KEY ( customer_id ) REFERENCES customer( id )  ,
+         FOREIGN KEY ( status_id ) REFERENCES so_status( id )
+       );
+       INSERT INTO service_order_new
+         SELECT id, date_created, date_due, employee_id, customer_id, notes_receipt, notes_internal, {status}
+         FROM service_order;
+       DROP TABLE service_order;
+       ALTER TABLE service_order_new RENAME TO service_order;"
+    ))
+  })
+}
+
+/// Service orders now have a status. A database created before that (but
+/// after the junction tables) has no `status_id` column, so it is added with
+/// every existing order set to "En attente" (1). Because it is added last, the
+/// column order matches a new database, which the CRUD macro relies on.
+fn add_service_order_status(conn: &Connection) -> rusqlite::Result<()> {
+  if has_column(conn, "service_order", "status_id")? {
+    return Ok(());
+  }
+  // SQLite refuses to add a REFERENCES column with a default while foreign
+  // keys are on.
+  without_foreign_keys(conn, |conn| {
+    conn.execute_batch(
+      "ALTER TABLE service_order ADD COLUMN status_id INTEGER NOT NULL DEFAULT 1 REFERENCES so_status( id );",
+    )
+  })
+}
+
+/// Runs `migrate` in a transaction with foreign keys off, then turns them back
+/// on. rusqlite's bundled SQLite turns foreign keys on for every connection;
+/// with them on, dropping `service_order` to rebuild it would also delete the
+/// junction rows that point at it (ON DELETE CASCADE). SQLite ignores the
+/// pragma inside a transaction, so it is set around it.
+fn without_foreign_keys(
+  conn: &Connection,
+  migrate: impl FnOnce(&Connection) -> rusqlite::Result<()>,
+) -> rusqlite::Result<()> {
+  conn.pragma_update(None, "foreign_keys", false)?;
+  let result = (|| {
+    let transaction = conn.unchecked_transaction()?;
+    migrate(&transaction)?;
+    transaction.commit()
+  })();
+  conn.pragma_update(None, "foreign_keys", true)?;
+  result
+}
+
+fn has_column(conn: &Connection, table: &str, column: &str) -> rusqlite::Result<bool> {
+  conn.query_row(
+    "SELECT COUNT(*) > 0 FROM pragma_table_info(?1) WHERE name = ?2",
+    (table, column),
+    |row| row.get(0),
+  )
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::crud_tables::ServiceOrder;
+
+  /// A database from before the junction tables (single item/labour/assembly
+  /// columns, no status) opened by the current app.
+  #[test]
+  fn upgrades_a_database_with_the_old_service_order_columns() {
+    // Order 1 points at labour 6 (exists) and item 5 (deleted since).
+    let conn = Connection::open_in_memory().unwrap();
+    conn
+      .execute_batch(
+        "CREATE TABLE service_order (
+           id INTEGER PRIMARY KEY, date_created DATE NOT NULL, date_due DATE,
+           employee_id INTEGER, customer_id INTEGER, notes_receipt TEXT, notes_internal TEXT,
+           item_id INT, labour_id INT, assembly_id INT);
+         INSERT INTO service_order VALUES (1, '2026-01-01', NULL, NULL, NULL, 'r', 'i', 5, 6, NULL);
+         CREATE TABLE labour (id INTEGER PRIMARY KEY, sku TEXT, name TEXT NOT NULL, cost REAL, price REAL,
+           duration INTEGER, discount_id INTEGER, tax_class_id INTEGER);
+         INSERT INTO labour (id, name) VALUES (6, 'Labour');",
+      )
+      .unwrap();
+
+    // What connect_database does, twice (two app starts).
+    for _ in 0..2 {
+      conn.execute_batch(include_str!("../../../../db/soteria-schema.sql")).unwrap();
+      move_service_order_links(&conn).unwrap();
+      add_service_order_status(&conn).unwrap();
+    }
+
+    let order = conn
+      .query_row("SELECT * FROM service_order WHERE id = 1", (), ServiceOrder::from_row)
+      .unwrap();
+    assert_eq!(order.status_id, 1);
+    assert!(!has_column(&conn, "service_order", "item_id").unwrap());
+
+    // The deleted item is dropped, the labour kept, and nothing was lost to
+    // ON DELETE CASCADE when the table was rebuilt.
+    let items: i64 = conn
+      .query_row("SELECT COUNT(*) FROM junc_service_order_item", (), |r| r.get(0))
+      .unwrap();
+    assert_eq!(items, 0);
+    let labour: i64 = conn
+      .query_row("SELECT labour_id FROM junc_service_order_labour", (), |r| r.get(0))
+      .unwrap();
+    assert_eq!(labour, 6);
+
+    // Foreign keys are back on afterwards.
+    let fk: bool = conn.query_row("PRAGMA foreign_keys", (), |r| r.get(0)).unwrap();
+    assert!(fk);
+  }
+
+  /// A database from the previous version (junction tables, no status).
+  #[test]
+  fn adds_the_status_to_a_database_without_one() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(include_str!("prev_schema_for_test.sql")).unwrap();
+    conn
+      .execute_batch(
+        "INSERT INTO service_order (id, date_created) VALUES (1, '2026-01-01');
+         INSERT INTO item (id, name) VALUES (1, 'Item');
+         INSERT INTO junc_service_order_item VALUES (1, 1, 2);",
+      )
+      .unwrap();
+
+    for _ in 0..2 {
+      conn.execute_batch(include_str!("../../../../db/soteria-schema.sql")).unwrap();
+      move_service_order_links(&conn).unwrap();
+      add_service_order_status(&conn).unwrap();
+    }
+
+    let order = conn
+      .query_row("SELECT * FROM service_order WHERE id = 1", (), ServiceOrder::from_row)
+      .unwrap();
+    assert_eq!(order.status_id, 1);
+    let lines: i64 = conn
+      .query_row("SELECT COUNT(*) FROM junc_service_order_item", (), |r| r.get(0))
+      .unwrap();
+    assert_eq!(lines, 1);
+  }
 }

@@ -2,6 +2,6 @@
 import type { Labour } from "./Labour";
 
 /**
- * One labour on a service order and its quantity.
+ * One labour on a service order. Labour has no quantity.
  */
-export type ServiceOrderLabourLine = { labour: Labour, quantity: number, };
+export type ServiceOrderLabourLine = { labour: Labour, };

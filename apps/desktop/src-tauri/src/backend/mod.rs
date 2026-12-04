@@ -1,3 +1,6 @@
+/// Account creation and login.
+pub mod account;
+
 /// Database modules.
 pub mod db {
   /// Database connection handling.

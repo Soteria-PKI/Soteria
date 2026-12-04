@@ -18,7 +18,10 @@ pub fn run() {
     })
     .invoke_handler(tauri_handler! {
       appointment, assembly, category, customer, discount, employee, item, item_box,
-      labour, purchase_order, service_order, sale, service, tag, tax_class, vendor
+      labour, purchase_order, service_order, sale, service, tag, tax_class, vendor;
+      backend::account::read_password_requirements,
+      backend::account::create_account,
+      backend::account::login,
     })
     .run(tauri::generate_context!())
     .expect("error while running tauri application");

@@ -287,6 +287,16 @@ CREATE TABLE IF NOT EXISTS  service_order (
 	FOREIGN KEY ( customer_id ) REFERENCES customer( id )  
  );
 
+---------------------------------------------------
+---                   account                   ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  account ( 
+	id                   INTEGER PRIMARY KEY  ,
+	username_hash        TEXT NOT NULL UNIQUE    ,
+	password_hash        TEXT NOT NULL    ,
+	date_created         DATE NOT NULL    
+ );
+
 CREATE TABLE IF NOT EXISTS database_version (
     version INT NOT NULL
 );

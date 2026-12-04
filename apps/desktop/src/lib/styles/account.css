@@ -1,0 +1,187 @@
+/* ==========================================================================
+   Soteria UI System — Account Pages (Vanilla CSS)
+   File: account.css
+   Dependencies: tokens.css, buttons_inputs.css
+   Used by: routes/login and routes/register (layout of the "Login" mockup
+   in Figma, with the colors and controls of the design system)
+   ========================================================================== */
+
+/* Covers the whole window (side menu included): nobody is logged in yet */
+.account-page {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  grid-template-columns: 60fr 40fr;
+  font-family: var(--font-sans, "DM Sans", sans-serif);
+  color: var(--text-body, #334155);
+  background: var(--surface-main, #ffffff);
+}
+
+/* margin: auto centers the content and still lets the side scroll when the
+   window is too small */
+.account-side {
+  display: flex;
+  overflow-y: auto;
+  padding: 32px 24px;
+}
+
+.account-content {
+  margin: auto;
+  width: 360px;
+  max-width: 100%;
+}
+
+.account-form {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.account-form h1 {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--text-title, #0f172a);
+}
+
+.account-subtitle {
+  margin: -12px 0 0;
+  font-size: var(--text-base, 14px);
+  color: var(--text-muted, #64748b);
+}
+
+.account-form .form-input {
+  width: 100%;
+}
+
+/* Field that is still empty when the form is sent */
+.account-form .field-missing,
+.account-form .field-missing:focus {
+  border-color: var(--status-critical, #dc2626);
+  background-color: #fef2f2;
+  box-shadow: 0 0 0 2px var(--status-critical-bg, rgba(220, 38, 38, 0.1));
+}
+
+.field-error {
+  margin: 0;
+  font-size: var(--text-xs, 12px);
+  color: var(--status-critical, #dc2626);
+}
+
+.account-message {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-md, 4px);
+  font-size: var(--text-sm, 13px);
+}
+
+.account-message.failure {
+  color: var(--status-critical, #dc2626);
+  background: var(--status-critical-bg, rgba(220, 38, 38, 0.1));
+}
+
+.account-message.success {
+  color: var(--status-completed, #16a34a);
+  background: var(--status-completed-bg, rgba(22, 163, 74, 0.09));
+}
+
+.account-form .btn-primary {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.account-form .btn-primary:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+/* Password requirements checklist (register page) */
+.password-requirements {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-xs, 12px);
+  color: var(--text-muted, #64748b);
+}
+
+.password-requirements .met {
+  color: var(--status-completed, #16a34a);
+}
+
+/* Link to the other account page, under a separator line */
+.account-switch {
+  margin-top: 32px;
+  padding-top: 24px;
+  border-top: 1px solid var(--border-color, #e2e8f0);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.account-switch p {
+  margin: 0;
+  font-size: var(--text-base, 14px);
+  color: var(--text-muted, #64748b);
+}
+
+/* After a failed login, the "Create an account" button stands out */
+.account-switch .btn.highlight {
+  color: var(--text-on-accent, #ffffff);
+  background-color: var(--accent-primary, #2563eb);
+  border-color: var(--accent-primary, #2563eb);
+  animation: account-pulse 0.8s ease-in-out 3;
+}
+
+@keyframes account-pulse {
+  50% {
+    box-shadow: 0 0 0 6px var(--accent-border, #bfdbfe);
+  }
+}
+
+/* Right panel with the same logo as the side menu */
+.account-brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--text-on-accent, #ffffff);
+  background: var(--accent-primary, #2563eb);
+}
+
+.account-brand-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 64px;
+  margin-bottom: 8px;
+  border-radius: var(--radius-lg, 6px);
+  color: var(--accent-primary, #2563eb);
+  background: var(--surface-main, #ffffff);
+}
+
+.account-brand-title {
+  margin: 0;
+  font-size: 32px;
+  font-weight: 700;
+}
+
+.account-brand-subtitle {
+  margin: 0;
+  font-size: var(--text-md, 15px);
+  opacity: 0.85;
+}
+
+/* Narrow windows: no panel, the form takes all the width */
+@media (max-width: 760px) {
+  .account-page {
+    grid-template-columns: 1fr;
+  }
+
+  .account-brand {
+    display: none;
+  }
+}

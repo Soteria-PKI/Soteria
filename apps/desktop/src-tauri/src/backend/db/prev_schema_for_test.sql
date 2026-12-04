@@ -1,0 +1,324 @@
+---------------------------------------------------
+---                  category                   ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS category ( 
+    id                   INTEGER PRIMARY KEY,
+	name                 TEXT NOT NULL    ,
+	description          TEXT     
+ );
+
+---------------------------------------------------
+---                  customer                   ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  customer ( 
+	id                   INTEGER PRIMARY KEY  ,
+	date_created         DATE NOT NULL    ,
+	name                 TEXT NOT NULL    ,
+	email                TEXT     ,
+	phone_number         TEXT     
+ );
+
+---------------------------------------------------
+---                  discount                   ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  discount ( 
+	id                   INTEGER PRIMARY KEY  ,
+	discount_type        TEXT     ,
+	amount               INT     
+ );
+
+---------------------------------------------------
+---                  employee                   ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  employee ( 
+	id                   INTEGER PRIMARY KEY  ,
+	employee_number      TEXT NOT NULL    ,
+	name                 TEXT NOT NULL    ,
+	date_created         DATE NOT NULL    ,
+	email                TEXT     ,
+	phone_number         TEXT     ,
+	title                TEXT     
+ );
+
+---------------------------------------------------
+---                     tag                     ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  tag ( 
+	id                   INTEGER PRIMARY KEY  ,
+	name                 TEXT     
+ );
+
+---------------------------------------------------
+---                  tax_class                  ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  tax_class ( 
+	id                    INTEGER PRIMARY KEY  ,
+	class                 TEXT NOT NULL    ,
+	amount                DECIMAL(16) NOT NULL    
+ );
+
+---------------------------------------------------
+---                  assembly                   ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  assembly ( 
+	id                   INTEGER PRIMARY KEY  ,
+	sku                  TEXT     ,
+	name                 TEXT NOT NULL    ,
+	cost                 DECIMAL(255)     ,
+	price                DECIMAL(256)     ,
+	discount_id          INT     ,
+	tax_class_id         INT     ,
+	FOREIGN KEY ( discount_id ) REFERENCES discount( id )  ,
+	FOREIGN KEY ( tax_class_id ) REFERENCES tax_class( id )  
+ );
+
+---------------------------------------------------
+---                junc_assembly_tag                 ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  junc_assembly_tag ( 
+	tag_id                    INT     ,
+	assembly_id               INT     ,
+	CONSTRAINT pk_assembly_tag UNIQUE ( tag_id, assembly_id ),
+	FOREIGN KEY ( tag_id ) REFERENCES tag( id )  ,
+	FOREIGN KEY ( assembly_id ) REFERENCES assembly( id )  
+ );
+
+---------------------------------------------------
+---                   labour                    ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  labour ( 
+	id                   INTEGER PRIMARY KEY  ,
+	sku                  TEXT     ,
+	name                 TEXT NOT NULL    ,
+	cost                 DECIMAL(255)     ,
+	price                DECIMAL(256)     ,
+	duration             INT     ,
+	discount_id          INT     ,
+	tax_class_id         INTEGER   ,
+	FOREIGN KEY ( discount_id ) REFERENCES discount( id )  ,
+	FOREIGN KEY ( tax_class_id ) REFERENCES tax_class( id )  
+ );
+
+---------------------------------------------------
+---                 junc_labour_tag                  ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  junc_labour_tag ( 
+	tag_id                   INT     ,
+	labour_id                INT     ,
+	CONSTRAINT pk_labour_tag UNIQUE ( tag_id, labour_id ),
+	FOREIGN KEY ( tag_id ) REFERENCES tag( id )  ,
+	FOREIGN KEY ( labour_id ) REFERENCES labour( id )  
+ );
+
+---------------------------------------------------
+---                   vendor                    ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  vendor ( 
+	id                   INTEGER PRIMARY KEY  ,
+	name                 TEXT NOT NULL    
+ );
+
+---------------------------------------------------
+---                    item                     ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  item ( 
+	id                   INTEGER PRIMARY KEY  ,
+	sku                  TEXT     ,
+	name                 TEXT NOT NULL    ,
+	cost                 DECIMAL(255)     ,
+	price                DECIMAL(256)     ,
+	quantity             INT     ,
+	discount_id          INT     ,
+	tax_class_id         INTEGER   ,
+	vendor_id            INT     ,
+	FOREIGN KEY ( discount_id ) REFERENCES discount( id )  ,
+	FOREIGN KEY ( vendor_id ) REFERENCES vendor( id )  ,
+	FOREIGN KEY ( tax_class_id ) REFERENCES tax_class( id )  
+ );
+
+---------------------------------------------------
+---                     item_box                     ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  item_box ( 
+	id                   INTEGER PRIMARY KEY  ,
+	sku                  TEXT     ,
+	name                 TEXT NOT NULL    ,
+	cost                 DECIMAL(255)     ,
+	price                DECIMAL(256)     ,
+	quantity             INT     ,
+	contained_item_id    INTEGER   ,
+	contained_quantity   INT     ,
+	discount_id          INT     ,
+	tax_class_id         INTEGER   ,
+	vendor_id            INT     ,
+	FOREIGN KEY ( discount_id ) REFERENCES discount( id )  ,
+	FOREIGN KEY ( vendor_id ) REFERENCES vendor( id )  ,
+	FOREIGN KEY ( tax_class_id ) REFERENCES tax_class( id )  ,
+	FOREIGN KEY ( contained_item_id ) REFERENCES item( id )  
+ );
+
+---------------------------------------------------
+---                   junc_item_box_tag                   ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  junc_item_box_tag ( 
+	tag_id                   INT     ,
+	item_box_id                   INT     ,
+	CONSTRAINT pk_item_box_tag UNIQUE ( tag_id, item_box_id ),
+	FOREIGN KEY ( tag_id ) REFERENCES tag( id )  ,
+	FOREIGN KEY ( item_box_id ) REFERENCES item_box( id )  
+ );
+
+---------------------------------------------------
+---                  junc_item_tag                   ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  junc_item_tag ( 
+	tag_id                   INT     ,
+	item_id                  INT     ,
+	CONSTRAINT pk_item_tag UNIQUE ( tag_id, item_id ),
+	FOREIGN KEY ( tag_id ) REFERENCES tag( id )  ,
+	FOREIGN KEY ( item_id ) REFERENCES item( id )  
+ );
+
+---------------------------------------------------
+---             junc_assembly_item              ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  junc_assembly_item ( 
+	assembly_id          INTEGER   ,
+	item_id              INTEGER   ,
+	quantity             INTEGER   ,
+	CONSTRAINT pk_junc_assembly_item PRIMARY KEY ( assembly_id, item_id ),
+	FOREIGN KEY ( assembly_id ) REFERENCES assembly( id )  ,
+	FOREIGN KEY ( item_id ) REFERENCES item( id )  
+ );
+
+---------------------------------------------------
+---               purchase_order                ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  purchase_order ( 
+	id                   INTEGER PRIMARY KEY  ,
+	order_id             TEXT NOT NULL    ,
+	name                 TEXT NOT NULL    ,
+	vendor_id            INTEGER   ,
+	order_date           DATE NOT NULL    ,
+	arrival_date         DATE     ,
+	status               TEXT     ,
+	item_id              INT     ,
+	item_box_id               INT     ,
+	FOREIGN KEY ( vendor_id ) REFERENCES vendor( id )  ,
+	FOREIGN KEY ( item_id ) REFERENCES item( id )  ,
+	FOREIGN KEY ( item_box_id ) REFERENCES item_box( id )  
+ );
+
+---------------------------------------------------
+---                    sale                     ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  sale ( 
+	id                   INTEGER PRIMARY KEY  ,
+	timestamp            DATETIME NOT NULL    ,
+	customer_id          INTEGER NOT NULL   ,
+	employee_id          INTEGER NOT NULL   ,
+	discount_id          INT     ,
+	item_box_id               INT     ,
+	item_id              INT     ,
+	assembly_id          INT     ,
+	labour_id            INT     ,
+	service_order_id     INT     ,
+	FOREIGN KEY ( discount_id ) REFERENCES discount( id )  ,
+	FOREIGN KEY ( employee_id ) REFERENCES employee( id )  ,
+	FOREIGN KEY ( customer_id ) REFERENCES customer( id )  ,
+	FOREIGN KEY ( item_id ) REFERENCES item( id )  ,
+	FOREIGN KEY ( item_box_id ) REFERENCES item_box( id )  ,
+	FOREIGN KEY ( labour_id ) REFERENCES labour( id )  ,
+	foreign key ( service_order_id ) references service_order( id )  
+ );
+
+---------------------------------------------------
+---                   service                   ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  service ( 
+	id                   INTEGER PRIMARY KEY  ,
+	name                 TEXT NOT NULL    ,
+	description          TEXT     ,
+	category_id          INT     ,
+	employee_id          INT     ,
+	item_id              INT     ,
+	assembly_id          INT     ,
+	labour_id            INT     ,
+	FOREIGN KEY ( category_id ) REFERENCES category( id )  ,
+	FOREIGN KEY ( employee_id ) REFERENCES employee( id )  ,
+	FOREIGN KEY ( item_id ) REFERENCES item( id )  ,
+	FOREIGN KEY ( assembly_id ) REFERENCES assembly( id )  ,
+	FOREIGN KEY ( labour_id ) REFERENCES labour( id )  
+ );
+
+---------------------------------------------------
+---                 appointment                 ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  appointment ( 
+	id                   INTEGER PRIMARY KEY  ,
+	appointment_number   INTEGER   ,
+	date_taken           DATE NOT NULL    ,
+	date_occurring       DATE NOT NULL    ,
+	approved             NUMERIC NOT NULL DEFAULT FALSE   ,
+	service_id           INTEGER   ,
+	customer_id          INTEGER   ,
+	FOREIGN KEY ( customer_id ) REFERENCES customer( id )  ,
+	FOREIGN KEY ( service_id ) REFERENCES service( id )  
+ );
+
+---------------------------------------------------
+---                service_order                ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  service_order ( 
+	id                   INTEGER PRIMARY KEY  ,
+	date_created         DATE NOT NULL    ,
+	date_due             DATE     ,
+	employee_id          INTEGER   ,
+	customer_id          INTEGER   ,
+	notes_receipt        TEXT     ,
+	notes_internal       TEXT     ,
+	FOREIGN KEY ( employee_id ) REFERENCES employee( id )  ,
+	FOREIGN KEY ( customer_id ) REFERENCES customer( id )
+ );
+
+---------------------------------------------------
+---          junc_service_order_item            ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  junc_service_order_item (
+	service_order_id     INTEGER NOT NULL   ,
+	item_id              INTEGER NOT NULL   ,
+	quantity             INTEGER NOT NULL DEFAULT 1   ,
+	CONSTRAINT pk_junc_service_order_item PRIMARY KEY ( service_order_id, item_id ),
+	FOREIGN KEY ( service_order_id ) REFERENCES service_order( id ) ON DELETE CASCADE  ,
+	FOREIGN KEY ( item_id ) REFERENCES item( id )
+ );
+
+---------------------------------------------------
+---          junc_service_order_labour          ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  junc_service_order_labour (
+	service_order_id     INTEGER NOT NULL   ,
+	labour_id            INTEGER NOT NULL   ,
+	quantity             INTEGER NOT NULL DEFAULT 1   ,
+	CONSTRAINT pk_junc_service_order_labour PRIMARY KEY ( service_order_id, labour_id ),
+	FOREIGN KEY ( service_order_id ) REFERENCES service_order( id ) ON DELETE CASCADE  ,
+	FOREIGN KEY ( labour_id ) REFERENCES labour( id )
+ );
+
+---------------------------------------------------
+---         junc_service_order_assembly         ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  junc_service_order_assembly (
+	service_order_id     INTEGER NOT NULL   ,
+	assembly_id          INTEGER NOT NULL   ,
+	quantity             INTEGER NOT NULL DEFAULT 1   ,
+	CONSTRAINT pk_junc_service_order_assembly PRIMARY KEY ( service_order_id, assembly_id ),
+	FOREIGN KEY ( service_order_id ) REFERENCES service_order( id ) ON DELETE CASCADE  ,
+	FOREIGN KEY ( assembly_id ) REFERENCES assembly( id )
+ );
+
+CREATE TABLE IF NOT EXISTS database_version (
+    version INT NOT NULL
+);
+
+INSERT INTO database_version (version) VALUES (1);

@@ -6,8 +6,4 @@ import type { PurchaseOrderItemLine } from "./PurchaseOrderItemLine";
 /**
  * A purchase order with all of its item and item box lines.
  */
-export type CompletePurchaseOrder = {
-  purchaseOrder: PurchaseOrder;
-  items: Array<PurchaseOrderItemLine>;
-  itemBoxes: Array<PurchaseOrderItemBoxLine>;
-};
+export type CompletePurchaseOrder = { purchaseOrder: PurchaseOrder, items: Array<PurchaseOrderItemLine>, itemBoxes: Array<PurchaseOrderItemBoxLine>, };

@@ -26,8 +26,7 @@
     quantity: number | null; // null while the quantity input is empty
   };
 
-  // Editable copy of the order. Ids are plain numbers at runtime (JSON),
-  // even though the generated types say bigint.
+  // Editable copy of the order.
   type Draft = {
     name: string;
     vendorId: number | null;
@@ -51,7 +50,7 @@
   let saving = $state(false);
   let saveError = $state<string | null>(null);
 
-  const num = (v: bigint | number | null | undefined) =>
+  const num = (v: number | null | undefined) =>
     v === null || v === undefined ? null : Number(v);
 
   const lineKey = (kind: LineKind, id: number) => `${kind}:${id}`;
@@ -145,7 +144,7 @@
       if (token !== loadToken) return;
       const blank: CompletePurchaseOrder = {
         purchaseOrder: {
-          id: 0n,
+          id: 0,
           orderId: "New purchase order",
           name: "",
           vendorId: null,

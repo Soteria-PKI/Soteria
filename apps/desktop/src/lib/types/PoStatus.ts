@@ -3,4 +3,4 @@
 /**
  * A valid purchase order status (for example "Pending").
  */
-export type PoStatus = { id: bigint; name: string };
+export type PoStatus = { id: number, name: string, };

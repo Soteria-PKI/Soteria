@@ -257,12 +257,34 @@ INSERT INTO appointment (id, appointment_number, date_taken, date_occurring, app
 (5, 1005, '2026-09-18', '2026-09-24', 1, 5, 5);
 
 --------------------------------------------------- -- SERVICE ORDER --------------------------------------------------- 
-INSERT INTO service_order (id, date_created, date_due, employee_id, customer_id, notes_receipt, notes_internal, item_id, labour_id, assembly_id) VALUES 
-(1, '2026-09-15', '2026-09-20', 2, 1, 'Front brake pads replaced.', 'Customer reported squeaking while braking.', 1, 1, 1), 
-(2, '2026-09-15', '2026-09-21', 3, 2, 'Oil and filter service completed.', 'Check oil level at next visit.', 2, 2, 2), 
-(3, '2026-09-16', '2026-09-22', 2, 3, 'Front suspension repaired.', 'Left suspension component showed excessive wear.', 3, 3, 3), 
-(4, '2026-09-17', '2026-09-23', 4, 4, 'Battery replaced and charging system tested.', 'Old battery failed load test.', 4, 4, 4), 
-(5, '2026-09-18', '2026-09-24', 3, 5, 'Engine tune-up completed.', 'Spark plugs were heavily worn.', 5, 5, 5);
+INSERT INTO service_order (id, date_created, date_due, employee_id, customer_id, notes_receipt, notes_internal) VALUES 
+(1, '2026-09-15', '2026-09-20', 2, 1, 'Front brake pads replaced.', 'Customer reported squeaking while braking.'), 
+(2, '2026-09-15', '2026-09-21', 3, 2, 'Oil and filter service completed.', 'Check oil level at next visit.'), 
+(3, '2026-09-16', '2026-09-22', 2, 3, 'Front suspension repaired.', 'Left suspension component showed excessive wear.'), 
+(4, '2026-09-17', '2026-09-23', 4, 4, 'Battery replaced and charging system tested.', 'Old battery failed load test.'), 
+(5, '2026-09-18', '2026-09-24', 3, 5, 'Engine tune-up completed.', 'Spark plugs were heavily worn.');
+
+--------------------------------------------------- -- SERVICE ORDER JUNCTIONS ---------------------------------------------------
+INSERT INTO junc_service_order_item (service_order_id, item_id, quantity) VALUES
+(1, 1, 2),
+(2, 2, 1),
+(3, 3, 1),
+(4, 4, 1),
+(5, 5, 4);
+
+INSERT INTO junc_service_order_labour (service_order_id, labour_id) VALUES
+(1, 1),
+(2, 2),
+(3, 3),
+(4, 4),
+(5, 5);
+
+INSERT INTO junc_service_order_assembly (service_order_id, assembly_id, quantity) VALUES
+(1, 1, 1),
+(2, 2, 1),
+(3, 3, 1),
+(4, 4, 1),
+(5, 5, 1);
 
 --------------------------------------------------- -- SALE --------------------------------------------------- 
 INSERT INTO sale (id, timestamp, customer_id, employee_id, discount_id, item_box_id, item_id, assembly_id, labour_id, service_order_id) VALUES 

@@ -4,4 +4,4 @@ import type { Item } from "./Item";
 /**
  * One item on a purchase order and the ordered quantity.
  */
-export type PurchaseOrderItemLine = { item: Item; quantity: bigint };
+export type PurchaseOrderItemLine = { item: Item, quantity: number, };

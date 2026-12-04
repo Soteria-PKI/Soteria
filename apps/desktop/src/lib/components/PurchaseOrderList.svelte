@@ -29,7 +29,7 @@
     }
   });
 
-  const vendorName = (id: bigint | null) =>
+  const vendorName = (id: number | null) =>
     vendors.find((v) => v.id == id)?.name ?? "—";
 
   // Names of everything on the order: items first, then item boxes.

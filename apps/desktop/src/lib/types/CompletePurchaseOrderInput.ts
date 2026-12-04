@@ -6,8 +6,4 @@ import type { PurchaseOrderLineInput } from "./PurchaseOrderLineInput";
  * A purchase order and its complete list of lines, sent by the frontend to
  * create or update an order. The lines replace all existing lines.
  */
-export type CompletePurchaseOrderInput = {
-  purchaseOrder: PurchaseOrder;
-  items: Array<PurchaseOrderLineInput>;
-  itemBoxes: Array<PurchaseOrderLineInput>;
-};
+export type CompletePurchaseOrderInput = { purchaseOrder: PurchaseOrder, items: Array<PurchaseOrderLineInput>, itemBoxes: Array<PurchaseOrderLineInput>, };

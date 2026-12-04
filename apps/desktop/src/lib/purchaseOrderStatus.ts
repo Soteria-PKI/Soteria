@@ -15,7 +15,7 @@ export function loadPoStatuses(): Promise<PoStatus[]> {
 
 export const statusName = (
   list: PoStatus[],
-  id: bigint | number | null | undefined,
+  id: number | null | undefined,
 ) => (id == null ? undefined : list.find((s) => s.id == id)?.name);
 
 // Map PO status name -> shared status classes from lib/styles. This is a

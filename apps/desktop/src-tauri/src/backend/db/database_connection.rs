@@ -40,7 +40,11 @@ fn move_service_order_links(conn: &Connection) -> rusqlite::Result<()> {
   without_foreign_keys(conn, |conn| {
     for kind in &kinds {
       // Labour lines have no quantity; the others start at 1.
-      let (quantity_column, quantity) = if *kind == "labour" { ("", "") } else { (", quantity", ", 1") };
+      let (quantity_column, quantity) = if *kind == "labour" {
+        ("", "")
+      } else {
+        (", quantity", ", 1")
+      };
       conn.execute_batch(&format!(
         "INSERT OR IGNORE INTO junc_service_order_{kind} (service_order_id, {kind}_id{quantity_column})
            SELECT id, {kind}_id{quantity} FROM service_order
@@ -144,13 +148,19 @@ mod tests {
 
     // What connect_database does, twice (two app starts).
     for _ in 0..2 {
-      conn.execute_batch(include_str!("../../../../db/soteria-schema.sql")).unwrap();
+      conn
+        .execute_batch(include_str!("../../../../db/soteria-schema.sql"))
+        .unwrap();
       move_service_order_links(&conn).unwrap();
       add_service_order_status(&conn).unwrap();
     }
 
     let order = conn
-      .query_row("SELECT * FROM service_order WHERE id = 1", (), ServiceOrder::from_row)
+      .query_row(
+        "SELECT * FROM service_order WHERE id = 1",
+        (),
+        ServiceOrder::from_row,
+      )
       .unwrap();
     assert_eq!(order.status_id, 1);
     assert!(!has_column(&conn, "service_order", "item_id").unwrap());
@@ -158,16 +168,22 @@ mod tests {
     // The deleted item is dropped, the labour kept, and nothing was lost to
     // ON DELETE CASCADE when the table was rebuilt.
     let items: i64 = conn
-      .query_row("SELECT COUNT(*) FROM junc_service_order_item", (), |r| r.get(0))
+      .query_row("SELECT COUNT(*) FROM junc_service_order_item", (), |r| {
+        r.get(0)
+      })
       .unwrap();
     assert_eq!(items, 0);
     let labour: i64 = conn
-      .query_row("SELECT labour_id FROM junc_service_order_labour", (), |r| r.get(0))
+      .query_row("SELECT labour_id FROM junc_service_order_labour", (), |r| {
+        r.get(0)
+      })
       .unwrap();
     assert_eq!(labour, 6);
 
     // Foreign keys are back on afterwards.
-    let fk: bool = conn.query_row("PRAGMA foreign_keys", (), |r| r.get(0)).unwrap();
+    let fk: bool = conn
+      .query_row("PRAGMA foreign_keys", (), |r| r.get(0))
+      .unwrap();
     assert!(fk);
   }
 
@@ -175,7 +191,9 @@ mod tests {
   #[test]
   fn adds_the_status_to_a_database_without_one() {
     let conn = Connection::open_in_memory().unwrap();
-    conn.execute_batch(include_str!("prev_schema_for_test.sql")).unwrap();
+    conn
+      .execute_batch(include_str!("prev_schema_for_test.sql"))
+      .unwrap();
     conn
       .execute_batch(
         "INSERT INTO service_order (id, date_created) VALUES (1, '2026-01-01');
@@ -185,17 +203,25 @@ mod tests {
       .unwrap();
 
     for _ in 0..2 {
-      conn.execute_batch(include_str!("../../../../db/soteria-schema.sql")).unwrap();
+      conn
+        .execute_batch(include_str!("../../../../db/soteria-schema.sql"))
+        .unwrap();
       move_service_order_links(&conn).unwrap();
       add_service_order_status(&conn).unwrap();
     }
 
     let order = conn
-      .query_row("SELECT * FROM service_order WHERE id = 1", (), ServiceOrder::from_row)
+      .query_row(
+        "SELECT * FROM service_order WHERE id = 1",
+        (),
+        ServiceOrder::from_row,
+      )
       .unwrap();
     assert_eq!(order.status_id, 1);
     let lines: i64 = conn
-      .query_row("SELECT COUNT(*) FROM junc_service_order_item", (), |r| r.get(0))
+      .query_row("SELECT COUNT(*) FROM junc_service_order_item", (), |r| {
+        r.get(0)
+      })
       .unwrap();
     assert_eq!(lines, 1);
   }

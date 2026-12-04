@@ -238,12 +238,17 @@ fn held_stock(connection: &Connection, id: i64) -> Result<Stock, Error> {
 /// Gives back what the order held `before` and takes what it holds `after`,
 /// changing each item's stock only by the difference. Returns a warning for
 /// each item that this change left below zero.
-fn move_stock(connection: &Connection, before: &Stock, after: &Stock) -> Result<Vec<String>, Error> {
+fn move_stock(
+  connection: &Connection,
+  before: &Stock,
+  after: &Stock,
+) -> Result<Vec<String>, Error> {
   let mut warnings = Vec::new();
   let ids: std::collections::BTreeSet<i64> = before.keys().chain(after.keys()).copied().collect();
 
   for item_id in ids {
-    let taken = after.get(&item_id).copied().unwrap_or(0) - before.get(&item_id).copied().unwrap_or(0);
+    let taken =
+      after.get(&item_id).copied().unwrap_or(0) - before.get(&item_id).copied().unwrap_or(0);
     if taken == 0 {
       continue;
     }
@@ -270,7 +275,10 @@ fn change_status(connection: &Connection, id: i64, status_id: i64) -> Result<Vec
   ensure_not_finished(connection, id)?;
   let before = held_stock(connection, id)?;
   connection.execute(
-    &format!("UPDATE {} SET status_id = ?1 WHERE id = ?2", ServiceOrder::TABLE),
+    &format!(
+      "UPDATE {} SET status_id = ?1 WHERE id = ?2",
+      ServiceOrder::TABLE
+    ),
     (status_id, id),
   )?;
   move_stock(connection, &before, &held_stock(connection, id)?)
@@ -300,10 +308,7 @@ fn ensure_not_finished(connection: &Connection, id: i64) -> Result<(), Error> {
 }
 
 /// Reads the item, labour and assembly lines of `order`.
-fn with_lines(
-  connection: &Connection,
-  order: ServiceOrder,
-) -> Result<CompleteServiceOrder, Error> {
+fn with_lines(connection: &Connection, order: ServiceOrder) -> Result<CompleteServiceOrder, Error> {
   Ok(CompleteServiceOrder {
     items: read_lines(connection, order.id, "item", |row| {
       Ok(ServiceOrderItemLine {
@@ -336,7 +341,11 @@ fn read_lines<T>(
 ) -> Result<Vec<T>, Error> {
   // Labour lines have no quantity. `line_quantity` is aliased because `item`
   // also has a `quantity` column (the quantity in stock).
-  let quantity = if table == "labour" { "" } else { ", line.quantity AS line_quantity" };
+  let quantity = if table == "labour" {
+    ""
+  } else {
+    ", line.quantity AS line_quantity"
+  };
   let mut statement = connection.prepare(&format!(
     "SELECT {table}.*{quantity}
      FROM junc_service_order_{table} AS line
@@ -357,7 +366,11 @@ fn insert_lines(
 ) -> Result<(), Error> {
   for (table, column, lines) in [
     ("junc_service_order_item", "item_id", &order.items),
-    ("junc_service_order_assembly", "assembly_id", &order.assemblies),
+    (
+      "junc_service_order_assembly",
+      "assembly_id",
+      &order.assemblies,
+    ),
   ] {
     let mut statement = connection.prepare(&format!(
       "INSERT INTO {table} (service_order_id, {column}, quantity) VALUES (?1, ?2, ?3)"
@@ -484,7 +497,9 @@ mod tests {
 
   fn stock(connection: &Connection, item_id: i64) -> i64 {
     connection
-      .query_row("SELECT quantity FROM item WHERE id = ?1", (item_id,), |r| r.get(0))
+      .query_row("SELECT quantity FROM item WHERE id = ?1", (item_id,), |r| {
+        r.get(0)
+      })
       .unwrap()
   }
 
@@ -503,7 +518,11 @@ mod tests {
   fn in_progress_takes_items_and_assembly_parts() {
     let connection = seeded();
     // 2 items + 1 assembly × 2 parts = 4 of item 1.
-    assert!(change_status(&connection, 1, STATUS_IN_PROGRESS).unwrap().is_empty());
+    assert!(
+      change_status(&connection, 1, STATUS_IN_PROGRESS)
+        .unwrap()
+        .is_empty()
+    );
     assert_eq!(stock(&connection, 1), 6);
 
     // Finishing takes nothing more.

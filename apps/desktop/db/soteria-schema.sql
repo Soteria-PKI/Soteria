@@ -334,6 +334,16 @@ CREATE TABLE IF NOT EXISTS  junc_service_order_assembly (
 	FOREIGN KEY ( assembly_id ) REFERENCES assembly( id )
  );
 
+---------------------------------------------------
+---                   account                   ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  account ( 
+	id                   INTEGER PRIMARY KEY  ,
+	username_hash        TEXT NOT NULL UNIQUE    ,
+	password_hash        TEXT NOT NULL    ,
+	date_created         DATE NOT NULL    
+ );
+
 CREATE TABLE IF NOT EXISTS database_version (
     version INT NOT NULL
 );

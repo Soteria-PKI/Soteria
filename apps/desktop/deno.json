@@ -8,7 +8,8 @@
     "prepare": "deno run -A npm:@sveltejs/kit sync || echo ''",
     "check": "deno run -A npm:@sveltejs/kit sync && deno run -A npm:svelte-check --tsconfig ./tsconfig.json",
     "check:watch": "deno run -A npm:@sveltejs/kit sync && deno run -A npm:svelte-check --tsconfig ./tsconfig.json --watch",
-    "tauri": "deno run -A npm:@tauri-apps/cli"
+    "tauri": "deno run -A npm:@tauri-apps/cli",
+    "test": "deno test tests/"
   },
   "imports": {
     "@sveltejs/adapter-static": "npm:@sveltejs/adapter-static@^3.0.10",

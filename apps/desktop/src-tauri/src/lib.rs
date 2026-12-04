@@ -29,6 +29,9 @@ pub fn run() {
       complete_service_order::update_complete_service_order,
       complete_service_order::delete_complete_service_order,
       complete_service_order::set_service_order_status,
+      backend::account::read_password_requirements,
+      backend::account::create_account,
+      backend::account::login,
     })
     .run(tauri::generate_context!())
     .expect("error while running tauri application");

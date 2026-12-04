@@ -14,6 +14,9 @@ pub mod db {
     /// CRUD definition macro.
     pub mod define_table_crud;
 
+    /// Purchase orders with their item and item box lines.
+    pub mod complete_purchase_order;
+
     /// Service orders with their item, labour and assembly lines.
     pub mod complete_service_order;
   }

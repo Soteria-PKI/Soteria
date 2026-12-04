@@ -192,21 +192,50 @@ CREATE TABLE IF NOT EXISTS  junc_assembly_item (
  );
 
 ---------------------------------------------------
+---                  po_status                  ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  po_status (
+	id                   INTEGER PRIMARY KEY  ,
+	name                 TEXT NOT NULL UNIQUE
+ );
+
+---------------------------------------------------
 ---               purchase_order                ---
 ---------------------------------------------------
-CREATE TABLE IF NOT EXISTS  purchase_order ( 
+CREATE TABLE IF NOT EXISTS  purchase_order (
 	id                   INTEGER PRIMARY KEY  ,
 	order_id             TEXT NOT NULL    ,
 	name                 TEXT NOT NULL    ,
 	vendor_id            INTEGER   ,
 	order_date           DATE NOT NULL    ,
 	arrival_date         DATE     ,
-	status               TEXT     ,
-	item_id              INT     ,
-	item_box_id               INT     ,
+	status_id            INTEGER NOT NULL   ,
 	FOREIGN KEY ( vendor_id ) REFERENCES vendor( id )  ,
-	FOREIGN KEY ( item_id ) REFERENCES item( id )  ,
-	FOREIGN KEY ( item_box_id ) REFERENCES item_box( id )  
+	FOREIGN KEY ( status_id ) REFERENCES po_status( id )
+ );
+
+---------------------------------------------------
+---          junc_purchase_order_item           ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  junc_purchase_order_item (
+	purchase_order_id    INTEGER NOT NULL   ,
+	item_id              INTEGER NOT NULL   ,
+	quantity             INTEGER NOT NULL DEFAULT 1   ,
+	CONSTRAINT pk_junc_purchase_order_item PRIMARY KEY ( purchase_order_id, item_id ),
+	FOREIGN KEY ( purchase_order_id ) REFERENCES purchase_order( id ) ON DELETE CASCADE  ,
+	FOREIGN KEY ( item_id ) REFERENCES item( id )
+ );
+
+---------------------------------------------------
+---        junc_purchase_order_item_box         ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  junc_purchase_order_item_box (
+	purchase_order_id    INTEGER NOT NULL   ,
+	item_box_id          INTEGER NOT NULL   ,
+	quantity             INTEGER NOT NULL DEFAULT 1   ,
+	CONSTRAINT pk_junc_purchase_order_item_box PRIMARY KEY ( purchase_order_id, item_box_id ),
+	FOREIGN KEY ( purchase_order_id ) REFERENCES purchase_order( id ) ON DELETE CASCADE  ,
+	FOREIGN KEY ( item_box_id ) REFERENCES item_box( id )
  );
 
 ---------------------------------------------------

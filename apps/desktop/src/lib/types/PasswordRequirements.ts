@@ -3,10 +3,4 @@
 /**
  * Safety requirements that a password must meet when an account is created.
  */
-export type PasswordRequirements = {
-  minLength: number;
-  requireUppercase: boolean;
-  requireLowercase: boolean;
-  requireDigit: boolean;
-  requireSpecialCharacter: boolean;
-};
+export type PasswordRequirements = { minLength: number, requireUppercase: boolean, requireLowercase: boolean, requireDigit: boolean, requireSpecialCharacter: boolean, };

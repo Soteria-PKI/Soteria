@@ -14,7 +14,12 @@ const publicPages = ["/login", "/register"];
 // Sends the user to the login page when they open any other page without
 // being logged in.
 export const load: LayoutLoad = ({ url }) => {
-  if (session.username === "" && !publicPages.includes(url.pathname)) {
+  // url.pathname is always read (even when someone is logged in) so SvelteKit
+  // runs this check again on every page change. Otherwise, after logging out,
+  // the "Back" button could show a page without being logged in.
+  const isPublicPage = publicPages.includes(url.pathname);
+
+  if (session.username === "" && !isPublicPage) {
     redirect(307, "/login");
   }
 };

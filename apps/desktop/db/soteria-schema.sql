@@ -265,6 +265,7 @@ CREATE TABLE IF NOT EXISTS  service (
 	notes_internal       TEXT     ,
 	version_of           INTEGER   ,
 	version_number       INTEGER   ,
+	published_on         DATE     ,
 	FOREIGN KEY ( category_id ) REFERENCES category( id )  ,
 	FOREIGN KEY ( employee_id ) REFERENCES employee( id )  ,
 	FOREIGN KEY ( status_id ) REFERENCES service_status( id )  ,

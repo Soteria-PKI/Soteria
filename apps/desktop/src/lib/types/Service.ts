@@ -19,4 +19,8 @@ export type Service = {
   notesInternal: string | null;
   versionOf: number | null;
   versionNumber: number | null;
+  /**
+   * Date of publish (YYYY-MM-DD), on a version only.
+   */
+  publishedOn: string | null;
 };

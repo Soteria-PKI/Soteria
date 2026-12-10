@@ -16,8 +16,9 @@ pub(crate) const LINE_KINDS: [&str; 3] = ["labour", "item", "assembly"];
 /// Upgrades a database with old `service` columns: copies each link into its
 /// junction table (quantity 1), rebuilds `service` without old columns, makes
 /// each service published with a frozen v1, and points appointments to v1.
-/// Links to rows that no longer exist are dropped. Does nothing on a new or an
-/// already migrated database.
+/// Links to rows that no longer exist are dropped. A database migrated before
+/// `published_on` existed gets that column, with date of migration on each
+/// version. Does nothing on a new or an already migrated database.
 pub(crate) fn migrate_services(conn: &Connection) -> Result<()> {
   let mut old_kinds = Vec::new();
   for kind in LINE_KINDS {
@@ -26,7 +27,7 @@ pub(crate) fn migrate_services(conn: &Connection) -> Result<()> {
     }
   }
   if old_kinds.is_empty() {
-    return Ok(());
+    return add_published_on(conn);
   }
 
   without_foreign_keys(conn, |conn| {
@@ -52,6 +53,7 @@ pub(crate) fn migrate_services(conn: &Connection) -> Result<()> {
          notes_internal       TEXT     ,
          version_of           INTEGER   ,
          version_number       INTEGER   ,
+         published_on         DATE     ,
          FOREIGN KEY ( category_id ) REFERENCES category( id )  ,
          FOREIGN KEY ( employee_id ) REFERENCES employee( id )  ,
          FOREIGN KEY ( status_id ) REFERENCES service_status( id )  ,
@@ -78,18 +80,33 @@ pub(crate) fn migrate_services(conn: &Connection) -> Result<()> {
   })
 }
 
+/// Adds `published_on` (last column, as in schema) to a database that has
+/// service versions without it, and dates each existing version today.
+fn add_published_on(conn: &Connection) -> Result<()> {
+  if has_column(conn, "service", "published_on")? {
+    return Ok(());
+  }
+  conn.execute_batch(&format!(
+    "ALTER TABLE service ADD COLUMN published_on DATE;
+     UPDATE service SET published_on = date('now', 'localtime')
+       WHERE status_id = {STATUS_VERSION};"
+  ))
+}
+
 /// Copies working copy `service_id` and its lines into a new version row
-/// (status `version`, next `version_number`). Each line gets current price of
-/// its labour, item or assembly. Version `price` is manual price of working
-/// copy, or else sum of unit price × quantity. Returns id of new version.
+/// (status `version`, next `version_number`, today as `published_on`). Each
+/// line gets current price of its labour, item or assembly. Version `price` is
+/// manual price of working copy, or else sum of unit price × quantity. Returns
+/// id of new version.
 pub(crate) fn freeze_version(conn: &Connection, service_id: i64) -> Result<i64> {
   conn.execute(
     &format!(
       "INSERT INTO service (name, description, category_id, employee_id, status_id, price,
-                            notes_internal, version_of, version_number)
+                            notes_internal, version_of, version_number, published_on)
          SELECT name, description, category_id, employee_id, {STATUS_VERSION}, price,
                 notes_internal, id,
-                (SELECT COALESCE(MAX(version_number), 0) + 1 FROM service WHERE version_of = ?1)
+                (SELECT COALESCE(MAX(version_number), 0) + 1 FROM service WHERE version_of = ?1),
+                date('now', 'localtime')
          FROM service WHERE id = ?1"
     ),
     (service_id,),
@@ -229,6 +246,49 @@ mod tests {
     assert_eq!(
       count(&conn, "SELECT service_id FROM appointment WHERE id = 1"),
       6
+    );
+  }
+
+  #[test]
+  fn adds_published_on_to_a_database_migrated_before_it() {
+    // Shape after first migration: lines and versions, no published_on.
+    let conn = Connection::open_in_memory().unwrap();
+    conn
+      .execute_batch(
+        "CREATE TABLE service (
+           id INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT, category_id INT,
+           employee_id INT, status_id INTEGER NOT NULL DEFAULT 1, price REAL,
+           notes_internal TEXT, version_of INTEGER, version_number INTEGER);
+         INSERT INTO service (id, name, status_id) VALUES (1, 'Brake service', 2);
+         INSERT INTO service (id, name, status_id, price, version_of, version_number)
+           VALUES (2, 'Brake service', 4, 95.0, 1, 1);",
+      )
+      .unwrap();
+    conn.execute_batch(SCHEMA).unwrap();
+    migrate_services(&conn).unwrap();
+    migrate_services(&conn).unwrap();
+
+    assert_eq!(
+      count(
+        &conn,
+        "SELECT COUNT(*) FROM service WHERE id = 2 AND published_on IS NOT NULL"
+      ),
+      1
+    );
+    // Working copy has no date; column is last, as in schema.
+    assert_eq!(
+      count(
+        &conn,
+        "SELECT COUNT(*) FROM service WHERE id = 1 AND published_on IS NULL"
+      ),
+      1
+    );
+    assert_eq!(
+      count(
+        &conn,
+        "SELECT cid FROM pragma_table_info('service') WHERE name = 'published_on'"
+      ),
+      10
     );
   }
 

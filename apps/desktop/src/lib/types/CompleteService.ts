@@ -29,6 +29,10 @@ export type CompleteService = {
    */
   currentVersion: number | null;
   /**
+   * Publish date (YYYY-MM-DD) of newest version, if any.
+   */
+  currentPublishedOn: string | null;
+  /**
    * Published, and working copy differs from newest version.
    */
   hasUnpublishedChanges: boolean;

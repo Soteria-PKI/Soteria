@@ -63,6 +63,8 @@ pub struct CompleteService {
   current_price: Option<f64>,
   /// Number of newest version, if any.
   current_version: Option<i64>,
+  /// Publish date (YYYY-MM-DD) of newest version, if any.
+  current_published_on: Option<String>,
   /// Published, and working copy differs from newest version.
   has_unpublished_changes: bool,
 }
@@ -151,6 +153,12 @@ pub(crate) fn restore_service(id: i64) -> Result<(), String> {
   in_transaction(|connection| set_status(connection, id, &[STATUS_ARCHIVED], STATUS_DRAFT))
 }
 
+/// Deletes a draft that was never published (no version), with its lines.
+#[tauri::command]
+pub(crate) fn delete_draft_service(id: i64) -> Result<(), String> {
+  in_transaction(|connection| delete_draft(connection, id))
+}
+
 /// One line as `(kind, target id, quantity, price)`. Price is current price of
 /// target for a working copy, or frozen unit price for a version.
 type LineKey = (&'static str, i64, i64, f64);
@@ -209,6 +217,7 @@ fn read(connection: &Connection, id: i64) -> Result<Option<CompleteService>, Str
   Ok(Some(CompleteService {
     current_price: newest.as_ref().and_then(|version| version.price),
     current_version: newest.as_ref().and_then(|version| version.version_number),
+    current_published_on: newest.and_then(|version| version.published_on),
     service,
     labours,
     items,
@@ -225,6 +234,7 @@ fn create(connection: &Connection, input: CompleteServiceInput) -> Result<i64, S
   service.status_id = STATUS_DRAFT;
   service.version_of = None;
   service.version_number = None;
+  service.published_on = None;
   let id = sql(service.insert(connection))?;
   write_lines(
     connection,
@@ -244,6 +254,7 @@ fn update(connection: &Connection, input: CompleteServiceInput) -> Result<(), St
   service.status_id = stored.status_id;
   service.version_of = None;
   service.version_number = None;
+  service.published_on = None;
   sql(service.update(connection))?;
   for kind in LINE_KINDS {
     sql(connection.execute(
@@ -291,6 +302,16 @@ fn publish(connection: &Connection, id: i64) -> Result<Option<i64>, String> {
     return Ok(None);
   }
   Ok(Some(sql(freeze_version(connection, id))?))
+}
+
+fn delete_draft(connection: &Connection, id: i64) -> Result<(), String> {
+  let service = working_copy(connection, id)?.ok_or_else(|| not_working_copy(id))?;
+  if service.status_id != STATUS_DRAFT || newest_version(connection, id)?.is_some() {
+    return Err("Only a draft that was never published can be deleted".into());
+  }
+  // Lines go with it (ON DELETE CASCADE; foreign keys are on).
+  sql(connection.execute("DELETE FROM service WHERE id = ?1", (id,)))?;
+  Ok(())
 }
 
 fn set_status(connection: &Connection, id: i64, from: &[i64], to: i64) -> Result<(), String> {
@@ -595,6 +616,7 @@ mod tests {
       notes_internal: None,
       version_of: None,
       version_number: None,
+      published_on: None,
     };
     let id = create(
       &connection,
@@ -626,6 +648,7 @@ mod tests {
     let published = one(&connection, id);
     assert_eq!(published.service.status_id, STATUS_PUBLISHED);
     assert_eq!(published.current_version, Some(1));
+    assert!(published.current_published_on.is_some());
     // 39.99 labour + 3 × 49.99 oil.
     assert!((published.current_price.unwrap() - 189.96).abs() < PRICE_EPSILON);
     let frozen: f64 = connection
@@ -654,6 +677,31 @@ mod tests {
     assert_eq!(after.current_version, Some(2));
     assert!((after.current_price.unwrap() - 450.0).abs() < PRICE_EPSILON);
     assert!(!after.has_unpublished_changes);
+  }
+
+  #[test]
+  fn deletes_only_a_never_published_draft() {
+    let connection = seeded();
+    let mut input = brake_input(&connection);
+    input.service.name = "Spare draft".into();
+    let draft = create(&connection, input).unwrap();
+    delete_draft(&connection, draft).unwrap();
+    assert!(read(&connection, draft).unwrap().is_none());
+    let lines: i64 = connection
+      .query_row(
+        "SELECT COUNT(*) FROM junc_service_labour WHERE service_id = ?1",
+        (draft,),
+        |row| row.get(0),
+      )
+      .unwrap();
+    assert_eq!(lines, 0);
+
+    // Published service: refused.
+    assert!(delete_draft(&connection, 1).is_err());
+    // Restored draft with version history: refused.
+    set_status(&connection, 1, &[STATUS_PUBLISHED], STATUS_ARCHIVED).unwrap();
+    set_status(&connection, 1, &[STATUS_ARCHIVED], STATUS_DRAFT).unwrap();
+    assert!(delete_draft(&connection, 1).is_err());
   }
 
   #[test]

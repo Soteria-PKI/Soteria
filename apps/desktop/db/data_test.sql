@@ -189,17 +189,17 @@ INSERT INTO purchase_order (id, order_id, name, vendor_id, order_date, arrival_d
 --------------------------------------------------- -- SERVICE --------------------------------------------------- 
 -- 1 to 5: published working copies. 6 to 10: their frozen v1, with the final
 -- price (labour + item + assembly prices of the day).
-INSERT INTO service (id, name, description, category_id, employee_id, status_id, price, notes_internal, version_of, version_number) VALUES
-(1, 'Brake Pad Replacement', 'Inspect and replace worn front brake pads', 2, 2, 2, NULL, NULL, NULL, NULL),
-(2, 'Oil Change', 'Replace engine oil and inspect the air filter', 5, 3, 2, NULL, NULL, NULL, NULL),
-(3, 'Suspension Repair', 'Inspect and repair front suspension components', 4, 2, 2, NULL, NULL, NULL, NULL),
-(4, 'Battery Replacement', 'Test and replace the vehicle battery', 3, 4, 2, NULL, NULL, NULL, NULL),
-(5, 'Engine Tune-Up', 'Replace spark plugs and inspect engine components', 1, 3, 2, NULL, NULL, NULL, NULL),
-(6, 'Brake Pad Replacement', 'Inspect and replace worn front brake pads', 2, 2, 4, 484.98, NULL, 1, 1),
-(7, 'Oil Change', 'Replace engine oil and inspect the air filter', 5, 3, 4, 159.97, NULL, 2, 1),
-(8, 'Suspension Repair', 'Inspect and repair front suspension components', 4, 2, 4, 754.98, NULL, 3, 1),
-(9, 'Battery Replacement', 'Test and replace the vehicle battery', 3, 4, 4, 454.98, NULL, 4, 1),
-(10, 'Engine Tune-Up', 'Replace spark plugs and inspect engine components', 1, 3, 4, 304.98, NULL, 5, 1);
+INSERT INTO service (id, name, description, category_id, employee_id, status_id, price, notes_internal, version_of, version_number, published_on) VALUES
+(1, 'Brake Pad Replacement', 'Inspect and replace worn front brake pads', 2, 2, 2, NULL, NULL, NULL, NULL, NULL),
+(2, 'Oil Change', 'Replace engine oil and inspect the air filter', 5, 3, 2, NULL, NULL, NULL, NULL, NULL),
+(3, 'Suspension Repair', 'Inspect and repair front suspension components', 4, 2, 2, NULL, NULL, NULL, NULL, NULL),
+(4, 'Battery Replacement', 'Test and replace the vehicle battery', 3, 4, 2, NULL, NULL, NULL, NULL, NULL),
+(5, 'Engine Tune-Up', 'Replace spark plugs and inspect engine components', 1, 3, 2, NULL, NULL, NULL, NULL, NULL),
+(6, 'Brake Pad Replacement', 'Inspect and replace worn front brake pads', 2, 2, 4, 484.98, NULL, 1, 1, '2026-09-01'),
+(7, 'Oil Change', 'Replace engine oil and inspect the air filter', 5, 3, 4, 159.97, NULL, 2, 1, '2026-09-01'),
+(8, 'Suspension Repair', 'Inspect and repair front suspension components', 4, 2, 4, 754.98, NULL, 3, 1, '2026-09-01'),
+(9, 'Battery Replacement', 'Test and replace the vehicle battery', 3, 4, 4, 454.98, NULL, 4, 1, '2026-09-01'),
+(10, 'Engine Tune-Up', 'Replace spark plugs and inspect engine components', 1, 3, 4, 304.98, NULL, 5, 1, '2026-09-01');
 
 --------------------------------------------------- -- SERVICE LINES -- Working copies (no unit price) and v1 (frozen unit price) ---------------------------------------------------
 INSERT INTO junc_service_labour (service_id, labour_id, quantity, unit_price) VALUES

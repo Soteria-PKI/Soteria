@@ -116,6 +116,8 @@ define_table_crud! {
     pub(crate) notes_internal: Option<String>,
     pub(crate) version_of: Option<i64>,
     pub(crate) version_number: Option<i64>,
+    /// Date of publish (YYYY-MM-DD), on a version only.
+    pub(crate) published_on: Option<String>,
   }
 
   /// A service state: draft, published, archived, or version.

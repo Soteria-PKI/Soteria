@@ -159,6 +159,25 @@ pub(crate) fn delete_draft_service(id: i64) -> Result<(), String> {
   in_transaction(|connection| delete_draft(connection, id))
 }
 
+/// Saves internal notes of a working copy in any status, apart from rest of
+/// service. Notes never go to web side, so they are not a change to publish.
+#[tauri::command]
+pub(crate) fn update_service_notes(id: i64, notes: Option<String>) -> Result<(), String> {
+  in_transaction(|connection| update_notes(connection, id, notes))
+}
+
+fn update_notes(connection: &Connection, id: i64, notes: Option<String>) -> Result<(), String> {
+  working_copy(connection, id)?.ok_or_else(|| not_working_copy(id))?;
+  let notes = notes
+    .map(|text| text.trim().to_string())
+    .filter(|text| !text.is_empty());
+  sql(connection.execute(
+    "UPDATE service SET notes_internal = ?1 WHERE id = ?2",
+    (notes, id),
+  ))?;
+  Ok(())
+}
+
 /// One line as `(kind, target id, quantity, price)`. Price is current price of
 /// target for a working copy, or frozen unit price for a version.
 type LineKey = (&'static str, i64, i64, f64);
@@ -677,6 +696,37 @@ mod tests {
     assert_eq!(after.current_version, Some(2));
     assert!((after.current_price.unwrap() - 450.0).abs() < PRICE_EPSILON);
     assert!(!after.has_unpublished_changes);
+  }
+
+  #[test]
+  fn notes_save_alone_and_stay_out_of_versions() {
+    let connection = seeded();
+    update_notes(&connection, 1, Some("  Check rotors  ".into())).unwrap();
+    let brake = one(&connection, 1);
+    assert_eq!(
+      brake.service.notes_internal.as_deref(),
+      Some("Check rotors")
+    );
+    assert!(!brake.has_unpublished_changes);
+
+    // Notes stay on working copy: a new version has none.
+    let mut input = brake_input(&connection);
+    input.service.price = Some(450.0);
+    update(&connection, input).unwrap();
+    let version = publish(&connection, 1).unwrap().unwrap();
+    let notes: Option<String> = connection
+      .query_row(
+        "SELECT notes_internal FROM service WHERE id = ?1",
+        (version,),
+        |row| row.get(0),
+      )
+      .unwrap();
+    assert_eq!(notes, None);
+
+    // Empty text clears notes; a version cannot get notes.
+    update_notes(&connection, 1, Some("   ".into())).unwrap();
+    assert_eq!(one(&connection, 1).service.notes_internal, None);
+    assert!(update_notes(&connection, version, Some("x".into())).is_err());
   }
 
   #[test]

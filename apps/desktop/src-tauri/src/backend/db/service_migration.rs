@@ -95,7 +95,8 @@ fn add_published_on(conn: &Connection) -> Result<()> {
 
 /// Copies working copy `service_id` and its lines into a new version row
 /// (status `version`, next `version_number`, today as `published_on`). Each
-/// line gets current price of its labour, item or assembly. Version `price` is
+/// line gets current price of its labour, item or assembly. Internal notes stay
+/// on working copy only. Version `price` is
 /// manual price of working copy, or else sum of unit price × quantity. Returns
 /// id of new version.
 pub(crate) fn freeze_version(conn: &Connection, service_id: i64) -> Result<i64> {
@@ -104,7 +105,7 @@ pub(crate) fn freeze_version(conn: &Connection, service_id: i64) -> Result<i64> 
       "INSERT INTO service (name, description, category_id, employee_id, status_id, price,
                             notes_internal, version_of, version_number, published_on)
          SELECT name, description, category_id, employee_id, {STATUS_VERSION}, price,
-                notes_internal, id,
+                NULL, id,
                 (SELECT COALESCE(MAX(version_number), 0) + 1 FROM service WHERE version_of = ?1),
                 date('now', 'localtime')
          FROM service WHERE id = ?1"

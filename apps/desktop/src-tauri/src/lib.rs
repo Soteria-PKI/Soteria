@@ -38,6 +38,7 @@ pub fn run() {
       complete_service::archive_service,
       complete_service::restore_service,
       complete_service::delete_draft_service,
+      complete_service::update_service_notes,
       backend::account::read_password_requirements,
       backend::account::create_account,
       backend::account::login,

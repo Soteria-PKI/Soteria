@@ -6,6 +6,9 @@ pub mod db {
   /// Database connection handling.
   pub mod database_connection;
 
+  /// Migration of old purchase order columns.
+  pub mod po_migration;
+
   /// Table modules.
   pub mod tables {
     /// Table definitions.

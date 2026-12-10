@@ -199,6 +199,13 @@ CREATE TABLE IF NOT EXISTS  po_status (
 	name                 TEXT NOT NULL UNIQUE
  );
 
+-- Backend and PO page rely on these ids, so schema creates them (not test
+-- data): an existing database never loads test data again.
+INSERT OR IGNORE INTO po_status (id, name) VALUES
+(1, 'Pending'),
+(2, 'In Transit'),
+(3, 'Received');
+
 ---------------------------------------------------
 ---               purchase_order                ---
 ---------------------------------------------------

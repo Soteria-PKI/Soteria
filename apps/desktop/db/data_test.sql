@@ -189,11 +189,6 @@ INSERT INTO junc_assembly_item (assembly_id, item_id, quantity) VALUES
 (5, 5, 4); 
 
 --------------------------------------------------- -- PURCHASE ORDER --------------------------------------------------- 
-INSERT INTO po_status (id, name) VALUES
-(1, 'Pending'),
-(2, 'In Transit'),
-(3, 'Received');
-
 INSERT INTO purchase_order (id, order_id, name, vendor_id, order_date, arrival_date, status_id) VALUES
 (1, 'PO-2026-001', 'Brake Pad Restock', 1, '2026-09-01', '2026-09-04', 3),
 (2, 'PO-2026-002', 'Motor Oil Restock', 2, '2026-09-03', '2026-09-06', 3),

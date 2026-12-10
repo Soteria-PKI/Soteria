@@ -233,22 +233,83 @@ CREATE TABLE IF NOT EXISTS  sale (
  );
 
 ---------------------------------------------------
+---               service_status                ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  service_status (
+	id                   INTEGER PRIMARY KEY  ,
+	name                 TEXT NOT NULL UNIQUE
+ );
+
+-- Backend relies on these ids. 1 to 3 are states of a working copy. 4 marks a
+-- frozen version (a copy made by publish), never edited after.
+INSERT OR IGNORE INTO service_status (id, name) VALUES
+(1, 'draft'),
+(2, 'published'),
+(3, 'archived'),
+(4, 'version');
+
+---------------------------------------------------
 ---                   service                   ---
 ---------------------------------------------------
-CREATE TABLE IF NOT EXISTS  service ( 
+-- A row is a working copy (version_of empty) or a frozen version of one
+-- (status 4, version_of and version_number set). price is the manual price of
+-- a working copy, or the final price of a version.
+CREATE TABLE IF NOT EXISTS  service (
 	id                   INTEGER PRIMARY KEY  ,
 	name                 TEXT NOT NULL    ,
 	description          TEXT     ,
 	category_id          INT     ,
 	employee_id          INT     ,
-	item_id              INT     ,
-	assembly_id          INT     ,
-	labour_id            INT     ,
+	status_id            INTEGER NOT NULL DEFAULT 1   ,
+	price                REAL     ,
+	notes_internal       TEXT     ,
+	version_of           INTEGER   ,
+	version_number       INTEGER   ,
 	FOREIGN KEY ( category_id ) REFERENCES category( id )  ,
 	FOREIGN KEY ( employee_id ) REFERENCES employee( id )  ,
-	FOREIGN KEY ( item_id ) REFERENCES item( id )  ,
-	FOREIGN KEY ( assembly_id ) REFERENCES assembly( id )  ,
-	FOREIGN KEY ( labour_id ) REFERENCES labour( id )  
+	FOREIGN KEY ( status_id ) REFERENCES service_status( id )  ,
+	FOREIGN KEY ( version_of ) REFERENCES service( id )
+ );
+
+---------------------------------------------------
+---            junc_service_labour              ---
+---------------------------------------------------
+-- unit_price is empty on a working copy and frozen on a version. Same for the
+-- item and assembly lines below.
+CREATE TABLE IF NOT EXISTS  junc_service_labour (
+	service_id           INTEGER NOT NULL   ,
+	labour_id            INTEGER NOT NULL   ,
+	quantity             INTEGER NOT NULL DEFAULT 1   ,
+	unit_price           REAL     ,
+	CONSTRAINT pk_junc_service_labour PRIMARY KEY ( service_id, labour_id ),
+	FOREIGN KEY ( service_id ) REFERENCES service( id ) ON DELETE CASCADE  ,
+	FOREIGN KEY ( labour_id ) REFERENCES labour( id )
+ );
+
+---------------------------------------------------
+---             junc_service_item               ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  junc_service_item (
+	service_id           INTEGER NOT NULL   ,
+	item_id              INTEGER NOT NULL   ,
+	quantity             INTEGER NOT NULL DEFAULT 1   ,
+	unit_price           REAL     ,
+	CONSTRAINT pk_junc_service_item PRIMARY KEY ( service_id, item_id ),
+	FOREIGN KEY ( service_id ) REFERENCES service( id ) ON DELETE CASCADE  ,
+	FOREIGN KEY ( item_id ) REFERENCES item( id )
+ );
+
+---------------------------------------------------
+---           junc_service_assembly             ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  junc_service_assembly (
+	service_id           INTEGER NOT NULL   ,
+	assembly_id          INTEGER NOT NULL   ,
+	quantity             INTEGER NOT NULL DEFAULT 1   ,
+	unit_price           REAL     ,
+	CONSTRAINT pk_junc_service_assembly PRIMARY KEY ( service_id, assembly_id ),
+	FOREIGN KEY ( service_id ) REFERENCES service( id ) ON DELETE CASCADE  ,
+	FOREIGN KEY ( assembly_id ) REFERENCES assembly( id )
  );
 
 ---------------------------------------------------

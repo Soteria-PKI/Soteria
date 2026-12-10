@@ -102,14 +102,25 @@ define_table_crud! {
     service_order_id: Option<i64>,
   }
 
+  /// A working copy of a service, or a frozen version of one (`status_id` 4).
+  /// Lines are in `junc_service_labour`, `junc_service_item` and
+  /// `junc_service_assembly`.
   pub struct Service {
+    pub(crate) name: String,
+    pub(crate) description: Option<String>,
+    pub(crate) category_id: Option<i64>,
+    pub(crate) employee_id: Option<i64>,
+    pub(crate) status_id: i64,
+    /// Manual price of a working copy, or final price of a version.
+    pub(crate) price: Option<f64>,
+    pub(crate) notes_internal: Option<String>,
+    pub(crate) version_of: Option<i64>,
+    pub(crate) version_number: Option<i64>,
+  }
+
+  /// A service state: draft, published, archived, or version.
+  pub struct ServiceStatus {
     name: String,
-    description: Option<String>,
-    category_id: Option<i64>,
-    employee_id: Option<i64>,
-    item_id: Option<i64>,
-    assembly_id: Option<i64>,
-    labour_id: Option<i64>,
   }
 
   pub struct ServiceOrder {

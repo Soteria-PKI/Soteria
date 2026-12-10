@@ -22,7 +22,8 @@ pub fn run() {
     })
     .invoke_handler(tauri_handler! {
       appointment, assembly, category, customer, discount, employee, item, item_box,
-      labour, purchase_order, service_order, so_status, sale, service, tag, tax_class, vendor;
+      labour, purchase_order, service_order, so_status, sale, service, service_status, tag,
+      tax_class, vendor;
       complete_service_order::read_complete_service_order,
       complete_service_order::read_one_complete_service_order,
       complete_service_order::create_complete_service_order,

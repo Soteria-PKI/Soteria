@@ -85,7 +85,7 @@ INSERT INTO assembly (id, sku, name, cost, price, discount_id, tax_class_id) VAL
 (5, 'ASM-ENG-002', 'Engine Tune-Up Kit', 90.00, 159.99, NULL, 1);
 
 --------------------------------------------------- -- BOX --------------------------------------------------- 
-INSERT INTO box (id, sku, name, cost, price, quantity, contained_item_id, contained_quantity, discount_id, tax_class_id, vendor_id) VALUES (1, 'BOX-BRK-001', 'Brake Pad 4-Pack', 200.00, 329.99, 5, 1, 4, 1, 1, 1),
+INSERT INTO item_box (id, sku, name, cost, price, quantity, contained_item_id, contained_quantity, discount_id, tax_class_id, vendor_id) VALUES (1, 'BOX-BRK-001', 'Brake Pad 4-Pack', 200.00, 329.99, 5, 1, 4, 1, 1, 1),
 (2, 'BOX-OIL-001', 'Oil Change Bundle', 45.00, 79.99, 12, 2, 1, NULL, 1, 2),
 (3, 'BOX-FLT-001', 'Filter Maintenance Pack', 30.00, 59.99, 8, 3, 2, NULL, 1, 3),
 (4, 'BOX-BAT-001', 'Battery Service Pack', 125.00, 199.99, 4, 4, 1, 3, 1, 4),
@@ -140,7 +140,7 @@ INSERT INTO junc_labour_tag (tag_id, labour_id) VALUES
 -- Tune-up labour -> Maintenance
 
 --------------------------------------------------- -- BOX / TAG -- Many-to-many --------------------------------------------------- 
-INSERT INTO junc_box_tag (tag_id, box_id) VALUES 
+INSERT INTO junc_item_box_tag (tag_id, item_box_id) VALUES 
 (2, 1), 
 (5, 1), 
 (1, 2), 
@@ -179,7 +179,7 @@ INSERT INTO junc_assembly_item (assembly_id, item_id, quantity) VALUES
 (5, 5, 4); 
 
 --------------------------------------------------- -- PURCHASE ORDER --------------------------------------------------- 
-INSERT INTO purchase_order (id, order_id, name, vendor_id, order_date, arrival_date, status, item_id, box_id) VALUES 
+INSERT INTO purchase_order (id, order_id, name, vendor_id, order_date, arrival_date, status, item_id, item_box_id) VALUES 
 (1, 'PO-2026-001', 'Brake Pad Restock', 1, '2026-09-01', '2026-09-04', 'Received', 1, NULL), 
 (2, 'PO-2026-002', 'Motor Oil Restock', 2, '2026-09-03', '2026-09-06', 'Received', 2, NULL), 
 (3, 'PO-2026-003', 'Air Filter Order', 3, '2026-09-05', '2026-09-09', 'Received', 3, NULL), 
@@ -187,20 +187,41 @@ INSERT INTO purchase_order (id, order_id, name, vendor_id, order_date, arrival_d
 (5, 'PO-2026-005', 'Spark Plug Bundle', 5, '2026-09-10', NULL, 'Pending', NULL, 5);
 
 --------------------------------------------------- -- SERVICE --------------------------------------------------- 
-INSERT INTO service (id, name, description, category_id, employee_id, item_id, assembly_id, labour_id) VALUES 
-(1, 'Brake Pad Replacement', 'Inspect and replace worn front brake pads', 2, 2, 1, 1, 1), 
-(2, 'Oil Change', 'Replace engine oil and inspect the air filter', 5, 3, 2, 2, 2), 
-(3, 'Suspension Repair', 'Inspect and repair front suspension components', 4, 2, 3, 3, 3), 
-(4, 'Battery Replacement', 'Test and replace the vehicle battery', 3, 4, 4, 4, 4), 
-(5, 'Engine Tune-Up', 'Replace spark plugs and inspect engine components', 1, 3, 5, 5, 5);
+-- 1 to 5: published working copies. 6 to 10: their frozen v1, with the final
+-- price (labour + item + assembly prices of the day).
+INSERT INTO service (id, name, description, category_id, employee_id, status_id, price, notes_internal, version_of, version_number) VALUES
+(1, 'Brake Pad Replacement', 'Inspect and replace worn front brake pads', 2, 2, 2, NULL, NULL, NULL, NULL),
+(2, 'Oil Change', 'Replace engine oil and inspect the air filter', 5, 3, 2, NULL, NULL, NULL, NULL),
+(3, 'Suspension Repair', 'Inspect and repair front suspension components', 4, 2, 2, NULL, NULL, NULL, NULL),
+(4, 'Battery Replacement', 'Test and replace the vehicle battery', 3, 4, 2, NULL, NULL, NULL, NULL),
+(5, 'Engine Tune-Up', 'Replace spark plugs and inspect engine components', 1, 3, 2, NULL, NULL, NULL, NULL),
+(6, 'Brake Pad Replacement', 'Inspect and replace worn front brake pads', 2, 2, 4, 484.98, NULL, 1, 1),
+(7, 'Oil Change', 'Replace engine oil and inspect the air filter', 5, 3, 4, 159.97, NULL, 2, 1),
+(8, 'Suspension Repair', 'Inspect and repair front suspension components', 4, 2, 4, 754.98, NULL, 3, 1),
+(9, 'Battery Replacement', 'Test and replace the vehicle battery', 3, 4, 4, 454.98, NULL, 4, 1),
+(10, 'Engine Tune-Up', 'Replace spark plugs and inspect engine components', 1, 3, 4, 304.98, NULL, 5, 1);
 
---------------------------------------------------- -- APPOINTMENT --------------------------------------------------- 
-INSERT INTO appointment (id, appointment_number, date_taken, date_occurring, approved, service_id, customer_id) VALUES 
-(1, 1001, '2026-09-15', '2026-09-20', 1, 1, 1), 
-(2, 1002, '2026-09-15', '2026-09-21', 1, 2, 2), 
-(3, 1003, '2026-09-16', '2026-09-22', 1, 3, 3), 
-(4, 1004, '2026-09-17', '2026-09-23', 0, 4, 4), 
-(5, 1005, '2026-09-18', '2026-09-24', 1, 5, 5);
+--------------------------------------------------- -- SERVICE LINES -- Working copies (no unit price) and v1 (frozen unit price) ---------------------------------------------------
+INSERT INTO junc_service_labour (service_id, labour_id, quantity, unit_price) VALUES
+(1, 1, 1, NULL), (2, 2, 1, NULL), (3, 3, 1, NULL), (4, 4, 1, NULL), (5, 5, 1, NULL),
+(6, 1, 1, 95.00), (7, 2, 1, 39.99), (8, 3, 1, 220.00), (9, 4, 1, 55.00), (10, 5, 1, 120.00);
+
+INSERT INTO junc_service_item (service_id, item_id, quantity, unit_price) VALUES
+(1, 1, 1, NULL), (2, 2, 1, NULL), (3, 3, 1, NULL), (4, 4, 1, NULL), (5, 5, 1, NULL),
+(6, 1, 1, 89.99), (7, 2, 1, 49.99), (8, 3, 1, 34.99), (9, 4, 1, 179.99), (10, 5, 1, 24.99);
+
+INSERT INTO junc_service_assembly (service_id, assembly_id, quantity, unit_price) VALUES
+(1, 1, 1, NULL), (2, 2, 1, NULL), (3, 3, 1, NULL), (4, 4, 1, NULL), (5, 5, 1, NULL),
+(6, 1, 1, 299.99), (7, 2, 1, 69.99), (8, 3, 1, 499.99), (9, 4, 1, 219.99), (10, 5, 1, 159.99);
+
+--------------------------------------------------- -- APPOINTMENT ---------------------------------------------------
+-- Each appointment points to the v1 of its service (rows 6 to 10).
+INSERT INTO appointment (id, appointment_number, date_taken, date_occurring, approved, service_id, customer_id) VALUES
+(1, 1001, '2026-09-15', '2026-09-20', 1, 6, 1),
+(2, 1002, '2026-09-15', '2026-09-21', 1, 7, 2),
+(3, 1003, '2026-09-16', '2026-09-22', 1, 8, 3),
+(4, 1004, '2026-09-17', '2026-09-23', 0, 9, 4),
+(5, 1005, '2026-09-18', '2026-09-24', 1, 10, 5);
 
 --------------------------------------------------- -- SERVICE ORDER --------------------------------------------------- 
 INSERT INTO service_order (id, date_created, date_due, employee_id, customer_id, notes_receipt, notes_internal) VALUES 
@@ -233,7 +254,7 @@ INSERT INTO junc_service_order_assembly (service_order_id, assembly_id, quantity
 (5, 5, 1);
 
 --------------------------------------------------- -- SALE --------------------------------------------------- 
-INSERT INTO sale (id, timestamp, customer_id, employee_id, discount_id, box_id, item_id, assembly_id, labour_id, service_order_id) VALUES 
+INSERT INTO sale (id, timestamp, customer_id, employee_id, discount_id, item_box_id, item_id, assembly_id, labour_id, service_order_id) VALUES 
 (1, '2026-09-15 10:30:00', 1, 5, 1, NULL, 1, NULL, NULL, 1), 
 (2, '2026-09-15 14:15:00', 2, 5, NULL, 2, NULL, NULL, NULL, 2), 
 (3, '2026-09-16 09:45:00', 3, 2, 2, NULL, NULL, 3, 3, 3), 

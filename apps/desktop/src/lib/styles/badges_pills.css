@@ -46,3 +46,17 @@
   color: var(--status-awaiting, #d97706);
   border: 1px solid #fde68a;
 }
+
+/* Light gray, for example a draft */
+.status-pill-neutral {
+  background-color: var(--surface-sidebar, #f8fafc);
+  color: var(--text-muted, #64748b);
+  border: 1px solid var(--border-color, #e2e8f0);
+}
+
+/* Dark gray, for example an archived item */
+.status-pill-dark {
+  background-color: #475569;
+  color: var(--text-on-accent, #ffffff);
+  border: 1px solid #475569;
+}

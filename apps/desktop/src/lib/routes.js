@@ -2,5 +2,6 @@ export const appRoutes = [
   { name: "Home", path: "/" },
   { name: "Incoming Items", path: "/incoming-items" },
   { name: "Purchase Orders", path: "/purchase-orders" },
-  { name: "Service Orders", path: "/ServiceOrder"}
+  { name: "Service Orders", path: "/ServiceOrder" },
+  { name: "Services", path: "/services" },
 ];

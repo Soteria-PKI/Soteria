@@ -53,6 +53,41 @@
   border-color: var(--border-subtle, #cbd5e1);
 }
 
+/* Action that cannot be undone, for example delete */
+.btn-danger {
+  background-color: var(--status-critical, #dc2626);
+  color: #ffffff;
+}
+
+.btn-danger:hover {
+  background-color: #b91c1c;
+}
+
+/* Action that keeps work, for example save */
+.btn-success {
+  background-color: var(--status-completed, #16a34a);
+  color: #ffffff;
+}
+
+.btn-success:hover {
+  background-color: #15803d;
+}
+
+.btn-danger-outline {
+  background-color: var(--surface-main, #ffffff);
+  color: var(--status-critical, #dc2626);
+  border-color: #fecaca;
+}
+
+.btn-danger-outline:hover {
+  background-color: #fef2f2;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .btn-sm {
   height: 28px;
   padding: 0 10px;
@@ -84,7 +119,11 @@
   border: 1px solid var(--border-color, #e2e8f0);
   border-radius: var(--radius-md, 4px);
   box-sizing: border-box;
-  transition: all 0.15s ease;
+  /* Only colors: "all" also animates width and height, so resizing a
+     textarea lags behind mouse pointer. */
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .form-input:focus {

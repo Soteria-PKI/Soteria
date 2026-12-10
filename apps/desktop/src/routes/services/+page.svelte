@@ -106,7 +106,6 @@
 <section class="services-screen">
   <header class="services-header">
     <h1>Services</h1>
-    <p>Packages of labour and items that customers can book on the web.</p>
   </header>
 
   <div class="services-card data-table-container">
@@ -263,11 +262,6 @@
     margin: 0;
     font-size: var(--text-xl, 22px);
     color: var(--text-title, #0f172a);
-  }
-  .services-header p {
-    margin: 4px 0 0;
-    font-size: var(--text-sm, 13px);
-    color: var(--text-muted, #64748b);
   }
 
   .services-toolbar {

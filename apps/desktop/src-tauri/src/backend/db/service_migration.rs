@@ -1,0 +1,253 @@
+//! Services moved from single `item_id`, `labour_id` and `assembly_id` columns
+//! to junction tables with quantities, and got a status and frozen versions.
+//! A database made before that change still has old columns, because
+//! `CREATE TABLE IF NOT EXISTS` does not alter an existing table.
+
+use super::database_connection::{has_column, without_foreign_keys};
+use rusqlite::{Connection, Result};
+
+/// Status ids from `service_status` (created by schema).
+pub(crate) const STATUS_PUBLISHED: i64 = 2;
+pub(crate) const STATUS_VERSION: i64 = 4;
+
+/// Line tables of a service, with column of line target.
+pub(crate) const LINE_KINDS: [&str; 3] = ["labour", "item", "assembly"];
+
+/// Upgrades a database with old `service` columns: copies each link into its
+/// junction table (quantity 1), rebuilds `service` without old columns, makes
+/// each service published with a frozen v1, and points appointments to v1.
+/// Links to rows that no longer exist are dropped. Does nothing on a new or an
+/// already migrated database.
+pub(crate) fn migrate_services(conn: &Connection) -> Result<()> {
+  let mut old_kinds = Vec::new();
+  for kind in LINE_KINDS {
+    if has_column(conn, "service", &format!("{kind}_id"))? {
+      old_kinds.push(kind);
+    }
+  }
+  if old_kinds.is_empty() {
+    return Ok(());
+  }
+
+  without_foreign_keys(conn, |conn| {
+    for kind in &old_kinds {
+      conn.execute_batch(&format!(
+        "INSERT OR IGNORE INTO junc_service_{kind} (service_id, {kind}_id, quantity)
+           SELECT id, {kind}_id, 1 FROM service
+           WHERE {kind}_id IN (SELECT id FROM {kind});"
+      ))?;
+    }
+
+    // Same definition as in soteria-schema.sql. Column order matters: CRUD
+    // macro reads columns by position.
+    conn.execute_batch(&format!(
+      "CREATE TABLE service_new (
+         id                   INTEGER PRIMARY KEY  ,
+         name                 TEXT NOT NULL    ,
+         description          TEXT     ,
+         category_id          INT     ,
+         employee_id          INT     ,
+         status_id            INTEGER NOT NULL DEFAULT 1   ,
+         price                REAL     ,
+         notes_internal       TEXT     ,
+         version_of           INTEGER   ,
+         version_number       INTEGER   ,
+         FOREIGN KEY ( category_id ) REFERENCES category( id )  ,
+         FOREIGN KEY ( employee_id ) REFERENCES employee( id )  ,
+         FOREIGN KEY ( status_id ) REFERENCES service_status( id )  ,
+         FOREIGN KEY ( version_of ) REFERENCES service( id )
+       );
+       INSERT INTO service_new (id, name, description, category_id, employee_id, status_id)
+         SELECT id, name, description, category_id, employee_id, {STATUS_PUBLISHED} FROM service;
+       DROP TABLE service;
+       ALTER TABLE service_new RENAME TO service;"
+    ))?;
+
+    let ids: Vec<i64> = conn
+      .prepare("SELECT id FROM service ORDER BY id")?
+      .query_map([], |row| row.get(0))?
+      .collect::<Result<_>>()?;
+    for id in ids {
+      let version = freeze_version(conn, id)?;
+      conn.execute(
+        "UPDATE appointment SET service_id = ?1 WHERE service_id = ?2",
+        (version, id),
+      )?;
+    }
+    Ok(())
+  })
+}
+
+/// Copies working copy `service_id` and its lines into a new version row
+/// (status `version`, next `version_number`). Each line gets current price of
+/// its labour, item or assembly. Version `price` is manual price of working
+/// copy, or else sum of unit price × quantity. Returns id of new version.
+pub(crate) fn freeze_version(conn: &Connection, service_id: i64) -> Result<i64> {
+  conn.execute(
+    &format!(
+      "INSERT INTO service (name, description, category_id, employee_id, status_id, price,
+                            notes_internal, version_of, version_number)
+         SELECT name, description, category_id, employee_id, {STATUS_VERSION}, price,
+                notes_internal, id,
+                (SELECT COALESCE(MAX(version_number), 0) + 1 FROM service WHERE version_of = ?1)
+         FROM service WHERE id = ?1"
+    ),
+    (service_id,),
+  )?;
+  let version = conn.last_insert_rowid();
+
+  for kind in LINE_KINDS {
+    conn.execute(
+      &format!(
+        "INSERT INTO junc_service_{kind} (service_id, {kind}_id, quantity, unit_price)
+           SELECT ?1, line.{kind}_id, line.quantity, COALESCE(target.price, 0)
+           FROM junc_service_{kind} AS line
+           JOIN {kind} AS target ON target.id = line.{kind}_id
+           WHERE line.service_id = ?2"
+      ),
+      (version, service_id),
+    )?;
+  }
+
+  conn.execute(
+    "UPDATE service SET price = COALESCE(price, (
+       SELECT COALESCE(SUM(unit_price * quantity), 0) FROM (
+         SELECT unit_price, quantity FROM junc_service_labour WHERE service_id = ?1
+         UNION ALL SELECT unit_price, quantity FROM junc_service_item WHERE service_id = ?1
+         UNION ALL SELECT unit_price, quantity FROM junc_service_assembly WHERE service_id = ?1)))
+     WHERE id = ?1",
+    (version,),
+  )?;
+  Ok(version)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  const SCHEMA: &str = include_str!("../../../../db/soteria-schema.sql");
+
+  /// Database from before this change: old `service` columns, with
+  /// service 1 linked to labour 1, item 1 and assembly 1, and service 2
+  /// linked to item 9 (deleted since).
+  fn old_database() -> Connection {
+    let conn = Connection::open_in_memory().unwrap();
+    conn
+      .execute_batch(
+        "CREATE TABLE service (
+           id INTEGER PRIMARY KEY, name TEXT NOT NULL, description TEXT, category_id INT,
+           employee_id INT, item_id INT, assembly_id INT, labour_id INT);",
+      )
+      .unwrap();
+    conn.execute_batch(SCHEMA).unwrap();
+    conn
+      .execute_batch(
+        "INSERT INTO labour (id, name, price, duration) VALUES (1, 'Brake labour', 95.0, 90);
+         INSERT INTO item (id, name, price, quantity) VALUES (1, 'Brake pads', 89.99, 10);
+         INSERT INTO assembly (id, name, price) VALUES (1, 'Brake kit', 299.99);
+         INSERT INTO service (id, name, item_id, assembly_id, labour_id)
+           VALUES (1, 'Brake service', 1, 1, 1), (2, 'Old service', 9, NULL, NULL);
+         INSERT INTO customer (id, date_created, name) VALUES (1, '2026-01-01', 'Jean');
+         INSERT INTO appointment (id, date_taken, date_occurring, service_id, customer_id)
+           VALUES (1, '2026-09-15', '2026-09-20', 1, 1);",
+      )
+      .unwrap();
+    conn
+  }
+
+  fn count(conn: &Connection, sql: &str) -> i64 {
+    conn.query_row(sql, (), |row| row.get(0)).unwrap()
+  }
+
+  #[test]
+  fn upgrades_old_columns_to_lines_and_v1() {
+    let conn = old_database();
+    // Two app starts.
+    migrate_services(&conn).unwrap();
+    migrate_services(&conn).unwrap();
+
+    assert!(!has_column(&conn, "service", "item_id").unwrap());
+    // Two working copies, two versions.
+    assert_eq!(count(&conn, "SELECT COUNT(*) FROM service"), 4);
+    assert_eq!(
+      count(&conn, "SELECT status_id FROM service WHERE id = 1"),
+      STATUS_PUBLISHED
+    );
+
+    let (version, number, price): (i64, i64, f64) = conn
+      .query_row(
+        "SELECT id, version_number, price FROM service WHERE version_of = 1",
+        (),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+      )
+      .unwrap();
+    assert_eq!(number, 1);
+    assert!((price - 484.98).abs() < 1e-9);
+
+    // Working copy lines have no unit price; version lines have one.
+    assert_eq!(
+      count(
+        &conn,
+        "SELECT COUNT(*) FROM junc_service_item WHERE service_id = 1 AND unit_price IS NULL"
+      ),
+      1
+    );
+    let unit: f64 = conn
+      .query_row(
+        "SELECT unit_price FROM junc_service_labour WHERE service_id = ?1",
+        (version,),
+        |row| row.get(0),
+      )
+      .unwrap();
+    assert!((unit - 95.0).abs() < 1e-9);
+
+    // Link to deleted item 9 is dropped; appointment points to v1.
+    assert_eq!(
+      count(
+        &conn,
+        "SELECT COUNT(*) FROM junc_service_item WHERE service_id = 2"
+      ),
+      0
+    );
+    assert_eq!(
+      count(&conn, "SELECT service_id FROM appointment WHERE id = 1"),
+      version
+    );
+    // Foreign keys are on again.
+    assert_eq!(count(&conn, "PRAGMA foreign_keys"), 1);
+  }
+
+  #[test]
+  fn leaves_new_database_unchanged() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(SCHEMA).unwrap();
+    conn
+      .execute_batch(include_str!("../../../../db/data_test.sql"))
+      .unwrap();
+    migrate_services(&conn).unwrap();
+    assert_eq!(count(&conn, "SELECT COUNT(*) FROM service"), 10);
+    assert_eq!(
+      count(&conn, "SELECT service_id FROM appointment WHERE id = 1"),
+      6
+    );
+  }
+
+  #[test]
+  fn next_freeze_takes_manual_price_and_next_number() {
+    let conn = old_database();
+    migrate_services(&conn).unwrap();
+    conn
+      .execute("UPDATE service SET price = 450.0 WHERE id = 1", ())
+      .unwrap();
+    let v2 = freeze_version(&conn, 1).unwrap();
+    let (number, price): (i64, f64) = conn
+      .query_row(
+        "SELECT version_number, price FROM service WHERE id = ?1",
+        (v2,),
+        |row| Ok((row.get(0)?, row.get(1)?)),
+      )
+      .unwrap();
+    assert_eq!(number, 2);
+    assert!((price - 450.0).abs() < 1e-9);
+  }
+}

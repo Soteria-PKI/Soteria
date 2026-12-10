@@ -6,6 +6,9 @@ pub mod db {
   /// Database connection handling.
   pub mod database_connection;
 
+  /// Migration of old service columns, and frozen service versions.
+  pub mod service_migration;
+
   /// Table modules.
   pub mod tables {
     /// Table definitions.

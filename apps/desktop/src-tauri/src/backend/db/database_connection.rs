@@ -10,6 +10,7 @@ pub fn connect_database(database_path: &Path) -> Result<(), String> {
   conn.execute_batch(SCHEMA).map_err(|e| e.to_string())?;
   move_service_order_links(&conn).map_err(|e| e.to_string())?;
   add_service_order_status(&conn).map_err(|e| e.to_string())?;
+  super::service_migration::migrate_services(&conn).map_err(|e| e.to_string())?;
 
   let command = conn.execute("SELECT version FROM sale WHERE id = 1", ());
   if command.is_err() {
@@ -100,7 +101,7 @@ fn add_service_order_status(conn: &Connection) -> rusqlite::Result<()> {
 /// with them on, dropping `service_order` to rebuild it would also delete the
 /// junction rows that point at it (ON DELETE CASCADE). SQLite ignores the
 /// pragma inside a transaction, so it is set around it.
-fn without_foreign_keys(
+pub(crate) fn without_foreign_keys(
   conn: &Connection,
   migrate: impl FnOnce(&Connection) -> rusqlite::Result<()>,
 ) -> rusqlite::Result<()> {
@@ -114,7 +115,7 @@ fn without_foreign_keys(
   result
 }
 
-fn has_column(conn: &Connection, table: &str, column: &str) -> rusqlite::Result<bool> {
+pub(crate) fn has_column(conn: &Connection, table: &str, column: &str) -> rusqlite::Result<bool> {
   conn.query_row(
     "SELECT COUNT(*) > 0 FROM pragma_table_info(?1) WHERE name = ?2",
     (table, column),

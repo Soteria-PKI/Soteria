@@ -324,9 +324,17 @@ CREATE TABLE IF NOT EXISTS  appointment (
 	approved             NUMERIC NOT NULL DEFAULT FALSE   ,
 	service_id           INTEGER   ,
 	customer_id          INTEGER   ,
+	time_occurring       TEXT NOT NULL    ,
+	service_order_id     INTEGER   ,
 	FOREIGN KEY ( customer_id ) REFERENCES customer( id )  ,
-	FOREIGN KEY ( service_id ) REFERENCES service( id )  
+	FOREIGN KEY ( service_id ) REFERENCES service( id )  ,
+	FOREIGN KEY ( service_order_id ) REFERENCES service_order( id )
  );
+
+-- time_occurring is HH:MM (24 h). Each appointment gets at most one service
+-- order, made when Appointments page loads. A unique index on
+-- service_order_id keeps that rule; appointment_migration.rs creates it, so it
+-- also works on an old database where this column does not exist yet.
 
 ---------------------------------------------------
 ---                  so_status                  ---
@@ -379,6 +387,7 @@ CREATE TABLE IF NOT EXISTS  junc_service_order_item (
 CREATE TABLE IF NOT EXISTS  junc_service_order_labour (
 	service_order_id     INTEGER NOT NULL   ,
 	labour_id            INTEGER NOT NULL   ,
+	quantity             INTEGER NOT NULL DEFAULT 1   ,
 	CONSTRAINT pk_junc_service_order_labour PRIMARY KEY ( service_order_id, labour_id ),
 	FOREIGN KEY ( service_order_id ) REFERENCES service_order( id ) ON DELETE CASCADE  ,
 	FOREIGN KEY ( labour_id ) REFERENCES labour( id )

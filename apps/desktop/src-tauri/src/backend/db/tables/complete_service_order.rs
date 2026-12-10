@@ -484,7 +484,7 @@ mod tests {
          INSERT INTO junc_assembly_item VALUES (1, 1, 2);
          INSERT INTO service_order (id, date_created) VALUES (1, '2026-01-01');
          INSERT INTO junc_service_order_item VALUES (1, 1, 2);
-         INSERT INTO junc_service_order_labour VALUES (1, 1);
+         INSERT INTO junc_service_order_labour (service_order_id, labour_id) VALUES (1, 1);
          INSERT INTO junc_service_order_assembly VALUES (1, 1, 1);",
       )
       .unwrap();

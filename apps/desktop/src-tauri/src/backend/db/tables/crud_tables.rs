@@ -8,6 +8,10 @@ define_table_crud! {
     approved: bool,
     service_id: Option<i64>,
     customer_id: Option<i64>,
+    /// HH:MM, 24 h.
+    time_occurring: String,
+    /// Id of linked service order (made from this appointment), if any.
+    service_order_id: Option<i64>,
   }
 
   pub struct Assembly {

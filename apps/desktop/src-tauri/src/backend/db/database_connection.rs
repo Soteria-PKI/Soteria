@@ -11,6 +11,7 @@ pub fn connect_database(database_path: &Path) -> Result<(), String> {
   move_service_order_links(&conn).map_err(|e| e.to_string())?;
   add_service_order_status(&conn).map_err(|e| e.to_string())?;
   super::service_migration::migrate_services(&conn).map_err(|e| e.to_string())?;
+  super::appointment_migration::migrate_appointments(&conn).map_err(|e| e.to_string())?;
 
   let command = conn.execute("SELECT version FROM sale WHERE id = 1", ());
   if command.is_err() {

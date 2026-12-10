@@ -9,6 +9,9 @@ pub mod db {
   /// Migration of old service columns, and frozen service versions.
   pub mod service_migration;
 
+  /// Migration of appointment time, service order link, and labour quantity.
+  pub mod appointment_migration;
+
   /// Table modules.
   pub mod tables {
     /// Table definitions.

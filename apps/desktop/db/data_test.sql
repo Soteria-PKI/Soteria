@@ -216,12 +216,12 @@ INSERT INTO junc_service_assembly (service_id, assembly_id, quantity, unit_price
 
 --------------------------------------------------- -- APPOINTMENT ---------------------------------------------------
 -- Each appointment points to the v1 of its service (rows 6 to 10).
-INSERT INTO appointment (id, appointment_number, date_taken, date_occurring, approved, service_id, customer_id) VALUES
-(1, 1001, '2026-09-15', '2026-09-20', 1, 6, 1),
-(2, 1002, '2026-09-15', '2026-09-21', 1, 7, 2),
-(3, 1003, '2026-09-16', '2026-09-22', 1, 8, 3),
-(4, 1004, '2026-09-17', '2026-09-23', 0, 9, 4),
-(5, 1005, '2026-09-18', '2026-09-24', 1, 10, 5);
+INSERT INTO appointment (id, appointment_number, date_taken, date_occurring, approved, service_id, customer_id, time_occurring) VALUES
+(1, 1001, '2026-09-15', '2026-09-20', 1, 6, 1, '09:00'),
+(2, 1002, '2026-09-15', '2026-09-21', 1, 7, 2, '10:30'),
+(3, 1003, '2026-09-16', '2026-09-22', 1, 8, 3, '14:00'),
+(4, 1004, '2026-09-17', '2026-09-23', 0, 9, 4, '11:00'),
+(5, 1005, '2026-09-18', '2026-09-24', 1, 10, 5, '08:00');
 
 --------------------------------------------------- -- SERVICE ORDER --------------------------------------------------- 
 INSERT INTO service_order (id, date_created, date_due, employee_id, customer_id, notes_receipt, notes_internal) VALUES 

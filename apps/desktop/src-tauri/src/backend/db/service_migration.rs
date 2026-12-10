@@ -190,8 +190,8 @@ mod tests {
          INSERT INTO service (id, name, category_id, item_id, assembly_id, labour_id)
            VALUES (1, 'Brake service', NULL, 1, 1, 1), (2, 'Old service', 99, 9, NULL, NULL);
          INSERT INTO customer (id, date_created, name) VALUES (1, '2026-01-01', 'Jean');
-         INSERT INTO appointment (id, date_taken, date_occurring, service_id, customer_id)
-           VALUES (1, '2026-09-15', '2026-09-20', 1, 1), (2, '2026-09-15', '2026-09-21', 7, 1);",
+         INSERT INTO appointment (id, date_taken, date_occurring, service_id, customer_id, time_occurring)
+           VALUES (1, '2026-09-15', '2026-09-20', 1, 1, '09:00'), (2, '2026-09-15', '2026-09-21', 7, 1, '10:00');",
       )
       .unwrap();
     conn.pragma_update(None, "foreign_keys", true).unwrap();

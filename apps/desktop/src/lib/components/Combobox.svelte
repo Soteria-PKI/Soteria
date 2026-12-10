@@ -21,16 +21,11 @@
     value = $bindable(null),
     placeholder = "",
     ariaLabel,
-    clearOnSelect = false,
-    onselect,
   }: {
     options: ComboOption[];
     value?: number | string | null;
     placeholder?: string;
     ariaLabel: string;
-    /** Empty field after a pick (for an "add" picker). */
-    clearOnSelect?: boolean;
-    onselect?: (option: ComboOption) => void;
   } = $props();
 
   const listId = `combo-${Math.random().toString(36).slice(2)}`;
@@ -40,9 +35,7 @@
   let input: HTMLInputElement | undefined = $state();
 
   const selected = $derived(options.find((o) => o.value === value));
-  const text = $derived(
-    query ?? (clearOnSelect ? "" : (selected?.label ?? "")),
-  );
+  const text = $derived(query ?? selected?.label ?? "");
   const shown = $derived.by(() => {
     const q = (query ?? "").trim().toLowerCase();
     return q
@@ -56,14 +49,26 @@
 
   function pick(option: ComboOption) {
     if (option.disabled) return;
-    if (!clearOnSelect) value = option.value;
-    onselect?.(option);
+    value = option.value;
     query = null;
     open = false;
   }
 
+  /** Opens list with first option that can be picked as active. */
+  function openList() {
+    open = true;
+    active = Math.max(
+      0,
+      shown.findIndex((o) => !o.disabled),
+    );
+  }
+
   function move(step: number) {
-    if (!open) open = true;
+    // First arrow key only opens list; it does not move past first option.
+    if (!open) {
+      openList();
+      return;
+    }
     const count = shown.length;
     for (let i = 1; i <= count; i++) {
       const next = (active + step * i + count) % count;
@@ -93,7 +98,7 @@
 </script>
 
 <div class="combo">
-  <div class="combo-field" class:focused={open}>
+  <div class={["combo-field", { focused: open }]}>
     <input
       bind:this={input}
       class="combo-input"
@@ -107,8 +112,7 @@
       value={text}
       oninput={(e) => {
         query = e.currentTarget.value;
-        open = true;
-        active = 0;
+        openList();
       }}
       onblur={() => {
         open = false;
@@ -124,7 +128,8 @@
       onmousedown={(e) => e.preventDefault()}
       onclick={() => {
         query = null;
-        open = !open;
+        if (open) open = false;
+        else openList();
         input?.focus();
       }}
     >
@@ -150,9 +155,10 @@
         <!-- Keys are on input (combobox pattern); options never get focus. -->
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <li
-          class="combo-option"
-          class:active={i === active}
-          class:disabled={option.disabled}
+          class={[
+            "combo-option",
+            { active: i === active, disabled: option.disabled },
+          ]}
           role="option"
           aria-selected={option.value === value}
           aria-disabled={option.disabled}

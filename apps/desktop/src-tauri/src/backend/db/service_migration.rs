@@ -76,6 +76,28 @@ pub(crate) fn migrate_services(conn: &Connection) -> Result<()> {
         (version, id),
       )?;
     }
+
+    // Foreign keys are off during rebuild, so old links to deleted rows would
+    // stay hidden. Clear them, then check that no broken link is left.
+    conn.execute_batch(
+      "UPDATE service SET category_id = NULL
+         WHERE category_id NOT IN (SELECT id FROM category);
+       UPDATE service SET employee_id = NULL
+         WHERE employee_id NOT IN (SELECT id FROM employee);
+       UPDATE appointment SET service_id = NULL
+         WHERE service_id NOT IN (SELECT id FROM service);",
+    )?;
+    let broken: i64 = conn.query_row(
+      "SELECT COUNT(*) FROM pragma_foreign_key_check('service')",
+      (),
+      |row| row.get(0),
+    )?;
+    if broken > 0 {
+      return Err(rusqlite::Error::SqliteFailure(
+        rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_CONSTRAINT_FOREIGNKEY),
+        Some(format!("{broken} broken service links after migration")),
+      ));
+    }
     Ok(())
   })
 }
@@ -158,18 +180,21 @@ mod tests {
       )
       .unwrap();
     conn.execute_batch(SCHEMA).unwrap();
+    // Old databases got broken links while foreign keys were off.
+    conn.pragma_update(None, "foreign_keys", false).unwrap();
     conn
       .execute_batch(
         "INSERT INTO labour (id, name, price, duration) VALUES (1, 'Brake labour', 95.0, 90);
          INSERT INTO item (id, name, price, quantity) VALUES (1, 'Brake pads', 89.99, 10);
          INSERT INTO assembly (id, name, price) VALUES (1, 'Brake kit', 299.99);
-         INSERT INTO service (id, name, item_id, assembly_id, labour_id)
-           VALUES (1, 'Brake service', 1, 1, 1), (2, 'Old service', 9, NULL, NULL);
+         INSERT INTO service (id, name, category_id, item_id, assembly_id, labour_id)
+           VALUES (1, 'Brake service', NULL, 1, 1, 1), (2, 'Old service', 99, 9, NULL, NULL);
          INSERT INTO customer (id, date_created, name) VALUES (1, '2026-01-01', 'Jean');
          INSERT INTO appointment (id, date_taken, date_occurring, service_id, customer_id)
-           VALUES (1, '2026-09-15', '2026-09-20', 1, 1);",
+           VALUES (1, '2026-09-15', '2026-09-20', 1, 1), (2, '2026-09-15', '2026-09-21', 7, 1);",
       )
       .unwrap();
+    conn.pragma_update(None, "foreign_keys", true).unwrap();
     conn
   }
 
@@ -230,6 +255,21 @@ mod tests {
     assert_eq!(
       count(&conn, "SELECT service_id FROM appointment WHERE id = 1"),
       version
+    );
+    // Links to deleted category 99 and deleted service 7 are cleared.
+    assert_eq!(
+      count(
+        &conn,
+        "SELECT COUNT(*) FROM service WHERE id = 2 AND category_id IS NULL"
+      ),
+      1
+    );
+    assert_eq!(
+      count(
+        &conn,
+        "SELECT COUNT(*) FROM appointment WHERE id = 2 AND service_id IS NULL"
+      ),
+      1
     );
     // Foreign keys are on again.
     assert_eq!(count(&conn, "PRAGMA foreign_keys"), 1);

@@ -81,8 +81,8 @@ export const finalPrice = (manual: number | null, calculated: number) =>
 /** Lines of a service as stored, in table order: labour, items, assemblies. */
 export function toEditLines(complete: CompleteService): EditLine[] {
   return [
-    ...complete.labours.map(({ labour, quantity }) => ({
-      kind: "labour" as const,
+    ...complete.labours.map(({ labour, quantity }): EditLine => ({
+      kind: "labour",
       id: labour.id,
       name: labour.name,
       sku: labour.sku,
@@ -90,8 +90,8 @@ export function toEditLines(complete: CompleteService): EditLine[] {
       duration: labour.duration ?? 0,
       quantity,
     })),
-    ...complete.items.map(({ item, quantity }) => ({
-      kind: "item" as const,
+    ...complete.items.map(({ item, quantity }): EditLine => ({
+      kind: "item",
       id: item.id,
       name: item.name,
       sku: item.sku,
@@ -99,8 +99,8 @@ export function toEditLines(complete: CompleteService): EditLine[] {
       duration: 0,
       quantity,
     })),
-    ...complete.assemblies.map(({ assembly, quantity }) => ({
-      kind: "assembly" as const,
+    ...complete.assemblies.map(({ assembly, quantity }): EditLine => ({
+      kind: "assembly",
       id: assembly.id,
       name: assembly.name,
       sku: assembly.sku,

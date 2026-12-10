@@ -154,6 +154,12 @@
       priceValid,
   );
   const canPublish = $derived(canSave && countOf("labour") > 0);
+  // Edits not saved yet (notes save alone, so they do not count).
+  const dirty = $derived(
+    !!complete &&
+      !!draft &&
+      JSON.stringify(draft) !== JSON.stringify(toDraft(complete)),
+  );
   const publishHint = $derived(
     canPublish
       ? undefined
@@ -295,6 +301,8 @@
       await work();
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
+      // Close dialog, so error shows on page and not behind scrim.
+      dialog = null;
     } finally {
       busy = false;
     }
@@ -307,12 +315,15 @@
 
   const onSave = () => run(async () => reopen(await save()));
 
+  // A new service first moves to its own page, so a failed publish does not
+  // leave page on /services/new, where a retry makes a second draft.
   const onPublish = () =>
     run(async () => {
-      const id = mode === "edit" ? await save() : complete!.service.id;
+      const id = await save();
+      if (isNew) await goto(`/services/${id}`, { replaceState: true });
       await invoke("publish_service", { id });
       dialog = null;
-      await reopen(id);
+      await load(String(id));
     });
 
   const onArchive = () =>
@@ -404,7 +415,10 @@
             <button
               type="button"
               class="btn btn-secondary"
-              disabled={busy}
+              disabled={busy || dirty}
+              title={dirty
+                ? "Save your changes before you archive this service"
+                : undefined}
               onclick={onArchive}>Archive</button
             >
           {:else}
@@ -533,8 +547,10 @@
                   <td>
                     {#if mode === "edit"}
                       <input
-                        class="form-input qty-input"
-                        class:invalid={!quantityValid(line.quantity)}
+                        class={[
+                          "form-input qty-input",
+                          { invalid: !quantityValid(line.quantity) },
+                        ]}
                         type="number"
                         min="1"
                         step="1"
@@ -633,8 +649,7 @@
           <div class="field">
             <span class="input-label">Manual price</span>
             <input
-              class="form-input"
-              class:invalid={!priceValid}
+              class={["form-input", { invalid: !priceValid }]}
               type="text"
               inputmode="decimal"
               aria-label="Manual price"
@@ -690,12 +705,7 @@
 {#if dialog === "publish" && draft}
   <PublishDialog
     serviceName={draft.name.trim()}
-    newPrice={mode === "edit"
-      ? newPrice
-      : finalPrice(
-          complete?.service.price ?? null,
-          complete?.calculatedPrice ?? 0,
-        )}
+    {newPrice}
     currentPrice={complete?.currentPrice ?? null}
     {busy}
     onconfirm={onPublish}

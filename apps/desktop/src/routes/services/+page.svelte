@@ -64,16 +64,19 @@
   const price = (s: CompleteService) =>
     finalPrice(s.service.price, s.calculatedPrice);
 
+  // Each shown service with its status cell state.
   const visible = $derived(
-    services.filter((s) => {
-      if (!inFilter(serviceState(s), activeFilter)) return false;
-      const q = search.trim().toLowerCase();
-      return (
-        !q ||
-        s.service.name.toLowerCase().includes(q) ||
-        categoryName(s.service.categoryId).toLowerCase().includes(q)
-      );
-    }),
+    services
+      .map((s) => ({ s, state: serviceState(s) }))
+      .filter(({ s, state }) => {
+        if (!inFilter(state, activeFilter)) return false;
+        const q = search.trim().toLowerCase();
+        return (
+          !q ||
+          s.service.name.toLowerCase().includes(q) ||
+          categoryName(s.service.categoryId).toLowerCase().includes(q)
+        );
+      }),
   );
 
   async function confirmPublish() {
@@ -123,8 +126,7 @@
         {#each filters as f (f.value)}
           <button
             type="button"
-            class="filter-btn"
-            class:active={activeFilter === f.value}
+            class={["filter-btn", { active: activeFilter === f.value }]}
             onclick={() => (activeFilter = f.value)}
           >
             {f.label}
@@ -161,11 +163,9 @@
         </thead>
 
         <tbody>
-          {#each visible as s (s.service.id)}
-            {@const state = serviceState(s)}
+          {#each visible as { s, state } (s.service.id)}
             <tr
-              class="service-row"
-              class:archived={state === "archived"}
+              class={["service-row", { archived: state === "archived" }]}
               onclick={() => open(s)}
             >
               <td><span class="cell-primary-text">{s.service.name}</span></td>

@@ -1,7 +1,7 @@
 pub mod backend;
 pub use backend::db::{
   database_connection::connect_database,
-  tables::{complete_service_order, crud_tables},
+  tables::{complete_service, complete_service_order, crud_tables},
 };
 use std::fs;
 use tauri::Manager;
@@ -30,6 +30,13 @@ pub fn run() {
       complete_service_order::update_complete_service_order,
       complete_service_order::delete_complete_service_order,
       complete_service_order::set_service_order_status,
+      complete_service::read_complete_service,
+      complete_service::read_one_complete_service,
+      complete_service::create_complete_service,
+      complete_service::update_complete_service,
+      complete_service::publish_service,
+      complete_service::archive_service,
+      complete_service::restore_service,
       backend::account::read_password_requirements,
       backend::account::create_account,
       backend::account::login,

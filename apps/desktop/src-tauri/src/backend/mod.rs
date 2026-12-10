@@ -19,6 +19,9 @@ pub mod db {
 
     /// Service orders with their item, labour and assembly lines.
     pub mod complete_service_order;
+
+    /// Services with their lines, versions, and calculated prices.
+    pub mod complete_service;
   }
 }
 

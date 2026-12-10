@@ -1,0 +1,698 @@
+//! Services with their labour, item, and assembly lines. A working copy
+//! (`version_of` empty) is what manager edits. Publish freezes it as next
+//! version (see `service_migration::freeze_version`); web side and
+//! appointments only use versions.
+
+use super::crud_tables::{Assembly, Item, Labour, Service};
+use crate::backend::db::service_migration::{
+  LINE_KINDS, STATUS_PUBLISHED, STATUS_VERSION, freeze_version,
+};
+use rusqlite::{Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use ts_rs::TS;
+
+/// Status ids from `service_status`, next to those in `service_migration`.
+pub(crate) const STATUS_DRAFT: i64 = 1;
+pub(crate) const STATUS_ARCHIVED: i64 = 3;
+
+/// Two prices closer than this are equal (prices have 2 decimals).
+const PRICE_EPSILON: f64 = 0.005;
+
+/// One labour on a service and its quantity.
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ServiceLabourLine {
+  labour: Labour,
+  quantity: i64,
+}
+
+/// One item on a service and its quantity.
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ServiceItemLine {
+  item: Item,
+  quantity: i64,
+}
+
+/// One assembly on a service and its quantity.
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ServiceAssemblyLine {
+  assembly: Assembly,
+  quantity: i64,
+}
+
+/// A working copy with its lines and values that Rust calculates.
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CompleteService {
+  service: Service,
+  labours: Vec<ServiceLabourLine>,
+  items: Vec<ServiceItemLine>,
+  assemblies: Vec<ServiceAssemblyLine>,
+  /// Sum of current price × quantity of all lines.
+  calculated_price: f64,
+  /// Sum of labour duration × quantity, in minutes.
+  duration: i64,
+  /// Final price of newest version, if service was ever published.
+  current_price: Option<f64>,
+  /// Number of newest version, if any.
+  current_version: Option<i64>,
+  /// Published, and working copy differs from newest version.
+  has_unpublished_changes: bool,
+}
+
+/// A line to write. `id` is id of labour, item, or assembly, depending on list.
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ServiceLineInput {
+  id: i64,
+  quantity: i64,
+}
+
+/// A working copy and its full list of lines, sent to create or update. Lines
+/// replace all existing lines. Status and version fields are ignored.
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CompleteServiceInput {
+  service: Service,
+  labours: Vec<ServiceLineInput>,
+  items: Vec<ServiceLineInput>,
+  assemblies: Vec<ServiceLineInput>,
+}
+
+/// Reads all working copies (drafts, published, archived) with their lines.
+#[tauri::command]
+pub(crate) fn read_complete_service() -> Result<Vec<CompleteService>, String> {
+  let connection = open()?;
+  let ids: Vec<i64> = sql(
+    connection
+      .prepare("SELECT id FROM service WHERE version_of IS NULL ORDER BY name")
+      .and_then(|mut statement| {
+        statement
+          .query_map([], |row| row.get(0))?
+          .collect::<rusqlite::Result<_>>()
+      }),
+  )?;
+  ids
+    .into_iter()
+    .map(|id| read(&connection, id)?.ok_or_else(|| format!("Service {id} not found")))
+    .collect()
+}
+
+/// Reads one working copy. Returns `None` for an unknown id or a version.
+#[tauri::command]
+pub(crate) fn read_one_complete_service(id: i64) -> Result<Option<CompleteService>, String> {
+  read(&open()?, id)
+}
+
+/// Creates a draft and its lines. Returns id of new service.
+#[tauri::command]
+pub(crate) fn create_complete_service(service: CompleteServiceInput) -> Result<i64, String> {
+  in_transaction(|connection| create(connection, service))
+}
+
+/// Saves a working copy and replaces its lines. Status does not change.
+#[tauri::command]
+pub(crate) fn update_complete_service(service: CompleteServiceInput) -> Result<(), String> {
+  in_transaction(|connection| update(connection, service))
+}
+
+/// Publishes a draft or a published service. Returns id of new version, or
+/// `None` when nothing changed since newest version.
+#[tauri::command]
+pub(crate) fn publish_service(id: i64) -> Result<Option<i64>, String> {
+  in_transaction(|connection| publish(connection, id))
+}
+
+/// Archives a working copy. Its versions stay for old appointments.
+#[tauri::command]
+pub(crate) fn archive_service(id: i64) -> Result<(), String> {
+  in_transaction(|connection| {
+    set_status(
+      connection,
+      id,
+      &[STATUS_DRAFT, STATUS_PUBLISHED],
+      STATUS_ARCHIVED,
+    )
+  })
+}
+
+/// Sets an archived service back to draft.
+#[tauri::command]
+pub(crate) fn restore_service(id: i64) -> Result<(), String> {
+  in_transaction(|connection| set_status(connection, id, &[STATUS_ARCHIVED], STATUS_DRAFT))
+}
+
+/// One line as `(kind, target id, quantity, price)`. Price is current price of
+/// target for a working copy, or frozen unit price for a version.
+type LineKey = (&'static str, i64, i64, f64);
+
+fn read(connection: &Connection, id: i64) -> Result<Option<CompleteService>, String> {
+  let service = match working_copy(connection, id)? {
+    Some(service) => service,
+    None => return Ok(None),
+  };
+
+  let labours = lines(connection, id, "labour", |row| {
+    Ok(ServiceLabourLine {
+      labour: Labour::from_row(row)?,
+      quantity: row.get("line_quantity")?,
+    })
+  })?;
+  let items = lines(connection, id, "item", |row| {
+    Ok(ServiceItemLine {
+      item: Item::from_row(row)?,
+      quantity: row.get("line_quantity")?,
+    })
+  })?;
+  let assemblies = lines(connection, id, "assembly", |row| {
+    Ok(ServiceAssemblyLine {
+      assembly: Assembly::from_row(row)?,
+      quantity: row.get("line_quantity")?,
+    })
+  })?;
+
+  let current = line_keys(connection, id, false)?;
+  let calculated_price: f64 = current
+    .iter()
+    .map(|(_, _, quantity, price)| price * *quantity as f64)
+    .sum();
+  let duration: i64 = sql(connection.query_row(
+    "SELECT COALESCE(SUM(COALESCE(labour.duration, 0) * line.quantity), 0)
+     FROM junc_service_labour AS line JOIN labour ON labour.id = line.labour_id
+     WHERE line.service_id = ?1",
+    (id,),
+    |row| row.get(0),
+  ))?;
+
+  let newest = newest_version(connection, id)?;
+  let has_unpublished_changes = service.status_id == STATUS_PUBLISHED
+    && match &newest {
+      Some(version) => differs(
+        &service,
+        calculated_price,
+        &current,
+        version,
+        &line_keys(connection, version.id, true)?,
+      ),
+      None => true,
+    };
+
+  Ok(Some(CompleteService {
+    current_price: newest.as_ref().and_then(|version| version.price),
+    current_version: newest.as_ref().and_then(|version| version.version_number),
+    service,
+    labours,
+    items,
+    assemblies,
+    calculated_price,
+    duration,
+    has_unpublished_changes,
+  }))
+}
+
+fn create(connection: &Connection, input: CompleteServiceInput) -> Result<i64, String> {
+  validate(&input)?;
+  let mut service = input.service;
+  service.status_id = STATUS_DRAFT;
+  service.version_of = None;
+  service.version_number = None;
+  let id = sql(service.insert(connection))?;
+  write_lines(
+    connection,
+    id,
+    &input.labours,
+    &input.items,
+    &input.assemblies,
+  )?;
+  Ok(id)
+}
+
+fn update(connection: &Connection, input: CompleteServiceInput) -> Result<(), String> {
+  validate(&input)?;
+  let id = input.service.id;
+  let stored = working_copy(connection, id)?.ok_or_else(|| not_working_copy(id))?;
+  let mut service = input.service;
+  service.status_id = stored.status_id;
+  service.version_of = None;
+  service.version_number = None;
+  sql(service.update(connection))?;
+  for kind in LINE_KINDS {
+    sql(connection.execute(
+      &format!("DELETE FROM junc_service_{kind} WHERE service_id = ?1"),
+      (id,),
+    ))?;
+  }
+  write_lines(
+    connection,
+    id,
+    &input.labours,
+    &input.items,
+    &input.assemblies,
+  )
+}
+
+fn publish(connection: &Connection, id: i64) -> Result<Option<i64>, String> {
+  let complete = read(connection, id)?.ok_or_else(|| not_working_copy(id))?;
+  let service = &complete.service;
+  if service.status_id == STATUS_ARCHIVED {
+    return Err("Restore the service before you publish it".into());
+  }
+  if service.name.trim().is_empty() {
+    return Err("The service needs a name before you publish it".into());
+  }
+  if complete.labours.is_empty() {
+    return Err("The service needs at least 1 labour line before you publish it".into());
+  }
+
+  let unchanged = match newest_version(connection, id)? {
+    Some(version) => !differs(
+      service,
+      complete.calculated_price,
+      &line_keys(connection, id, false)?,
+      &version,
+      &line_keys(connection, version.id, true)?,
+    ),
+    None => false,
+  };
+  sql(connection.execute(
+    "UPDATE service SET status_id = ?1 WHERE id = ?2",
+    (STATUS_PUBLISHED, id),
+  ))?;
+  if unchanged {
+    return Ok(None);
+  }
+  Ok(Some(sql(freeze_version(connection, id))?))
+}
+
+fn set_status(connection: &Connection, id: i64, from: &[i64], to: i64) -> Result<(), String> {
+  let service = working_copy(connection, id)?.ok_or_else(|| not_working_copy(id))?;
+  if !from.contains(&service.status_id) {
+    return Err(format!(
+      "Service {id} cannot change from status {} to {to}",
+      service.status_id
+    ));
+  }
+  sql(connection.execute("UPDATE service SET status_id = ?1 WHERE id = ?2", (to, id)))?;
+  Ok(())
+}
+
+/// Rejects an empty name, a manual price below 0, a quantity below 1, and an
+/// id that occurs twice in one list.
+fn validate(input: &CompleteServiceInput) -> Result<(), String> {
+  if input.service.name.trim().is_empty() {
+    return Err("The service needs a name".into());
+  }
+  if input.service.price.is_some_and(|price| price < 0.0) {
+    return Err("The manual price must be 0 or more".into());
+  }
+  for (kind, lines) in [
+    ("labour", &input.labours),
+    ("item", &input.items),
+    ("assembly", &input.assemblies),
+  ] {
+    let mut seen = HashSet::new();
+    for line in lines {
+      if line.quantity < 1 {
+        return Err(format!(
+          "The quantity of {kind} {} must be 1 or more",
+          line.id
+        ));
+      }
+      if !seen.insert(line.id) {
+        return Err(format!(
+          "The {kind} {} is on the service more than once",
+          line.id
+        ));
+      }
+    }
+  }
+  Ok(())
+}
+
+fn write_lines(
+  connection: &Connection,
+  id: i64,
+  labours: &[ServiceLineInput],
+  items: &[ServiceLineInput],
+  assemblies: &[ServiceLineInput],
+) -> Result<(), String> {
+  for (kind, lines) in [
+    ("labour", labours),
+    ("item", items),
+    ("assembly", assemblies),
+  ] {
+    for line in lines {
+      sql(connection.execute(
+        &format!(
+          "INSERT INTO junc_service_{kind} (service_id, {kind}_id, quantity) VALUES (?1, ?2, ?3)"
+        ),
+        (id, line.id, line.quantity),
+      ))?;
+    }
+  }
+  Ok(())
+}
+
+/// Working copy with this id, or `None` for an unknown id or a version.
+fn working_copy(connection: &Connection, id: i64) -> Result<Option<Service>, String> {
+  sql(
+    connection
+      .query_row(
+        "SELECT * FROM service WHERE id = ?1 AND version_of IS NULL",
+        (id,),
+        Service::from_row,
+      )
+      .optional(),
+  )
+}
+
+fn newest_version(connection: &Connection, id: i64) -> Result<Option<Service>, String> {
+  sql(
+    connection
+      .query_row(
+        &format!(
+          "SELECT * FROM service WHERE version_of = ?1 AND status_id = {STATUS_VERSION}
+           ORDER BY version_number DESC LIMIT 1"
+        ),
+        (id,),
+        Service::from_row,
+      )
+      .optional(),
+  )
+}
+
+/// Lines of one kind, joined with their target and sorted by target name.
+fn lines<T>(
+  connection: &Connection,
+  id: i64,
+  kind: &str,
+  map: impl FnMut(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+) -> Result<Vec<T>, String> {
+  // `line_quantity` is aliased: items also have a `quantity` column (stock).
+  sql(
+    connection
+      .prepare(&format!(
+        "SELECT target.*, line.quantity AS line_quantity
+         FROM junc_service_{kind} AS line JOIN {kind} AS target ON target.id = line.{kind}_id
+         WHERE line.service_id = ?1 ORDER BY target.name"
+      ))
+      .and_then(|mut statement| statement.query_map((id,), map)?.collect()),
+  )
+}
+
+/// All lines of a service, sorted, with current prices (`frozen` false) or
+/// frozen unit prices (`frozen` true).
+fn line_keys(connection: &Connection, id: i64, frozen: bool) -> Result<Vec<LineKey>, String> {
+  let mut keys = Vec::new();
+  for kind in LINE_KINDS {
+    let price = if frozen {
+      "line.unit_price"
+    } else {
+      "target.price"
+    };
+    let rows: Vec<(i64, i64, Option<f64>)> = sql(
+      connection
+        .prepare(&format!(
+          "SELECT line.{kind}_id, line.quantity, {price}
+           FROM junc_service_{kind} AS line JOIN {kind} AS target ON target.id = line.{kind}_id
+           WHERE line.service_id = ?1 ORDER BY line.{kind}_id"
+        ))
+        .and_then(|mut statement| {
+          statement
+            .query_map((id,), |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect()
+        }),
+    )?;
+    keys.extend(
+      rows
+        .into_iter()
+        .map(|(target, quantity, price)| (kind, target, quantity, price.unwrap_or(0.0))),
+    );
+  }
+  Ok(keys)
+}
+
+/// Whether working copy differs from a version in a way that web side sees:
+/// name, category, a line, a quantity, a current price, or final price.
+/// Description, internal notes, and employee do not count.
+fn differs(
+  working: &Service,
+  calculated_price: f64,
+  working_lines: &[LineKey],
+  version: &Service,
+  version_lines: &[LineKey],
+) -> bool {
+  let same_price = |a: f64, b: f64| (a - b).abs() < PRICE_EPSILON;
+  let final_price = working.price.unwrap_or(calculated_price);
+  working.name != version.name
+    || working.category_id != version.category_id
+    || !same_price(final_price, version.price.unwrap_or(0.0))
+    || working_lines.len() != version_lines.len()
+    || working_lines
+      .iter()
+      .zip(version_lines)
+      .any(|(a, b)| a.0 != b.0 || a.1 != b.1 || a.2 != b.2 || !same_price(a.3, b.3))
+}
+
+/// Opens database with foreign keys enforced (SQLite turns them off for each
+/// new connection).
+fn open() -> Result<Connection, String> {
+  let connection = sql(Connection::open("soteria-db"))?;
+  sql(connection.pragma_update(None, "foreign_keys", true))?;
+  Ok(connection)
+}
+
+fn in_transaction<T>(work: impl FnOnce(&Connection) -> Result<T, String>) -> Result<T, String> {
+  let mut connection = open()?;
+  let transaction = sql(connection.transaction())?;
+  let value = work(&transaction)?;
+  sql(transaction.commit())?;
+  Ok(value)
+}
+
+fn not_working_copy(id: i64) -> String {
+  format!("Service {id} is not a working copy")
+}
+
+fn sql<T>(result: rusqlite::Result<T>) -> Result<T, String> {
+  result.map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  /// In-memory database with real schema and test data: services 1 to 5 are
+  /// published, each with v1 (rows 6 to 10).
+  fn seeded() -> Connection {
+    let connection = Connection::open_in_memory().unwrap();
+    connection
+      .pragma_update(None, "foreign_keys", true)
+      .unwrap();
+    connection
+      .execute_batch(include_str!("../../../../../db/soteria-schema.sql"))
+      .unwrap();
+    connection
+      .execute_batch(include_str!("../../../../../db/data_test.sql"))
+      .unwrap();
+    connection
+  }
+
+  fn one(connection: &Connection, id: i64) -> CompleteService {
+    read(connection, id).unwrap().unwrap()
+  }
+
+  fn line(id: i64, quantity: i64) -> ServiceLineInput {
+    ServiceLineInput { id, quantity }
+  }
+
+  /// Input for service 1 as stored: labour 1, item 1, assembly 1.
+  fn brake_input(connection: &Connection) -> CompleteServiceInput {
+    CompleteServiceInput {
+      service: one(connection, 1).service,
+      labours: vec![line(1, 1)],
+      items: vec![line(1, 1)],
+      assemblies: vec![line(1, 1)],
+    }
+  }
+
+  fn changed_after(edit: impl FnOnce(&Connection, &mut CompleteServiceInput)) -> bool {
+    let connection = seeded();
+    let mut input = brake_input(&connection);
+    edit(&connection, &mut input);
+    update(&connection, input).unwrap();
+    one(&connection, 1).has_unpublished_changes
+  }
+
+  #[test]
+  fn reads_working_copies_with_calculated_values() {
+    let connection = seeded();
+    let count: i64 = connection
+      .query_row(
+        "SELECT COUNT(*) FROM service WHERE version_of IS NULL",
+        (),
+        |row| row.get(0),
+      )
+      .unwrap();
+    assert_eq!(count, 5);
+
+    let brake = one(&connection, 1);
+    assert!((brake.calculated_price - 484.98).abs() < PRICE_EPSILON);
+    assert_eq!(brake.duration, 90);
+    assert_eq!(brake.current_version, Some(1));
+    assert!((brake.current_price.unwrap() - 484.98).abs() < PRICE_EPSILON);
+    assert!(!brake.has_unpublished_changes);
+    // A version is not a working copy.
+    assert!(read(&connection, 6).unwrap().is_none());
+  }
+
+  #[test]
+  fn counts_only_changes_that_web_side_sees() {
+    assert!(changed_after(
+      |_, input| input.service.name = "Brake job".into()
+    ));
+    assert!(changed_after(|_, input| input.service.category_id = Some(1)));
+    assert!(changed_after(|_, input| input.service.price = Some(400.0)));
+    assert!(changed_after(|_, input| input.labours[0].quantity = 2));
+    assert!(changed_after(|_, input| input.items.clear()));
+    assert!(changed_after(|connection, _| {
+      connection
+        .execute("UPDATE labour SET price = 99.0 WHERE id = 1", ())
+        .unwrap();
+    }));
+
+    assert!(!changed_after(
+      |_, input| input.service.description = Some("New text".into())
+    ));
+    assert!(!changed_after(
+      |_, input| input.service.notes_internal = Some("Note".into())
+    ));
+    assert!(!changed_after(
+      |_, input| input.service.employee_id = Some(1)
+    ));
+  }
+
+  #[test]
+  fn creates_a_draft_and_publishes_it() {
+    let connection = seeded();
+    let service = Service {
+      id: 0,
+      name: "Wheel alignment".into(),
+      description: None,
+      category_id: None,
+      employee_id: None,
+      status_id: STATUS_PUBLISHED, // ignored
+      price: None,
+      notes_internal: None,
+      version_of: None,
+      version_number: None,
+    };
+    let id = create(
+      &connection,
+      CompleteServiceInput {
+        service,
+        labours: vec![],
+        items: vec![line(2, 3)],
+        assemblies: vec![],
+      },
+    )
+    .unwrap();
+    let draft = one(&connection, id);
+    assert_eq!(draft.service.status_id, STATUS_DRAFT);
+    assert!(!draft.has_unpublished_changes);
+
+    // Publish needs a labour line.
+    assert!(publish(&connection, id).is_err());
+
+    let mut input = CompleteServiceInput {
+      service: draft.service,
+      labours: vec![line(2, 1)],
+      items: vec![line(2, 3)],
+      assemblies: vec![],
+    };
+    input.service.price = None;
+    update(&connection, input).unwrap();
+    let version = publish(&connection, id).unwrap().unwrap();
+
+    let published = one(&connection, id);
+    assert_eq!(published.service.status_id, STATUS_PUBLISHED);
+    assert_eq!(published.current_version, Some(1));
+    // 39.99 labour + 3 × 49.99 oil.
+    assert!((published.current_price.unwrap() - 189.96).abs() < PRICE_EPSILON);
+    let frozen: f64 = connection
+      .query_row(
+        "SELECT unit_price FROM junc_service_item WHERE service_id = ?1",
+        (version,),
+        |row| row.get(0),
+      )
+      .unwrap();
+    assert!((frozen - 49.99).abs() < PRICE_EPSILON);
+
+    // Nothing changed: no new version.
+    assert_eq!(publish(&connection, id).unwrap(), None);
+  }
+
+  #[test]
+  fn publish_after_change_makes_next_version() {
+    let connection = seeded();
+    let mut input = brake_input(&connection);
+    input.service.price = Some(450.0);
+    update(&connection, input).unwrap();
+    assert!(one(&connection, 1).has_unpublished_changes);
+
+    publish(&connection, 1).unwrap().unwrap();
+    let after = one(&connection, 1);
+    assert_eq!(after.current_version, Some(2));
+    assert!((after.current_price.unwrap() - 450.0).abs() < PRICE_EPSILON);
+    assert!(!after.has_unpublished_changes);
+  }
+
+  #[test]
+  fn archives_and_restores() {
+    let connection = seeded();
+    set_status(
+      &connection,
+      1,
+      &[STATUS_DRAFT, STATUS_PUBLISHED],
+      STATUS_ARCHIVED,
+    )
+    .unwrap();
+    assert_eq!(one(&connection, 1).service.status_id, STATUS_ARCHIVED);
+    assert!(publish(&connection, 1).is_err());
+
+    set_status(&connection, 1, &[STATUS_ARCHIVED], STATUS_DRAFT).unwrap();
+    assert_eq!(one(&connection, 1).service.status_id, STATUS_DRAFT);
+    // Restore works only on an archived service.
+    assert!(set_status(&connection, 1, &[STATUS_ARCHIVED], STATUS_DRAFT).is_err());
+  }
+
+  #[test]
+  fn rejects_bad_input() {
+    let connection = seeded();
+    let bad = |edit: fn(&mut CompleteServiceInput)| {
+      let mut input = brake_input(&connection);
+      edit(&mut input);
+      validate(&input).is_err()
+    };
+    assert!(bad(|input| input.service.name = "  ".into()));
+    assert!(bad(|input| input.service.price = Some(-1.0)));
+    assert!(bad(|input| input.items[0].quantity = 0));
+    assert!(bad(|input| input
+      .labours
+      .push(ServiceLineInput { id: 1, quantity: 2 })));
+
+    // A version cannot be updated.
+    let mut input = brake_input(&connection);
+    input.service.id = 6;
+    assert!(update(&connection, input).is_err());
+  }
+}

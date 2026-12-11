@@ -14,6 +14,7 @@
   } from "$lib/appointments";
   import type { AppointmentRow } from "$lib/types/AppointmentRow";
   import MonthView from "./MonthView.svelte";
+  import WeekView from "./WeekView.svelte";
 
   type View = "list" | "month" | "week";
   type Filter = "upcoming" | "past" | "all";
@@ -306,6 +307,13 @@
           selectedId={selected?.row.appointment.id ?? null}
           onselect={(row, box) => (selected = { row, box })}
           onmore={showWeekOf}
+        />
+      {:else}
+        <WeekView
+          {byDate}
+          {anchor}
+          selectedId={selected?.row.appointment.id ?? null}
+          onselect={(row, box) => (selected = { row, box })}
         />
       {/if}
     {/if}

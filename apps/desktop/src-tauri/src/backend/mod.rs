@@ -25,6 +25,9 @@ pub mod db {
 
     /// Services with their lines, versions, and calculated prices.
     pub mod complete_service;
+
+    /// Approved appointments and their automatic service orders.
+    pub mod complete_appointment;
   }
 }
 

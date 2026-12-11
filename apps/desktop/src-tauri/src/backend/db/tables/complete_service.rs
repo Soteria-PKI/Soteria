@@ -505,13 +505,15 @@ fn differs(
 
 /// Opens database with foreign keys enforced (SQLite turns them off for each
 /// new connection).
-fn open() -> Result<Connection, String> {
+pub(crate) fn open() -> Result<Connection, String> {
   let connection = sql(Connection::open("soteria-db"))?;
   sql(connection.pragma_update(None, "foreign_keys", true))?;
   Ok(connection)
 }
 
-fn in_transaction<T>(work: impl FnOnce(&Connection) -> Result<T, String>) -> Result<T, String> {
+pub(crate) fn in_transaction<T>(
+  work: impl FnOnce(&Connection) -> Result<T, String>,
+) -> Result<T, String> {
   let mut connection = open()?;
   let transaction = sql(connection.transaction())?;
   let value = work(&transaction)?;
@@ -523,7 +525,7 @@ fn not_working_copy(id: i64) -> String {
   format!("Service {id} is not a working copy")
 }
 
-fn sql<T>(result: rusqlite::Result<T>) -> Result<T, String> {
+pub(crate) fn sql<T>(result: rusqlite::Result<T>) -> Result<T, String> {
   result.map_err(|error| error.to_string())
 }
 

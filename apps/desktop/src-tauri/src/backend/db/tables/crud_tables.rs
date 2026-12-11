@@ -11,7 +11,7 @@ define_table_crud! {
     /// HH:MM, 24 h.
     time_occurring: String,
     /// Id of linked service order (made from this appointment), if any.
-    service_order_id: Option<i64>,
+    pub(crate) service_order_id: Option<i64>,
   }
 
   pub struct Assembly {

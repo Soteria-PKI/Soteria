@@ -26,7 +26,7 @@
   // /ServiceOrder/Edit (no id) creates a new one.
 
   // One item, labour or assembly on the order. `name` and `sku` are only for
-  // display. Labour has no quantity, so its `quantity` is always null.
+  // display.
   type LineKind = "item" | "labour" | "assembly";
   type Line = {
     kind: LineKind;
@@ -46,7 +46,6 @@
     labour: "Labour",
     assembly: "Assemblies",
   };
-  const hasQuantity = (kind: LineKind) => kind !== "labour";
 
   // Editable copy of the order: the fields on the Figma create/edit screen
   // plus the status. Dates and notes are "" while empty so they can bind to
@@ -89,12 +88,12 @@
       sku: item.sku,
       quantity,
     })),
-    ...c.labours.map(({ labour }) => ({
+    ...c.labours.map(({ labour, quantity }) => ({
       kind: "labour" as const,
       id: labour.id,
       name: labour.name,
       sku: labour.sku,
-      quantity: null,
+      quantity,
     })),
     ...c.assemblies.map(({ assembly, quantity }) => ({
       kind: "assembly" as const,
@@ -118,7 +117,7 @@
 
   // Body of create_complete_service_order / update_complete_service_order.
   const toInput = (id: number, d: Draft): CompleteServiceOrderInput => {
-    const linesOf = (kind: "item" | "assembly") =>
+    const linesOf = (kind: LineKind) =>
       d.lines
         .filter((l) => l.kind === kind)
         .map((l) => ({ id: l.id, quantity: l.quantity ?? 1 }));
@@ -135,7 +134,7 @@
     return {
       serviceOrder,
       items: linesOf("item"),
-      labours: d.lines.filter((l) => l.kind === "labour").map((l) => l.id),
+      labours: linesOf("labour"),
       assemblies: linesOf("assembly"),
     };
   };
@@ -236,7 +235,7 @@
 
   const quantityValid = (q: number | null) =>
     q !== null && Number.isInteger(q) && q >= 1;
-  const lineValid = (l: Line) => !hasQuantity(l.kind) || quantityValid(l.quantity);
+  const lineValid = (l: Line) => quantityValid(l.quantity);
 
   // A date input holding something that isn't a real date (like 06-31) or is
   // out of range reports its value as "", the same as an empty field. So the
@@ -282,10 +281,7 @@
   const newLineKind = $derived(
     newLine ? (newLine.split(":")[0] as LineKind) : null,
   );
-  const canAdd = $derived(
-    !!newLineKind &&
-      (!hasQuantity(newLineKind) || quantityValid(newLineQuantity)),
-  );
+  const canAdd = $derived(!!newLineKind && quantityValid(newLineQuantity));
 
   // An item, labour or assembly already on the order can't be added twice.
   const onOrder = $derived(
@@ -310,7 +306,7 @@
       id,
       name: source.name,
       sku: source.sku,
-      quantity: hasQuantity(kind) ? newLineQuantity : null,
+      quantity: newLineQuantity,
     });
     newLine = "";
     newLineQuantity = 1;
@@ -489,9 +485,7 @@
                       <td><span class="cell-primary-text">{line.name}</span></td>
                       <td class="cell-sub-text">{line.sku?.trim() || "—"}</td>
                       <td class="so-lines__qty">
-                        {#if !hasQuantity(line.kind)}
-                          <span class="cell-sub-text">—</span>
-                        {:else if locked}
+                        {#if locked}
                           {line.quantity}
                         {:else}
                           <input
@@ -546,23 +540,21 @@
                       </optgroup>
                     {/each}
                   </select>
-                  {#if newLineKind === null || hasQuantity(newLineKind)}
-                    <input
-                      class="form-input so-lines__qty-input"
-                      type="number"
-                      min="1"
-                      step="1"
-                      aria-label="Quantity to add"
-                      bind:value={newLineQuantity}
-                      onkeydown={(e) => {
-                        // Enter adds the line instead of submitting the form.
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          addLine();
-                        }
-                      }}
-                    />
-                  {/if}
+                  <input
+                    class="form-input so-lines__qty-input"
+                    type="number"
+                    min="1"
+                    step="1"
+                    aria-label="Quantity to add"
+                    bind:value={newLineQuantity}
+                    onkeydown={(e) => {
+                      // Enter adds the line instead of submitting the form.
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        addLine();
+                      }
+                    }}
+                  />
                   <button
                     type="button"
                     class="btn btn-secondary"

@@ -44,12 +44,13 @@ pub struct ServiceOrderItemLine {
   quantity: i64,
 }
 
-/// One labour on a service order. Labour has no quantity.
+/// One labour on a service order and its quantity.
 #[derive(Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ServiceOrderLabourLine {
   labour: Labour,
+  quantity: i64,
 }
 
 /// One assembly on a service order and its quantity.
@@ -72,8 +73,9 @@ pub struct CompleteServiceOrder {
   assemblies: Vec<ServiceOrderAssemblyLine>,
 }
 
-/// An item or assembly line to write to a service order. `id` is the id of
-/// the item or of the assembly, depending on the list that contains the line.
+/// An item, labour or assembly line to write to a service order. `id` is the
+/// id of the item, labour or assembly, depending on the list that contains the
+/// line.
 #[derive(Debug, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -83,15 +85,14 @@ pub struct ServiceOrderLineInput {
 }
 
 /// A service order and its complete list of lines, sent by the frontend to
-/// create or update an order. The lines replace all existing lines. `labours`
-/// holds labour ids.
+/// create or update an order. The lines replace all existing lines.
 #[derive(Debug, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct CompleteServiceOrderInput {
   service_order: ServiceOrder,
   items: Vec<ServiceOrderLineInput>,
-  labours: Vec<i64>,
+  labours: Vec<ServiceOrderLineInput>,
   assemblies: Vec<ServiceOrderLineInput>,
 }
 
@@ -319,6 +320,7 @@ fn with_lines(connection: &Connection, order: ServiceOrder) -> Result<CompleteSe
     labours: read_lines(connection, order.id, "labour", |row| {
       Ok(ServiceOrderLabourLine {
         labour: Labour::from_row(row)?,
+        quantity: row.get("line_quantity")?,
       })
     })?,
     assemblies: read_lines(connection, order.id, "assembly", |row| {
@@ -339,15 +341,10 @@ fn read_lines<T>(
   table: &str,
   map: impl FnMut(&Row<'_>) -> Result<T, Error>,
 ) -> Result<Vec<T>, Error> {
-  // Labour lines have no quantity. `line_quantity` is aliased because `item`
-  // also has a `quantity` column (the quantity in stock).
-  let quantity = if table == "labour" {
-    ""
-  } else {
-    ", line.quantity AS line_quantity"
-  };
+  // `line_quantity` is aliased because `item` also has a `quantity` column
+  // (the quantity in stock).
   let mut statement = connection.prepare(&format!(
-    "SELECT {table}.*{quantity}
+    "SELECT {table}.*, line.quantity AS line_quantity
      FROM junc_service_order_{table} AS line
      JOIN {table} ON {table}.id = line.{table}_id
      WHERE line.service_order_id = ?1
@@ -366,6 +363,7 @@ fn insert_lines(
 ) -> Result<(), Error> {
   for (table, column, lines) in [
     ("junc_service_order_item", "item_id", &order.items),
+    ("junc_service_order_labour", "labour_id", &order.labours),
     (
       "junc_service_order_assembly",
       "assembly_id",
@@ -378,13 +376,6 @@ fn insert_lines(
     for line in lines {
       statement.execute((id, line.id, line.quantity))?;
     }
-  }
-
-  let mut statement = connection.prepare(
-    "INSERT INTO junc_service_order_labour (service_order_id, labour_id) VALUES (?1, ?2)",
-  )?;
-  for labour_id in &order.labours {
-    statement.execute((id, labour_id))?;
   }
   Ok(())
 }
@@ -407,7 +398,11 @@ fn delete_lines(connection: &Connection, id: i64) -> Result<(), Error> {
 /// Rejects quantities below 1 and an item, labour or assembly that occurs
 /// twice.
 fn validate_lines(order: &CompleteServiceOrderInput) -> Result<(), String> {
-  for (kind, lines) in [("item", &order.items), ("assembly", &order.assemblies)] {
+  for (kind, lines) in [
+    ("item", &order.items),
+    ("labour", &order.labours),
+    ("assembly", &order.assemblies),
+  ] {
     let mut seen = HashSet::new();
     for line in lines {
       if line.quantity < 1 {
@@ -422,12 +417,6 @@ fn validate_lines(order: &CompleteServiceOrderInput) -> Result<(), String> {
           line.id
         ));
       }
-    }
-  }
-  let mut seen = HashSet::new();
-  for id in &order.labours {
-    if !seen.insert(id) {
-      return Err(format!("The labour {id} is on the order more than once"));
     }
   }
   Ok(())
@@ -469,7 +458,7 @@ mod tests {
   /// full test data file has unrelated failing inserts):
   /// - items 1 "B item" (stock 10) and 2 "A item" (stock 1)
   /// - assembly 1, made of 2 × item 1
-  /// - order 1 "En attente" with 2 × item 1, labour 1 and 1 × assembly 1
+  /// - order 1 "En attente" with 2 × item 1, 3 × labour 1 and 1 × assembly 1
   fn seeded() -> Connection {
     let connection = Connection::open_in_memory().unwrap();
     connection
@@ -484,7 +473,7 @@ mod tests {
          INSERT INTO junc_assembly_item VALUES (1, 1, 2);
          INSERT INTO service_order (id, date_created) VALUES (1, '2026-01-01');
          INSERT INTO junc_service_order_item VALUES (1, 1, 2);
-         INSERT INTO junc_service_order_labour (service_order_id, labour_id) VALUES (1, 1);
+         INSERT INTO junc_service_order_labour VALUES (1, 1, 3);
          INSERT INTO junc_service_order_assembly VALUES (1, 1, 1);",
       )
       .unwrap();
@@ -511,6 +500,7 @@ mod tests {
     assert_eq!(order.items.len(), 1);
     assert_eq!(order.items[0].quantity, 2);
     assert_eq!(order.labours.len(), 1);
+    assert_eq!(order.labours[0].quantity, 3);
     assert_eq!(order.assemblies[0].quantity, 1);
   }
 
@@ -580,7 +570,8 @@ mod tests {
     };
     assert!(validate_lines(&input(vec![line(1, 0)], vec![])).is_err());
     assert!(validate_lines(&input(vec![line(1, 1), line(1, 2)], vec![])).is_err());
-    assert!(validate_lines(&input(vec![], vec![1, 1])).is_err());
-    assert!(validate_lines(&input(vec![line(1, 1), line(2, 2)], vec![1, 2])).is_ok());
+    assert!(validate_lines(&input(vec![], vec![line(1, 1), line(1, 2)])).is_err());
+    assert!(validate_lines(&input(vec![], vec![line(1, 0)])).is_err());
+    assert!(validate_lines(&input(vec![line(1, 1)], vec![line(1, 2)])).is_ok());
   }
 }

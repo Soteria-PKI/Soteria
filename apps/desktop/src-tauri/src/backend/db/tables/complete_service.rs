@@ -585,7 +585,7 @@ mod tests {
         |row| row.get(0),
       )
       .unwrap();
-    assert_eq!(count, 5);
+    assert_eq!(count, 9);
 
     let brake = one(&connection, 1);
     assert!((brake.calculated_price - 484.98).abs() < PRICE_EPSILON);
@@ -595,6 +595,26 @@ mod tests {
     assert!(!brake.has_unpublished_changes);
     // A version is not a working copy.
     assert!(read(&connection, 6).unwrap().is_none());
+  }
+
+  /// Test data has one service in each state (SS-247).
+  #[test]
+  fn test_data_covers_each_state() {
+    let connection = seeded();
+
+    let draft = one(&connection, 11);
+    assert_eq!(draft.service.status_id, STATUS_DRAFT);
+    assert_eq!(draft.current_version, None);
+
+    assert_eq!(one(&connection, 12).service.status_id, STATUS_ARCHIVED);
+
+    // 2 versions and a manual price, same as v2.
+    let inspection = one(&connection, 14);
+    assert_eq!(inspection.service.status_id, STATUS_PUBLISHED);
+    assert_eq!(inspection.current_version, Some(2));
+    assert!(!inspection.has_unpublished_changes);
+
+    assert!(one(&connection, 17).has_unpublished_changes);
   }
 
   #[test]

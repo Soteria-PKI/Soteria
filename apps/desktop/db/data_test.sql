@@ -261,3 +261,71 @@ INSERT INTO sale (id, timestamp, customer_id, employee_id, discount_id, item_box
 (4, '2026-09-17 13:20:00', 4, 5, 3, 4, NULL, NULL, NULL, 4), 
 (5, '2026-09-18 16:10:00', 5, 3, NULL, NULL, 5, NULL, 5, 5);
 
+--------------------------------------------------- -- SS-247: ONE RECORD FOR EACH STATE ---------------------------------------------------
+-- Customers without full contact: none, phone only, email only.
+INSERT INTO customer (id, date_created, name, email, phone_number) VALUES
+(6, '2026-05-12', 'Olivia Côté', NULL, NULL),
+(7, '2026-06-03', 'Noah Lavoie', NULL, '514-555-0107'),
+(8, '2026-07-21', 'Léa Dubois', 'lea.dubois@example.com', NULL);
+
+-- No discount, no tax class, no vendor; low stock (2) and no stock (0).
+INSERT INTO item (id, sku, name, cost, price, quantity, discount_id, tax_class_id, vendor_id) VALUES
+(6, 'ITM-WIP-001', 'Wiper Blade Pair', 9.00, 24.99, 2, NULL, NULL, NULL),
+(7, 'ITM-CAB-001', 'Cabin Air Filter', 11.00, 29.99, 0, NULL, 2, 3);
+INSERT INTO labour (id, sku, name, cost, price, duration, discount_id, tax_class_id) VALUES
+(6, 'LAB-TIR-001', 'Tire Rotation', 20.00, 49.99, 45, NULL, NULL);
+INSERT INTO assembly (id, sku, name, cost, price, discount_id, tax_class_id) VALUES
+(6, 'ASM-WIP-001', 'Wiper Service Kit', 20.00, 44.99, NULL, NULL);
+INSERT INTO junc_assembly_item (assembly_id, item_id, quantity) VALUES (6, 6, 1);
+INSERT INTO item_box (id, sku, name, cost, price, quantity, contained_item_id, contained_quantity, discount_id, tax_class_id, vendor_id) VALUES
+(6, 'BOX-WIP-001', 'Wiper Blade 5-Pack', 40.00, 99.99, 1, 6, 5, NULL, NULL, NULL);
+
+-- Services in each state:
+-- 11 draft, never published (can be deleted).
+-- 12 archived, with its v1 (13).
+-- 14 published with 2 versions (15, 16) and a manual price; same as v2.
+-- 17 published with unpublished changes: 4 spark plugs now, 2 in v1 (18).
+INSERT INTO service (id, name, description, category_id, employee_id, status_id, price, notes_internal, version_of, version_number, published_on) VALUES
+(11, 'Wheel Alignment', 'Adjust wheel angles to factory values', 4, 3, 1, NULL, 'Waiting for supplier price of new alignment rack.', NULL, NULL, NULL),
+(12, 'Winter Tire Swap', 'Swap summer and winter tires', 5, 3, 3, NULL, 'Seasonal: archived until October.', NULL, NULL, NULL),
+(13, 'Winter Tire Swap', 'Swap summer and winter tires', 5, 3, 4, 49.99, NULL, 12, 1, '2026-04-01'),
+(14, 'Full Inspection', 'Engine tune-up and battery check', 5, 1, 2, 165.00, NULL, NULL, NULL, NULL),
+(15, 'Full Inspection', 'Engine tune-up', 5, 1, 4, 120.00, NULL, 14, 1, '2026-10-01'),
+(16, 'Full Inspection', 'Engine tune-up and battery check', 5, 1, 4, 165.00, NULL, 14, 2, '2026-11-15'),
+(17, 'Spark Plug Service', 'Replace spark plugs', 1, 4, 2, NULL, NULL, NULL, NULL, NULL),
+(18, 'Spark Plug Service', 'Replace spark plugs', 1, 4, 4, 169.98, NULL, 17, 1, '2026-10-20');
+INSERT INTO junc_service_labour (service_id, labour_id, quantity, unit_price) VALUES
+(11, 3, 1, NULL),
+(12, 6, 1, NULL), (13, 6, 1, 49.99),
+(14, 4, 1, NULL), (14, 5, 1, NULL), (15, 5, 1, 120.00), (16, 4, 1, 55.00), (16, 5, 1, 120.00),
+(17, 5, 1, NULL), (18, 5, 1, 120.00);
+INSERT INTO junc_service_item (service_id, item_id, quantity, unit_price) VALUES
+(17, 5, 4, NULL), (18, 5, 2, 24.99);
+
+-- Service orders in status "En cours" (2) and "Fini" (3). Labour only, so no
+-- stock is held. Order 7 has 2 × labour.
+INSERT INTO service_order (id, date_created, date_due, employee_id, customer_id, notes_receipt, notes_internal, status_id) VALUES
+(6, '2026-11-24', '2026-11-25', 3, 6, 'Tires rotated.', NULL, 3),
+(7, '2026-12-08', '2026-12-12', 2, 2, NULL, 'Both front and rear alignment needed.', 2);
+INSERT INTO junc_service_order_labour (service_order_id, labour_id, quantity) VALUES
+(6, 6, 1),
+(7, 3, 2);
+
+-- Appointments 1 to 3 and 5 already have their service order (same customer
+-- and date), so app makes none for them.
+UPDATE appointment SET service_order_id = id WHERE id IN (1, 2, 3, 5);
+
+-- Week of 2026-12-13: 4 on Monday 14 ("+1 more"), 1006 and 1007 overlap
+-- (09:00–10:30 and 10:00–10:30). 1013 is not approved. 1014 is past and booked
+-- an old version (v1 of Full Inspection); 1015 is upcoming in 2027.
+INSERT INTO appointment (id, appointment_number, date_taken, date_occurring, approved, service_id, customer_id, time_occurring) VALUES
+(6, 1006, '2026-12-09', '2026-12-14', 1, 6, 1, '09:00'),
+(7, 1007, '2026-12-09', '2026-12-14', 1, 7, 4, '10:00'),
+(8, 1008, '2026-12-10', '2026-12-14', 1, 9, 3, '15:00'),
+(9, 1009, '2026-12-10', '2026-12-14', 1, 10, 2, '16:00'),
+(10, 1010, '2026-12-10', '2026-12-15', 1, 7, 6, '10:30'),
+(11, 1011, '2026-12-10', '2026-12-16', 1, 8, 7, '14:00'),
+(12, 1012, '2026-12-11', '2026-12-18', 1, 18, 5, '08:00'),
+(13, 1013, '2026-12-11', '2026-12-17', 0, 9, 8, '11:00'),
+(14, 1014, '2026-11-10', '2026-11-20', 1, 15, 8, '13:30'),
+(15, 1015, '2026-12-11', '2027-01-12', 1, 16, 1, '09:30');

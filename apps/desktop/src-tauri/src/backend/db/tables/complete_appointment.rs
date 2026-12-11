@@ -121,8 +121,8 @@ fn read_rows(connection: &Connection) -> Result<Vec<AppointmentRow>, String> {
 mod tests {
   use super::*;
 
-  /// Real schema and test data: appointments 1 to 5 book versions 6 to 10;
-  /// appointment 4 is not approved.
+  /// Real schema and test data: 15 appointments, 13 approved (4 and 13 are
+  /// not). Approved 1 to 3 and 5 already have a service order.
   fn seeded() -> Connection {
     let connection = Connection::open_in_memory().unwrap();
     connection
@@ -149,20 +149,28 @@ mod tests {
     let rows = read_all(&connection).unwrap();
     read_all(&connection).unwrap();
 
-    assert_eq!(rows.len(), 4);
+    assert_eq!(rows.len(), 13);
     assert!(
       rows
         .iter()
         .all(|row| row.appointment.service_order_id.is_some())
     );
+    // 13 approved, 4 linked already: 9 new orders over 2 reads.
     assert_eq!(
       count(&connection, "SELECT COUNT(*) FROM service_order") - orders_before,
-      4
+      9
     );
     assert_eq!(
       count(
         &connection,
-        "SELECT COUNT(*) FROM appointment WHERE id = 4 AND service_order_id IS NULL"
+        "SELECT COUNT(*) FROM appointment WHERE id IN (4, 13) AND service_order_id IS NULL"
+      ),
+      2
+    );
+    assert_eq!(
+      count(
+        &connection,
+        "SELECT service_order_id FROM appointment WHERE id = 1"
       ),
       1
     );
@@ -184,7 +192,8 @@ mod tests {
       .unwrap();
 
     let rows = read_all(&connection).unwrap();
-    let row = rows.iter().find(|row| row.appointment.id == 1).unwrap();
+    // Appointment 1006 books version 6 and has no service order yet.
+    let row = rows.iter().find(|row| row.appointment.id == 6).unwrap();
     let order = row.appointment.service_order_id.unwrap();
 
     let (due, status, notes, employee): (String, i64, String, Option<i64>) = connection
@@ -194,9 +203,9 @@ mod tests {
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
       )
       .unwrap();
-    assert_eq!(due, "2026-09-20");
+    assert_eq!(due, "2026-12-14");
     assert_eq!(status, STATUS_WAITING);
-    assert_eq!(notes, "Appointment 1001 · Brake Pad Replacement (v1)");
+    assert_eq!(notes, "Appointment 1006 · Brake Pad Replacement (v1)");
     assert_eq!(employee, Some(2));
 
     let quantity = |kind: &str| -> i64 {

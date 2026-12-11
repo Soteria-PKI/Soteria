@@ -1,19 +1,26 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
+  import AppointmentPopover from "$lib/components/AppointmentPopover.svelte";
   import {
+    addDays,
     appointmentNumber,
     byDateTime,
     dayLabel,
+    monthLabel,
+    parseIso,
     toIso,
+    weekLabel,
   } from "$lib/appointments";
   import type { AppointmentRow } from "$lib/types/AppointmentRow";
+  import MonthView from "./MonthView.svelte";
 
-  type View = "list" | "calendar";
+  type View = "list" | "month" | "week";
   type Filter = "upcoming" | "past" | "all";
   type SortKey = "date" | "time";
 
   const VIEW_KEY = "appointments.view";
+  const today = toIso(new Date());
 
   let rows = $state<AppointmentRow[]>([]);
   let loading = $state(true);
@@ -25,10 +32,14 @@
     ascending: true,
   });
   let view = $state<View>("list");
+  /** A date in shown month or week. */
+  let anchor = $state(today);
+  let selected = $state<{ row: AppointmentRow; box: DOMRect } | null>(null);
 
   // Last view is a convenience only: storage can be missing or blocked.
   function setView(next: View) {
     view = next;
+    selected = null;
     try {
       localStorage.setItem(VIEW_KEY, next);
     } catch {
@@ -38,7 +49,8 @@
 
   onMount(async () => {
     try {
-      if (localStorage.getItem(VIEW_KEY) === "calendar") view = "calendar";
+      const saved = localStorage.getItem(VIEW_KEY);
+      if (saved === "month" || saved === "week") view = saved;
     } catch {
       // Start in list view.
     }
@@ -50,8 +62,6 @@
       loading = false;
     }
   });
-
-  const today = toIso(new Date());
 
   const filters: { label: string; value: Filter }[] = [
     { label: "Upcoming", value: "upcoming" },
@@ -96,6 +106,33 @@
 
   const ariaSort = (key: SortKey) =>
     sort.key !== key ? "none" : sort.ascending ? "ascending" : "descending";
+
+  // Calendar shows all approved appointments, whatever list filter is on.
+  const byDate = $derived.by(() => {
+    const map = new Map<string, AppointmentRow[]>();
+    for (const r of [...rows].sort(byDateTime)) {
+      const date = r.appointment.dateOccurring;
+      map.set(date, [...(map.get(date) ?? []), r]);
+    }
+    return map;
+  });
+
+  // ‹ and › move one month or one week.
+  function step(direction: number) {
+    selected = null;
+    if (view === "week") {
+      anchor = addDays(anchor, 7 * direction);
+    } else {
+      const first = parseIso(`${anchor.slice(0, 7)}-01`);
+      first.setMonth(first.getMonth() + direction);
+      anchor = toIso(first);
+    }
+  }
+
+  function showWeekOf(date: string) {
+    anchor = date;
+    setView("week");
+  }
 </script>
 
 {#snippet sortHeader(key: SortKey, label: string)}
@@ -118,8 +155,19 @@
     <h1>Appointments</h1>
   </header>
 
-  <div class="appointments-card data-table-container">
+  <div
+    class={[
+      "appointments-card data-table-container",
+      { calendar: view !== "list" },
+    ]}
+  >
     <div class="table-toolbar appointments-toolbar">
+      {#if view !== "list"}
+        <h2 class="period-label">
+          {view === "week" ? weekLabel(anchor) : monthLabel(anchor)}
+        </h2>
+      {/if}
+
       <div class="status-filter-bar" role="group" aria-label="View">
         <button
           type="button"
@@ -128,10 +176,48 @@
         >
         <button
           type="button"
-          class={["filter-btn", { active: view === "calendar" }]}
-          onclick={() => setView("calendar")}>Calendar</button
+          class={["filter-btn", { active: view !== "list" }]}
+          onclick={() => view === "list" && setView("month")}>Calendar</button
         >
       </div>
+
+      {#if view !== "list"}
+        <div class="status-filter-bar" role="group" aria-label="Calendar view">
+          <button
+            type="button"
+            class={["filter-btn", { active: view === "month" }]}
+            onclick={() => setView("month")}>Month</button
+          >
+          <button
+            type="button"
+            class={["filter-btn", { active: view === "week" }]}
+            onclick={() => setView("week")}>Week</button
+          >
+        </div>
+
+        <div class="period-nav">
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            aria-label={view === "week" ? "Previous week" : "Previous month"}
+            onclick={() => step(-1)}>‹</button
+          >
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            onclick={() => {
+              selected = null;
+              anchor = today;
+            }}>Today</button
+          >
+          <button
+            type="button"
+            class="btn btn-secondary btn-sm"
+            aria-label={view === "week" ? "Next week" : "Next month"}
+            onclick={() => step(1)}>›</button
+          >
+        </div>
+      {/if}
 
       {#if view === "list"}
         <div class="search-input-wrapper">
@@ -208,9 +294,31 @@
           </tbody>
         </table>
       </div>
+    {:else}
+      {#if error}
+        <p class="calendar-error" role="alert">{error}</p>
+      {/if}
+      {#if view === "month"}
+        <MonthView
+          {byDate}
+          {anchor}
+          {today}
+          selectedId={selected?.row.appointment.id ?? null}
+          onselect={(row, box) => (selected = { row, box })}
+          onmore={showWeekOf}
+        />
+      {/if}
     {/if}
   </div>
 </section>
+
+{#if selected}
+  <AppointmentPopover
+    row={selected.row}
+    anchor={selected.box}
+    onclose={() => (selected = null)}
+  />
+{/if}
 
 <style>
   .appointments-screen {
@@ -240,6 +348,29 @@
   .appointments-toolbar :global(.search-input-wrapper) {
     flex: 0 1 260px;
     min-width: 0;
+  }
+
+  /* Calendar fills page height under toolbar. */
+  .appointments-card.calendar {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+  }
+  .period-label {
+    margin: 0 8px 0 0;
+    font-size: 20px;
+    font-weight: 600;
+    color: var(--text-title, #0f172a);
+  }
+  .period-nav {
+    display: flex;
+    gap: 6px;
+  }
+  .calendar-error {
+    margin: 0;
+    padding: 8px 16px;
+    font-size: var(--text-sm, 13px);
+    color: var(--status-critical, #dc2626);
   }
 
   .appointments-card :global(.data-table) {
@@ -281,11 +412,11 @@
     gap: 4px;
   }
   .sort-btn:focus-visible {
-    outline: 2px solid var(--brand-primary, #2563eb);
+    outline: 2px solid var(--accent-primary, #2563eb);
     outline-offset: 2px;
   }
   .sort-btn.active {
-    color: var(--brand-primary, #2563eb);
+    color: var(--accent-primary, #2563eb);
   }
   .sort-arrow {
     font-size: 9px;
@@ -293,7 +424,7 @@
 
   .order-link {
     font-weight: 600;
-    color: var(--brand-primary, #2563eb);
+    color: var(--accent-primary, #2563eb);
     text-decoration: none;
   }
   .order-link:hover {

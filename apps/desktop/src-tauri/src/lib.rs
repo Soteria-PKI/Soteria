@@ -3,6 +3,7 @@ pub use backend::db::{
   database_connection::connect_database,
   tables::{complete_service_order, crud_tables},
 };
+use backend::web_portal::{WebPortalClient, web_portal_commands};
 use std::fs;
 use tauri::Manager;
 
@@ -10,6 +11,7 @@ use tauri::Manager;
 pub fn run() {
   tauri::Builder::default()
     .plugin(tauri_plugin_opener::init())
+    .manage(WebPortalClient::from_build_env())
     .setup(|app| {
       let mut database_path = app.path().app_data_dir()?;
       println!("{:?}", database_path);
@@ -32,6 +34,9 @@ pub fn run() {
       backend::account::read_password_requirements,
       backend::account::create_account,
       backend::account::login,
+      web_portal_commands::list_portal_services,
+      web_portal_commands::request_portal_appointment,
+      web_portal_commands::read_portal_appointment_status,
     })
     .run(tauri::generate_context!())
     .expect("error while running tauri application");

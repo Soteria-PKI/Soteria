@@ -1,12 +1,16 @@
 {
-  "workspace": ["apps/desktop", "apps/web/frontend", "apps/web/backend"],
+  "workspace": ["apps/desktop", "apps/web/frontend"],
   "imports": {
     "@biomejs/biome": "npm:@biomejs/biome@^2.6.4",
     "@commitlint/cli": "npm:@commitlint/cli@^21.2.4",
     "@commitlint/config-conventional": "npm:@commitlint/config-conventional@^21.2.4",
+    "@ktibow/iconset-material-symbols": "npm:@ktibow/iconset-material-symbols@^0.0.1764827375",
+    "m3-svelte": "npm:m3-svelte@^7.3.0",
     "prettier": "npm:prettier@^3.9.10",
-    "prettier-plugin-svelte": "npm:prettier-plugin-svelte@^4.1.1"
+    "prettier-plugin-svelte": "npm:prettier-plugin-svelte@^4.1.1",
+    "vite-plugin-functions-mixins": "npm:vite-plugin-functions-mixins@^0.5.0"
   },
-  "nodeModulesDir": "auto",
-  "allowScripts": ["npm:svelte-kit@1.2.0"]
+  "nodeModulesDir": "manual",
+  "nodeModulesLinker": "hoisted",
+  "allowScripts": ["npm:@parcel/watcher@2.6.0", "npm:fsevents@2.3.3", "npm:svelte-kit@1.2.0"]
 }

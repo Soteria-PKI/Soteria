@@ -19,6 +19,9 @@ pub mod db {
   }
 }
 
+/// Requesting appointments from the web portal, which staff approve or reject.
+pub mod web_portal;
+
 /// Utility modules.
 pub mod util {
   /// Tauri handler generator helper macro.

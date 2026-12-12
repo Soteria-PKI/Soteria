@@ -1,1 +1,8 @@
-language: "typescript"
+language: "rust"
+tasks:
+  dev:
+    command: "cargo run"
+  test:
+    command: "cargo test"
+  create-admin:
+    command: "cargo run --bin create_admin"

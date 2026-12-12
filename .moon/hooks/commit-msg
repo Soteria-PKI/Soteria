@@ -1,2 +1,0 @@
-#!/bin/sh
-powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File ".moon/hooks/commit-msg.ps1" "$@"

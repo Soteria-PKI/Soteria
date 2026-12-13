@@ -1,8 +1,7 @@
 <script lang="ts">
+  import PurchaseOrderList from "$lib/components/PurchaseOrderList.svelte";
 </script>
 
 <main>
-  <h1>Welcome to PO</h1>
-  <p>This page is where the purchase orders will eventually be</p>
-  <p>For now, it is empty</p>
+  <PurchaseOrderList></PurchaseOrderList>
 </main>

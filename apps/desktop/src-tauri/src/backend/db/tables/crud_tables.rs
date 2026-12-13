@@ -79,15 +79,18 @@ define_table_crud! {
     tax_class_id: Option<i64>,
   }
 
+  /// A valid purchase order status (for example "Pending").
+  pub struct PoStatus {
+    name: String,
+  }
+
   pub struct PurchaseOrder {
     order_id: String,
     name: String,
     vendor_id: Option<i64>,
     order_date: String,
     arrival_date: Option<String>,
-    status: Option<String>,
-    item_id: Option<i64>,
-    box_id: Option<i64>,
+    pub(crate) status_id: i64,
   }
 
   pub struct Sale {
@@ -95,7 +98,7 @@ define_table_crud! {
     customer_id: i64,
     employee_id: i64,
     discount_id: Option<i64>,
-    box_id: Option<i64>,
+    item_box_id: Option<i64>,
     item_id: Option<i64>,
     assembly_id: Option<i64>,
     labour_id: Option<i64>,

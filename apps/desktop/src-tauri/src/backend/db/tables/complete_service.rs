@@ -585,7 +585,7 @@ mod tests {
         |row| row.get(0),
       )
       .unwrap();
-    assert_eq!(count, 9);
+    assert_eq!(count, 10);
 
     let brake = one(&connection, 1);
     assert!((brake.calculated_price - 484.98).abs() < PRICE_EPSILON);
@@ -605,6 +605,11 @@ mod tests {
     let draft = one(&connection, 11);
     assert_eq!(draft.service.status_id, STATUS_DRAFT);
     assert_eq!(draft.current_version, None);
+
+    // Archived, then restored: a draft that keeps its v1 (SS-245 state).
+    let restored = one(&connection, 19);
+    assert_eq!(restored.service.status_id, STATUS_DRAFT);
+    assert_eq!(restored.current_version, Some(1));
 
     assert_eq!(one(&connection, 12).service.status_id, STATUS_ARCHIVED);
 

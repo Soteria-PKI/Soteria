@@ -378,3 +378,42 @@ INSERT INTO appointment (id, appointment_number, date_taken, date_occurring, app
 (13, 1013, '2026-12-11', '2026-12-17', 0, 9, 8, '11:00'),
 (14, 1014, '2026-11-10', '2026-11-20', 1, 15, 8, '13:30'),
 (15, 1015, '2026-12-11', '2027-01-12', 1, 16, 1, '09:30');
+
+--------------------------------------------------- -- SS-248: ARCHIVED ORDERS AND DELETED APPOINTMENTS ---------------------------------------------------
+-- 8: "En cours" order that holds 2 × item 1 (stock 24 is after taking them);
+--    archive gives them back (26).
+-- 9: archived order of appointment 1016; appointment keeps link, app makes no
+--    new order for it.
+-- 10: order of appointment 1017, which was deleted; order stays.
+-- 11: archived order made by hand (cancelled, no sale): hidden until
+--     "Show archived" is on.
+INSERT INTO service_order (id, date_created, date_due, employee_id, customer_id, notes_receipt, notes_internal, status_id) VALUES
+(8, '2026-12-10', '2026-12-16', 2, 5, NULL, 'Brake pads held for this order.', 2),
+(9, '2026-11-02', '2026-11-12', 2, 3, 'Appointment 1016 · Suspension Repair (v1)', 'Customer did not come.', 4),
+(10, '2026-11-20', '2026-11-25', 3, 4, 'Appointment 1017 · Oil Change (v1)', NULL, 1),
+(11, '2026-12-02', '2026-12-05', 4, 7, NULL, 'Customer cancelled: battery under warranty elsewhere.', 4);
+INSERT INTO junc_service_order_item (service_order_id, item_id, quantity) VALUES
+(8, 1, 2), (9, 3, 1), (10, 2, 1), (11, 4, 1);
+INSERT INTO junc_service_order_labour (service_order_id, labour_id, quantity) VALUES
+(8, 1, 1), (9, 3, 1), (10, 2, 1), (11, 4, 1);
+INSERT INTO junc_service_order_assembly (service_order_id, assembly_id, quantity) VALUES
+(9, 3, 1), (10, 2, 1);
+
+-- 1016: past, its order 9 is archived. 1018: past, booked service lost in
+-- migration of an old database (service_id empty), so list shows "—" and app
+-- makes no order.
+INSERT INTO appointment (id, appointment_number, date_taken, date_occurring, approved, service_id, customer_id, time_occurring, service_order_id) VALUES
+(16, 1016, '2026-11-02', '2026-11-12', 1, 8, 3, '10:00', 9),
+(18, 1018, '2026-11-20', '2026-11-28', 1, NULL, 6, '11:30', NULL);
+
+--------------------------------------------------- -- SS-245: DRAFT WITH VERSION HISTORY ---------------------------------------------------
+-- 19 was published (v1 = 20), archived, then restored: a draft with a version.
+INSERT INTO labour (id, sku, name, cost, price, duration, discount_id, tax_class_id) VALUES
+(7, 'LAB-BRK-002', 'Brake Fluid Flush', 30.00, 69.99, 45, NULL, 3);
+INSERT INTO service (id, name, description, category_id, employee_id, status_id, price, notes_internal, version_of, version_number, published_on) VALUES
+(19, 'Brake Fluid Flush', 'Replace brake fluid and bleed brakes', 2, 2, 1, NULL, 'Restored as draft for new fluid prices.', NULL, NULL, NULL),
+(20, 'Brake Fluid Flush', 'Replace brake fluid and bleed brakes', 2, 2, 4, 105.97, NULL, 19, 1, '2026-08-15');
+INSERT INTO junc_service_labour (service_id, labour_id, quantity, unit_price) VALUES
+(19, 7, 1, NULL), (20, 7, 1, 69.99);
+INSERT INTO junc_service_item (service_id, item_id, quantity, unit_price) VALUES
+(19, 7, 2, NULL), (20, 7, 2, 17.99);

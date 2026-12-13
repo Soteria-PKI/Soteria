@@ -125,8 +125,9 @@ fn read_rows(connection: &Connection) -> Result<Vec<AppointmentRow>, String> {
 mod tests {
   use super::*;
 
-  /// Real schema and test data: 15 appointments, 13 approved (4 and 13 are
-  /// not). Approved 1 to 3 and 5 already have a service order.
+  /// Real schema and test data: 17 appointments, 15 approved (4 and 13 are
+  /// not). Approved 1 to 3, 5 and 16 already have a service order (order of
+  /// 16 is archived); 18 has no service.
   fn seeded() -> Connection {
     let connection = Connection::open_in_memory().unwrap();
     connection
@@ -153,13 +154,15 @@ mod tests {
     let rows = read_all(&connection).unwrap();
     read_all(&connection).unwrap();
 
-    assert_eq!(rows.len(), 13);
+    assert_eq!(rows.len(), 15);
     assert!(
       rows
         .iter()
+        .filter(|row| row.appointment.id != 18)
         .all(|row| row.appointment.service_order_id.is_some())
     );
-    // 13 approved, 4 linked already: 9 new orders over 2 reads.
+    // 15 approved, 5 linked already, 1 without service: 9 new orders over 2
+    // reads. Archived order of 16 is not replaced.
     assert_eq!(
       count(&connection, "SELECT COUNT(*) FROM service_order") - orders_before,
       9
@@ -238,22 +241,85 @@ mod tests {
         "PRAGMA foreign_keys = OFF;
          INSERT INTO appointment (id, appointment_number, date_taken, date_occurring, approved,
            service_id, customer_id, time_occurring)
-           VALUES (16, 1016, '2026-12-11', '2026-12-19', 1, 999, 1, '12:00');
+           VALUES (99, 1099, '2026-12-11', '2026-12-19', 1, 999, 1, '12:00');
          PRAGMA foreign_keys = ON;",
       )
       .unwrap();
 
     let rows = read_all(&connection).unwrap();
 
-    let missing = rows.iter().find(|row| row.appointment.id == 16).unwrap();
+    let missing = rows.iter().find(|row| row.appointment.id == 99).unwrap();
     assert_eq!(missing.appointment.service_order_id, None);
-    // Other appointments still get their own order, each a different one.
+    // Other appointments still get their own order, each a different one
+    // (14: 99 and 18 have none).
     assert_eq!(
       count(
         &connection,
         "SELECT COUNT(DISTINCT service_order_id) FROM appointment WHERE approved = 1"
       ),
-      13
+      14
+    );
+  }
+
+  /// Test data has at least one service order in each state of SS-248 (seed
+  /// data).
+  #[test]
+  fn test_data_covers_each_service_order_state() {
+    let connection = seeded();
+    read_all(&connection).unwrap();
+    let status = |id: i64| {
+      count(
+        &connection,
+        &format!("SELECT status_id FROM service_order WHERE id = {id}"),
+      )
+    };
+
+    // En attente, En cours, Fini, Archivé.
+    assert_eq!(
+      count(
+        &connection,
+        "SELECT COUNT(DISTINCT status_id) FROM service_order"
+      ),
+      4
+    );
+    // 9 (from 1016) and 11 (made by hand) archived; 10 waits.
+    assert_eq!(status(9), 4);
+    assert_eq!(status(11), 4);
+    assert_eq!(status(10), 1);
+    // "En cours" order 8 holds 2 × item 1.
+    assert_eq!(
+      count(
+        &connection,
+        "SELECT quantity FROM junc_service_order_item
+         JOIN service_order ON service_order.id = service_order_id
+         WHERE service_order_id = 8 AND item_id = 1 AND status_id = 2"
+      ),
+      2
+    );
+    // 1016 keeps its archived order 9; 1018 (no service) gets none.
+    assert_eq!(
+      count(
+        &connection,
+        "SELECT service_order_id FROM appointment WHERE id = 16"
+      ),
+      9
+    );
+    assert_eq!(
+      count(
+        &connection,
+        "SELECT COUNT(*) FROM appointment WHERE id = 18 AND service_order_id IS NULL"
+      ),
+      1
+    );
+    // Order 10 stays after its appointment (1017) was deleted.
+    assert_eq!(
+      count(
+        &connection,
+        "SELECT COUNT(*) FROM service_order
+         WHERE id = 10 AND id NOT IN (SELECT service_order_id FROM appointment
+           WHERE service_order_id IS NOT NULL)"
+      ),
+      1
     );
   }
 }

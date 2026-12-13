@@ -3,9 +3,11 @@ import type { SoStatus } from "$lib/types/SoStatus";
 
 // Ids of the rows in the so_status table. The backend relies on the same ids:
 // "En cours" and "Fini" orders have their stock taken, and "Fini" is locked.
+// "Archivé" orders hold no stock and are hidden from list.
 export const STATUS_WAITING = 1;
 export const STATUS_IN_PROGRESS = 2;
 export const STATUS_FINISHED = 3;
+export const STATUS_ARCHIVED = 4;
 
 // Order the arrows step through.
 const ORDER = [STATUS_WAITING, STATUS_IN_PROGRESS, STATUS_FINISHED];
@@ -29,6 +31,7 @@ const variants: Record<number, string> = {
   [STATUS_WAITING]: "awaiting",
   [STATUS_IN_PROGRESS]: "progress",
   [STATUS_FINISHED]: "completed",
+  [STATUS_ARCHIVED]: "dark",
 };
 export const statusVariantOf = (id: number | null | undefined) =>
   id == null ? undefined : variants[id];

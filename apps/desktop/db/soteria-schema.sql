@@ -383,10 +383,12 @@ CREATE TABLE IF NOT EXISTS  so_status (
 -- The backend relies on these ids (1 = waiting, 2 = in progress: stock taken,
 -- 3 = finished: stock taken and the order locked), so they are created here
 -- rather than in the test data.
+-- 4 = archived: no stock, hidden from list (SS-248).
 INSERT OR IGNORE INTO so_status (id, name) VALUES
 (1, 'En attente'),
 (2, 'En cours'),
-(3, 'Fini');
+(3, 'Fini'),
+(4, 'Archivé');
 
 ---------------------------------------------------
 ---                service_order                ---

@@ -29,6 +29,9 @@ use ts_rs::TS;
 pub(crate) const STATUS_WAITING: i64 = 1;
 pub(crate) const STATUS_IN_PROGRESS: i64 = 2;
 pub(crate) const STATUS_FINISHED: i64 = 3;
+/// "Archivé" (SS-248): holds no stock, hidden from list. Only tests name it.
+#[allow(dead_code)]
+pub(crate) const STATUS_ARCHIVED: i64 = 4;
 
 /// Whether an order with this status has its stock taken.
 fn holds_stock(status_id: i64) -> bool {
@@ -526,6 +529,20 @@ mod tests {
     change_status(&connection, 1, STATUS_IN_PROGRESS).unwrap();
     change_status(&connection, 1, STATUS_WAITING).unwrap();
     assert_eq!(stock(&connection, 1), 10);
+  }
+
+  #[test]
+  fn archiving_returns_stock_and_finished_orders_cannot_be_archived() {
+    // Restore goes back to "En attente" (SS-248).
+    let connection = seeded();
+    change_status(&connection, 1, STATUS_IN_PROGRESS).unwrap();
+    change_status(&connection, 1, STATUS_ARCHIVED).unwrap();
+    assert_eq!(stock(&connection, 1), 10);
+    change_status(&connection, 1, STATUS_WAITING).unwrap();
+    assert_eq!(stock(&connection, 1), 10);
+
+    change_status(&connection, 1, STATUS_FINISHED).unwrap();
+    assert!(change_status(&connection, 1, STATUS_ARCHIVED).is_err());
   }
 
   #[test]

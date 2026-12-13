@@ -3,7 +3,7 @@
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import Combobox, { type ComboOption } from "$lib/components/Combobox.svelte";
-  import DeleteDraftDialog from "$lib/components/DeleteDraftDialog.svelte";
+  import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import PublishDialog from "$lib/components/PublishDialog.svelte";
   import {
     type EditLine,
@@ -712,12 +712,18 @@
     oncancel={() => (dialog = null)}
   />
 {:else if dialog === "delete" && draft}
-  <DeleteDraftDialog
-    serviceName={draft.name.trim() || "this draft"}
+  <ConfirmDialog
+    title="Delete {draft.name.trim() || 'this draft'}?"
+    confirmLabel="Delete"
     {busy}
     onconfirm={onDelete}
     oncancel={() => (dialog = null)}
-  />
+  >
+    <p>
+      This draft was never published, it can be safely deleted. You cannot undo
+      this.
+    </p>
+  </ConfirmDialog>
 {/if}
 
 <style>

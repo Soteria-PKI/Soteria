@@ -6,6 +6,9 @@ pub mod db {
   /// Database connection handling.
   pub mod database_connection;
 
+  /// Migration of old purchase order columns.
+  pub mod po_migration;
+
   /// Table modules.
   pub mod tables {
     /// Table definitions.
@@ -13,6 +16,9 @@ pub mod db {
 
     /// CRUD definition macro.
     pub mod define_table_crud;
+
+    /// Purchase orders with their item and item box lines.
+    pub mod complete_purchase_order;
 
     /// Service orders with their item, labour and assembly lines.
     pub mod complete_service_order;

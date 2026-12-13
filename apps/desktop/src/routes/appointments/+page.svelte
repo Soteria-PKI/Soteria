@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
+  import AppointmentDetails from "$lib/components/AppointmentDetails.svelte";
   import AppointmentPopover from "$lib/components/AppointmentPopover.svelte";
+  import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import {
     addDays,
     appointmentNumber,
@@ -134,6 +136,26 @@
     anchor = date;
     setView("week");
   }
+
+  // Delete removes appointment only; its service order stays (SS-248).
+  let deleting = $state<AppointmentRow | null>(null);
+  let deleteBusy = $state(false);
+
+  async function deleteAppointment() {
+    if (!deleting) return;
+    const id = deleting.appointment.id;
+    deleteBusy = true;
+    error = null;
+    try {
+      await invoke("delete_appointment", { id });
+      rows = rows.filter((r) => r.appointment.id !== id);
+    } catch (e) {
+      error = `Couldn't delete appointment: ${e}`;
+    } finally {
+      deleting = null;
+      deleteBusy = false;
+    }
+  }
 </script>
 
 {#snippet sortHeader(key: SortKey, label: string)}
@@ -245,6 +267,9 @@
       {/if}
     </div>
 
+    {#if error}
+      <p class="calendar-error" role="alert">{error}</p>
+    {/if}
     {#if view === "list"}
       <div class="table-scroll-wrap">
         <table class="data-table">
@@ -257,6 +282,7 @@
               <th class="col-service">Service</th>
               <th class="col-booked">Booked on</th>
               <th class="col-order">Service order</th>
+              <th class="col-action" aria-label="Actions"></th>
             </tr>
           </thead>
 
@@ -284,11 +310,18 @@
                     —
                   {/if}
                 </td>
+                <td class="col-action">
+                  <button
+                    type="button"
+                    class="btn btn-danger-outline btn-sm"
+                    onclick={() => (deleting = r)}>Delete</button
+                  >
+                </td>
               </tr>
             {:else}
               <tr>
-                <td colspan="7" class="cell-sub-text">
-                  {loading ? "Loading…" : (error ?? "No appointments.")}
+                <td colspan="8" class="cell-sub-text">
+                  {loading ? "Loading…" : error ? "—" : "No appointments."}
                 </td>
               </tr>
             {/each}
@@ -296,9 +329,6 @@
         </table>
       </div>
     {:else}
-      {#if error}
-        <p class="calendar-error" role="alert">{error}</p>
-      {/if}
       {#if view === "month"}
         <MonthView
           {byDate}
@@ -326,6 +356,19 @@
     anchor={selected.box}
     onclose={() => (selected = null)}
   />
+{/if}
+
+{#if deleting}
+  <ConfirmDialog
+    title="Delete appointment {appointmentNumber(deleting)}?"
+    confirmLabel="Delete"
+    busy={deleteBusy}
+    onconfirm={deleteAppointment}
+    oncancel={() => (deleting = null)}
+  >
+    <AppointmentDetails row={deleting} />
+    <p class="delete-warning">This can't be undone.</p>
+  </ConfirmDialog>
 {/if}
 
 <style>
@@ -409,6 +452,15 @@
   }
   .col-order {
     width: 12%;
+  }
+  .col-action {
+    width: 13%;
+    text-align: right;
+  }
+
+  .delete-warning {
+    padding-top: 12px;
+    font-weight: bold;
   }
 
   /* Sortable header: looks like other headers until active. */

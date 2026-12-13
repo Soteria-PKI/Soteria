@@ -122,13 +122,6 @@
     // Orders are archived, never deleted (SS-248). Archive asks first; backend
     // gives back stock of an "En cours" order. Restore goes to "En attente".
     let archiving: Row | null = $state(null);
-    // Archive button that opened dialog: gets focus back on Cancel
-    let archiveButton: HTMLButtonElement | null = null;
-
-    function cancelArchive() {
-        archiving = null;
-        archiveButton?.focus();
-    }
 
     async function archiveOrder() {
         const row = archiving;
@@ -242,10 +235,7 @@
                 class="btn btn-secondary btn-sm"
                 title={row.status === STATUS_FINISHED ? "A finished order can't be archived" : ""}
                 disabled={row.status === STATUS_FINISHED || moving !== null}
-                onclick={(e) => {
-                    archiveButton = e.currentTarget;
-                    archiving = row;
-                }}
+                onclick={() => (archiving = row)}
             >
                 Archive
             </button>
@@ -259,7 +249,7 @@
         confirmLabel="Archive"
         busy={moving !== null}
         onconfirm={archiveOrder}
-        oncancel={cancelArchive}
+        oncancel={() => (archiving = null)}
     />
 {/if}
 

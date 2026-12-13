@@ -1,13 +1,9 @@
 <script lang="ts">
   // Details of one appointment next to its calendar entry (month and week
   // views, SS-246). ✕, Escape or a click outside closes it.
-  import {
-    appointmentNumber,
-    contactLines,
-    dayLabel,
-    timeRange,
-  } from "$lib/appointments";
+  import { appointmentNumber } from "$lib/appointments";
   import type { AppointmentRow } from "$lib/types/AppointmentRow";
+  import AppointmentDetails from "./AppointmentDetails.svelte";
 
   let {
     row,
@@ -37,7 +33,6 @@
   const top = $derived(
     Math.max(GAP, Math.min(anchor.top, windowHeight - height - GAP)),
   );
-  const contact = $derived(contactLines(row));
 
   // Position comes from entry box at click time, so close when page scrolls
   // (capture: scrolls of inner elements too).
@@ -79,32 +74,16 @@
       onclick={onclose}>✕</button
     >
   </div>
-  <p class="popover-when">
-    {dayLabel(row.appointment.dateOccurring)} · {timeRange(
-      row.appointment.timeOccurring,
-      row.duration,
-    )}
-  </p>
-
-  <dl>
-    <dt>Customer</dt>
-    <dd>{row.customerName ?? "—"}</dd>
-    {#if contact.length > 0}
-      <dt>Contact</dt>
-      {#each contact as line, index (index)}
-        <dd>{line}</dd>
-      {/each}
-    {/if}
-    <dt>Service</dt>
-    <dd>{row.serviceName ?? "—"}</dd>
-  </dl>
+  <AppointmentDetails {row} />
 
   {#if row.appointment.serviceOrderId !== null}
-    <a
-      class="popover-link"
-      href="/ServiceOrder/Edit?id={row.appointment.serviceOrderId}"
-      >Open service order →</a
-    >
+    <div class="popover-foot">
+      <a
+        class="popover-link"
+        href="/ServiceOrder/Edit?id={row.appointment.serviceOrderId}"
+        >Open service order →</a
+      >
+    </div>
   {/if}
 </div>
 
@@ -127,6 +106,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
+    margin-bottom: 6px;
   }
   .popover-head h2 {
     margin: 0;
@@ -146,30 +126,10 @@
     outline-offset: 2px;
   }
 
-  .popover-when {
-    margin: 6px 0 0;
-    padding-bottom: 10px;
-    border-bottom: 1px solid var(--border-color, #e2e8f0);
-  }
-
-  dl {
-    margin: 10px 0;
-    padding-bottom: 10px;
-    border-bottom: 1px solid var(--border-color, #e2e8f0);
-  }
-  dt {
+  .popover-foot {
     margin-top: 10px;
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--text-muted, #64748b);
-  }
-  dt:first-child {
-    margin-top: 0;
-  }
-  dd {
-    margin: 2px 0 0;
-    overflow-wrap: anywhere;
+    padding-top: 10px;
+    border-top: 1px solid var(--border-color, #e2e8f0);
   }
 
   .popover-link {

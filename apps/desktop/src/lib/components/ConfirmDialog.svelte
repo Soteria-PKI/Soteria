@@ -19,9 +19,16 @@
     children?: Snippet;
   } = $props();
 
-  // Cancel has focus: a stray Enter does not confirm.
+  // Cancel has focus: a stray Enter does not confirm. On close, focus goes
+  // back to element that opened dialog, if it is still on page.
   let cancelButton: HTMLButtonElement | undefined = $state();
-  $effect(() => cancelButton?.focus());
+  $effect(() => {
+    const opener = document.activeElement;
+    cancelButton?.focus();
+    return () => {
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
+  });
 </script>
 
 <svelte:window

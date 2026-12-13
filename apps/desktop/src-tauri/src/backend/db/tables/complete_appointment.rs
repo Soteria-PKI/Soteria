@@ -53,7 +53,8 @@ fn create_service_orders(connection: &Connection) -> Result<(), String> {
   )?;
 
   for appointment_id in missing {
-    sql(connection.execute(
+    // No row when booked service no longer exists: skip, so no old id links.
+    let inserted = sql(connection.execute(
       "INSERT INTO service_order (date_created, date_due, employee_id, customer_id, notes_receipt, status_id)
        SELECT date('now', 'localtime'), appointment.date_occurring, service.employee_id,
          appointment.customer_id,
@@ -64,6 +65,9 @@ fn create_service_orders(connection: &Connection) -> Result<(), String> {
        WHERE appointment.id = ?1",
       (appointment_id, STATUS_WAITING),
     ))?;
+    if inserted == 0 {
+      continue;
+    }
     let order_id = connection.last_insert_rowid();
 
     for kind in LINE_KINDS {
@@ -222,6 +226,34 @@ mod tests {
     assert_eq!(
       row.duration,
       2 * count(&connection, "SELECT duration FROM labour WHERE id = 1")
+    );
+  }
+
+  #[test]
+  fn skips_appointment_whose_service_no_longer_exists() {
+    let connection = seeded();
+    // Web side can send a service id that desktop does not have.
+    connection
+      .execute_batch(
+        "PRAGMA foreign_keys = OFF;
+         INSERT INTO appointment (id, appointment_number, date_taken, date_occurring, approved,
+           service_id, customer_id, time_occurring)
+           VALUES (16, 1016, '2026-12-11', '2026-12-19', 1, 999, 1, '12:00');
+         PRAGMA foreign_keys = ON;",
+      )
+      .unwrap();
+
+    let rows = read_all(&connection).unwrap();
+
+    let missing = rows.iter().find(|row| row.appointment.id == 16).unwrap();
+    assert_eq!(missing.appointment.service_order_id, None);
+    // Other appointments still get their own order, each a different one.
+    assert_eq!(
+      count(
+        &connection,
+        "SELECT COUNT(DISTINCT service_order_id) FROM appointment WHERE approved = 1"
+      ),
+      13
     );
   }
 }

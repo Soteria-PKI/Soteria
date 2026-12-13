@@ -38,6 +38,13 @@
     Math.max(GAP, Math.min(anchor.top, windowHeight - height - GAP)),
   );
   const contact = $derived(contactLines(row));
+
+  // Position comes from entry box at click time, so close when page scrolls
+  // (capture: scrolls of inner elements too).
+  $effect(() => {
+    document.addEventListener("scroll", onclose, true);
+    return () => document.removeEventListener("scroll", onclose, true);
+  });
 </script>
 
 <svelte:window
@@ -84,7 +91,7 @@
     <dd>{row.customerName ?? "—"}</dd>
     {#if contact.length > 0}
       <dt>Contact</dt>
-      {#each contact as line (line)}
+      {#each contact as line, index (index)}
         <dd>{line}</dd>
       {/each}
     {/if}

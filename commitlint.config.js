@@ -8,7 +8,7 @@ module.exports = {
     {
       rules: {
         "jira-key": ({ header }) => {
-          const pattern = /^[a-z]+(?:([^)]+))?: SS-\d+ /;
+          const pattern = /^[a-z]+(?:\([^)]+\))?: SS-\d+ /;
 
           return [
             pattern.test(header),

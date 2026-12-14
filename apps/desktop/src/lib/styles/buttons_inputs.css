@@ -285,6 +285,28 @@ button:focus-visible,
   box-shadow: var(--shadow-focus-error);
 }
 
+/* Number field sm (F3) for qty in a Contents table: value right-aligned */
+.qty-input-sm {
+  width: var(--field-qty-width);
+  height: var(--control-height-sm);
+  text-align: right;
+}
+
+/* Help text (F10) under a field. Tones: muted (default), error. */
+.help-text {
+  font-size: var(--text-xs);
+  line-height: var(--line-height-normal);
+  color: var(--text-muted);
+}
+
+.help-text b {
+  color: var(--text-body);
+}
+
+.help-text-error {
+  color: var(--status-critical);
+}
+
 /* Date field (G20): native date input (OS locale format, plan decision 2)
    with same shell and states as a Text field. Markup:
    <span class="date-field">

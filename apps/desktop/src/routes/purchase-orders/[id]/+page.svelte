@@ -372,21 +372,21 @@
 <!-- Contents table (C16): own card look, below form card. Add line sits at
      top, so a large order needs no scroll to add a line. -->
 {#snippet linesTable(lines: Line[], canEdit: boolean)}
-  <div class="data-table-container po-lines">
-    <h2 class="card-title po-lines-title">Contents</h2>
-    <table class="data-table">
+  <div class="contents-card">
+    <h2 class="card-title">Contents</h2>
+    <table class="data-table contents-table">
       <thead>
         <tr>
           <th class="col-type">Type</th>
           <th>Name</th>
           <th class="col-sku">SKU</th>
-          <th class="col-narrow cell-money">Qty</th>
-          {#if canEdit}<th class="col-narrow"></th>{/if}
+          <th class="col-qty">Qty</th>
+          {#if canEdit}<th class="col-action"></th>{/if}
         </tr>
       </thead>
       <tbody>
         {#if canEdit}
-          <tr class="po-add-line">
+          <tr class="add-row">
             <td colspan="3">
               <Select
                 options={lineOptions}
@@ -395,9 +395,9 @@
                 ariaLabel="Item or box to add"
               />
             </td>
-            <td class="cell-money">
+            <td class="col-qty">
               <input
-                class="form-input qty-input"
+                class="form-input qty-input-sm"
                 aria-invalid={!quantityValid(newLineQuantity)}
                 type="number"
                 min="1"
@@ -432,10 +432,10 @@
             </td>
             <td><span class="cell-primary-text">{line.name}</span></td>
             <td class="cell-sub-text">{line.sku?.trim() || "—"}</td>
-            <td class="cell-money">
+            <td class="col-qty">
               {#if canEdit && draft}
                 <input
-                  class="form-input qty-input"
+                  class="form-input qty-input-sm"
                   aria-invalid={!quantityValid(line.quantity)}
                   type="number"
                   min="1"
@@ -462,7 +462,7 @@
             {/if}
           </tr>
         {:else}
-          <tr>
+          <tr class="state-row">
             <td colspan={canEdit ? 5 : 4}>
               <p class="empty-state">No items on this order.</p>
             </td>
@@ -500,7 +500,7 @@
         bind:value={draft[field]}
         {required}
       />
-      <span class="date-icon"><Icon name="calendar" size="sm" /></span>
+      <span class="date-field-icon"><Icon name="calendar" size="sm" /></span>
     </div>
   {/if}
 {/snippet}
@@ -676,61 +676,5 @@
   .field-value {
     font-size: var(--text-sm);
     color: var(--text-title);
-  }
-
-  /* Date field: native picker button is hidden under a calendar icon */
-  .date-field {
-    position: relative;
-  }
-  .date-field .form-input {
-    position: relative;
-    padding-right: var(--control-addon-width);
-  }
-  .date-field .form-input::-webkit-calendar-picker-indicator {
-    position: absolute;
-    top: 0;
-    right: 0;
-    width: var(--control-addon-width);
-    height: 100%;
-    margin: 0;
-    padding: 0;
-    opacity: 0;
-    cursor: pointer;
-  }
-  .date-icon {
-    position: absolute;
-    top: 50%;
-    right: var(--space-12);
-    display: flex;
-    color: var(--text-muted);
-    transform: translateY(-50%);
-    pointer-events: none;
-  }
-
-  /* Contents table. Visible overflow, so open line picker list is not cut. */
-  .po-lines {
-    overflow: visible;
-  }
-  .po-lines-title {
-    margin: 0;
-    padding: var(--space-12) var(--space-12) var(--space-8);
-  }
-  .col-type {
-    width: var(--table-col-type-width);
-  }
-  .col-sku {
-    width: var(--table-col-sku-width);
-  }
-  .col-narrow {
-    width: var(--table-col-narrow-width);
-  }
-  .col-action {
-    text-align: right;
-  }
-  /* Number field sm */
-  .qty-input {
-    width: var(--field-qty-width);
-    height: var(--control-height-sm);
-    text-align: right;
   }
 </style>

@@ -576,21 +576,21 @@
 
           <!-- Contents table has its own card look; add line sits on top, so
                large orders need no scrolling to add a line. -->
-          <div class="data-table-container so-lines">
-            <h2 class="card-title so-lines__title">Contents</h2>
-            <table class="data-table">
+          <div class="contents-card">
+            <h2 class="card-title">Contents</h2>
+            <table class="data-table contents-table">
               <thead>
                 <tr>
-                  <th class="so-lines__type">Type</th>
+                  <th class="col-type">Type</th>
                   <th>Name</th>
-                  <th class="so-lines__sku">SKU</th>
-                  <th class="so-lines__qty">Qty</th>
-                  {#if !locked}<th class="so-lines__action"></th>{/if}
+                  <th class="col-sku">SKU</th>
+                  <th class="col-qty">Qty</th>
+                  {#if !locked}<th class="col-action"></th>{/if}
                 </tr>
               </thead>
               <tbody>
                 {#if !locked}
-                  <tr>
+                  <tr class="add-row">
                     <td colspan="3">
                       <Select
                         ariaLabel="Item, labour or assembly to add"
@@ -600,9 +600,9 @@
                         onchange={(v) => (newLine = v === null ? "" : String(v))}
                       />
                     </td>
-                    <td class="so-lines__qty">
+                    <td class="col-qty">
                       <input
-                        class="form-input so-lines__qty-input"
+                        class="form-input qty-input-sm"
                         type="number"
                         min="1"
                         step="1"
@@ -618,7 +618,7 @@
                         }}
                       />
                     </td>
-                    <td class="so-lines__action">
+                    <td class="col-action">
                       <button
                         type="button"
                         class="btn btn-secondary btn-sm"
@@ -635,12 +635,12 @@
                     <td class="cell-sub-text">{KIND_LABEL[line.kind]}</td>
                     <td><span class="cell-primary-text">{line.name}</span></td>
                     <td class="cell-sub-text">{line.sku?.trim() || "—"}</td>
-                    <td class="so-lines__qty">
+                    <td class="col-qty">
                       {#if locked}
                         {line.quantity}
                       {:else}
                         <input
-                          class="form-input so-lines__qty-input"
+                          class="form-input qty-input-sm"
                           aria-invalid={!quantityValid(line.quantity)}
                           type="number"
                           min="1"
@@ -651,7 +651,7 @@
                       {/if}
                     </td>
                     {#if !locked}
-                      <td class="so-lines__action">
+                      <td class="col-action">
                         <button
                           type="button"
                           class="icon-btn icon-btn-ghost icon-btn-xs"
@@ -665,7 +665,7 @@
                     {/if}
                   </tr>
                 {:else}
-                  <tr>
+                  <tr class="state-row">
                     <td colspan={locked ? 4 : 5}>
                       <p class="empty-state">Nothing on this order yet.</p>
                     </td>
@@ -777,35 +777,5 @@
   }
   dd > .form-input {
     width: 100%;
-  }
-
-  /* Contents table. Visible overflow lets the picker list open past the
-     table edge. */
-  .so-lines {
-    overflow: visible;
-  }
-  .so-lines__title {
-    margin: 0;
-    padding: var(--space-12) var(--space-16);
-  }
-  .so-lines__type {
-    width: var(--table-col-type-width);
-  }
-  .so-lines__sku {
-    width: var(--table-col-sku-width);
-  }
-  .so-lines__qty {
-    width: var(--table-col-narrow-width);
-    text-align: right;
-  }
-  .so-lines__action {
-    width: var(--table-col-narrow-width);
-    text-align: right;
-  }
-  /* Number field sm */
-  .so-lines__qty-input {
-    width: var(--field-qty-width);
-    height: var(--control-height-sm);
-    text-align: right;
   }
 </style>

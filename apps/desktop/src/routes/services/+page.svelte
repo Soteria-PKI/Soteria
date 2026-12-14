@@ -287,17 +287,6 @@
     padding: var(--layout-page-gutter);
   }
 
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    border: 0;
-    overflow: hidden;
-    white-space: nowrap;
-  }
-
   .services-table :global(.data-table) {
     table-layout: fixed;
   }

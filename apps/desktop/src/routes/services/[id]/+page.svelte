@@ -823,6 +823,22 @@
     gap: var(--space-16);
     min-width: 0;
   }
+  /* Contents needs 6 fixed columns + name min (698) beside panel: sidebar
+     240 + padding 48 + scrollbar 12 + 698 + gap 16 + panel 280 = 1294.
+     Narrower window: Price panel goes under Contents, right-aligned. */
+  @media (max-width: 1299px) {
+    .service-body {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas:
+        "top"
+        "main"
+        "panel";
+    }
+    .price-panel {
+      justify-self: end;
+      width: var(--layout-side-panel-width);
+    }
+  }
 
   .service-details {
     display: flex;

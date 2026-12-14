@@ -305,6 +305,19 @@
   table-layout: fixed;
 }
 
+/* Column tokens include cell padding (D40), so fixed columns fit card.
+   Name column takes rest; long words break instead of widening table.
+   Pages keep name column at least --table-col-narrow-width. */
+.contents-table th,
+.contents-table td {
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+
+.contents-table .qty-input-sm {
+  max-width: 100%;
+}
+
 .contents-table .col-type {
   width: var(--table-col-type-width);
 }

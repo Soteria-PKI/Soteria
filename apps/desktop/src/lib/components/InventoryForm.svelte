@@ -842,6 +842,22 @@
   .with-panel .inv-main {
     grid-area: main;
   }
+  /* Contents needs 6 fixed columns + name min (722) beside panel: sidebar
+     240 + padding 32 + scrollbar 12 + 722 + gap 16 + panel 280 = 1302.
+     Narrower window: Price panel goes under Contents, right-aligned. */
+  @media (max-width: 1309px) {
+    .with-panel {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas:
+        "top"
+        "main"
+        "panel";
+    }
+    .with-panel .price-panel {
+      justify-self: end;
+      width: var(--layout-side-panel-width);
+    }
+  }
 
   /* Form grid layout=row: stacked fields side by side */
   .form-row {

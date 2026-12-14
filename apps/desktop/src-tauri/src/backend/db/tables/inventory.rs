@@ -267,9 +267,9 @@ fn trimmed(sku: Option<String>) -> Option<String> {
 pub(crate) const SKU_IN_USE: &str = "This SKU is already in use.";
 
 /// Whether an item, box, labour or assembly other than record
-/// `except_id` of type `except_type` has SKU `sku`. Case and spaces at the
-/// ends do not count. An empty SKU is never in use. Forms call this before a
-/// generic save.
+/// `except_id` of type `except_type` has SKU `sku`. Case and white space at
+/// ends do not count (see [`sku_key`]). An empty SKU is never in use. Forms
+/// call this before a generic save.
 #[tauri::command]
 pub(crate) fn sku_in_use(
   sku: String,
@@ -280,13 +280,42 @@ pub(crate) fn sku_in_use(
   sql(sku_taken(&open()?, &sku, except))
 }
 
+/// SKU as compared: Unicode lowercase, without white space at ends. SQL
+/// `lower` and `trim` change only ASCII letters and spaces, so Rust compares.
+pub(crate) fn sku_key(sku: &str) -> String {
+  sku.trim().to_lowercase()
+}
+
+/// Ids of records of type `kind` whose SKU gives `key` (see [`sku_key`]).
+fn ids_with_sku(
+  connection: &Connection,
+  kind: InventoryType,
+  key: &str,
+) -> rusqlite::Result<Vec<i64>> {
+  let mut statement = connection.prepare(&format!(
+    "SELECT id, sku FROM {} WHERE sku IS NOT NULL",
+    kind.table()
+  ))?;
+  let rows = statement.query_map((), |row| {
+    Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+  })?;
+  let mut ids = Vec::new();
+  for row in rows {
+    let (id, sku) = row?;
+    if sku_key(&sku) == key {
+      ids.push(id);
+    }
+  }
+  Ok(ids)
+}
+
 pub(crate) fn sku_taken(
   connection: &Connection,
   sku: &str,
   except: Option<(InventoryType, i64)>,
 ) -> rusqlite::Result<bool> {
-  let sku = sku.trim();
-  if sku.is_empty() {
+  let key = sku_key(sku);
+  if key.is_empty() {
     return Ok(false);
   }
   for kind in [
@@ -298,16 +327,8 @@ pub(crate) fn sku_taken(
     let except_id = except
       .filter(|(except_kind, _)| *except_kind == kind)
       .map(|(_, id)| id);
-    // `id IS NOT NULL` is true for each row.
-    let taken: bool = connection.query_row(
-      &format!(
-        "SELECT COUNT(*) > 0 FROM {} WHERE lower(trim(sku)) = lower(?1) AND id IS NOT ?2",
-        kind.table()
-      ),
-      (sku, except_id),
-      |row| row.get(0),
-    )?;
-    if taken {
+    let ids = ids_with_sku(connection, kind, &key)?;
+    if ids.iter().any(|id| Some(*id) != except_id) {
       return Ok(true);
     }
   }
@@ -449,6 +470,22 @@ mod tests {
     assert!(!sku_taken(&connection, "A1", Some((Assembly, 1))).unwrap());
     assert!(sku_taken(&connection, "A1", Some((Item, 1))).unwrap());
     assert!(sku_taken(&connection, "I1", Some((Item, 2))).unwrap());
+  }
+
+  #[test]
+  fn compares_sku_with_unicode_case_and_white_space() {
+    let connection = database();
+    run(
+      &connection,
+      "INSERT INTO item (id, sku, name) VALUES (3, 'ÉCROU-1', 'Nut');
+       INSERT INTO labour (id, sku, name) VALUES (2, 'Tab-1' || char(9), 'Tab');",
+    );
+    assert!(sku_taken(&connection, "écrou-1", None).unwrap());
+    assert!(sku_taken(&connection, "\u{a0}Écrou-1 ", None).unwrap());
+    assert!(sku_taken(&connection, "tab-1", None).unwrap());
+    assert!(sku_taken(&connection, "TAB-1\t", Some((Item, 3))).unwrap());
+    assert!(!sku_taken(&connection, "ecrou-1", None).unwrap());
+    assert!(!sku_taken(&connection, "\t", None).unwrap());
   }
 
   #[test]

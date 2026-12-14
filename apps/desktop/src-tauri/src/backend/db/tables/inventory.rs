@@ -288,6 +288,26 @@ pub(crate) fn sku_in_use(
   sql(sku_taken(&open()?, &sku, except))
 }
 
+/// Id of record of type `kind` with SKU `sku`, compared as [`sku_taken`]
+/// does; highest id when several have it. Create screen reads id of a new
+/// record with it, since generic creates return no id.
+#[tauri::command]
+pub(crate) fn inventory_id_by_sku(kind: InventoryType, sku: String) -> Result<Option<i64>, String> {
+  sql(id_by_sku(&open()?, kind, &sku))
+}
+
+pub(crate) fn id_by_sku(
+  connection: &Connection,
+  kind: InventoryType,
+  sku: &str,
+) -> rusqlite::Result<Option<i64>> {
+  let key = sku_key(sku);
+  if key.is_empty() {
+    return Ok(None);
+  }
+  Ok(ids_with_sku(connection, kind, &key)?.into_iter().max())
+}
+
 /// SKU as compared: Unicode lowercase, without white space at ends. SQL
 /// `lower` and `trim` change only ASCII letters and spaces, so Rust compares.
 pub(crate) fn sku_key(sku: &str) -> String {
@@ -523,6 +543,22 @@ mod tests {
     assert!(sku_taken(&connection, "TAB-1\t", Some((Item, 3))).unwrap());
     assert!(!sku_taken(&connection, "ecrou-1", None).unwrap());
     assert!(!sku_taken(&connection, "\t", None).unwrap());
+  }
+
+  #[test]
+  fn finds_id_by_sku_of_one_type() {
+    let connection = database();
+    run(
+      &connection,
+      "INSERT INTO item (id, sku, name)
+         VALUES (5, ' écrou-1', 'Nut'), (4, 'ÉCROU-1' || char(9), 'Nut');",
+    );
+    // Highest id of several; other types do not count.
+    assert_eq!(id_by_sku(&connection, Item, "Écrou-1").unwrap(), Some(5));
+    assert_eq!(id_by_sku(&connection, Item, "i1 ").unwrap(), Some(1));
+    assert_eq!(id_by_sku(&connection, ItemBox, "I1").unwrap(), None);
+    assert_eq!(id_by_sku(&connection, Labour, "l1").unwrap(), Some(1));
+    assert_eq!(id_by_sku(&connection, Assembly, " ").unwrap(), None);
   }
 
   #[test]

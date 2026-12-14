@@ -76,13 +76,18 @@
       noScroll: true,
     });
 
-  /** Id of a new record that a generic create gave no id for. SKUs are unique. */
-  async function idBySku(command: string, sku: string): Promise<number> {
-    const key = sku.trim().toLowerCase();
-    const rows = await invoke<{ id: number; sku: string | null }[]>(command);
-    const found = rows.find((r) => (r.sku ?? "").trim().toLowerCase() === key);
-    if (!found) throw new Error("The record was created, but it was not found");
-    return found.id;
+  /**
+   * Id of a new record that a generic create gave no id for. Rust compares
+   * SKUs as its uniqueness check does; highest id is newest record.
+   */
+  async function idBySku(kind: InventoryType, sku: string): Promise<number> {
+    const id = await invoke<number | null>("inventory_id_by_sku", {
+      kind,
+      sku,
+    });
+    if (id === null)
+      throw new Error("The record was created, but it was not found");
+    return id;
   }
 
   async function createRecord(): Promise<number> {
@@ -94,16 +99,16 @@
     await checkSku(values.sku, null, null);
     if (type === "item") {
       await invoke("create_item", { item: toItem(0, values) });
-      return idBySku("read_item", values.sku);
+      return idBySku("item", values.sku);
     }
     if (type === "box") {
       const itembox: ItemBox = toBox(0, values);
       await invoke("create_item_box", { itembox });
-      return idBySku("read_item_box", values.sku);
+      return idBySku("box", values.sku);
     }
     const labour: Labour = toLabour(0, values);
     await invoke("create_labour", { labour });
-    return idBySku("read_labour", values.sku);
+    return idBySku("labour", values.sku);
   }
 
   async function create() {

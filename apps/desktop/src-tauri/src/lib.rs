@@ -76,6 +76,7 @@ pub fn run() {
       inventory::read_inventory_usage,
       inventory::change_inventory_type,
       inventory::sku_in_use,
+      inventory::inventory_id_by_sku,
       backend::account::read_password_requirements,
       backend::account::create_account,
       backend::account::login,

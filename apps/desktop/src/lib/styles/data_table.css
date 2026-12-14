@@ -25,7 +25,27 @@
   border-bottom: var(--border-width) solid var(--border-color);
 }
 
+/* Page-top toolbar (C11) of a list page: full width, pinned to top of its
+   scroll container. Order: view filter, calendar filter, period, period nav,
+   search (fills), filter bar, switch, action. */
+.page-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  box-sizing: border-box;
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-16);
+  background: var(--surface-main);
+  border-bottom: var(--border-width) solid var(--border-color);
+}
+
+/* Search field fills free toolbar space */
 .search-input-wrapper {
+  flex: 1 1 var(--search-min-width);
   min-width: var(--search-min-width);
   position: relative;
 }
@@ -59,9 +79,12 @@
   color: var(--text-placeholder);
 }
 
+/* Filter bar (C10) hugs its segments. Fill: equal segments
+   (--segment-fill-width). Compact: add .status-filter-bar-compact. */
 .status-filter-bar {
-  flex: 1;
+  flex: 0 0 auto;
   display: flex;
+  box-sizing: border-box;
   background: var(--surface-subtle);
   padding: var(--space-4);
   border-radius: var(--radius-md);
@@ -69,7 +92,8 @@
 }
 
 .filter-btn {
-  flex: 1;
+  flex: 0 0 var(--segment-fill-width);
+  padding: 0 var(--space-6);
   height: var(--control-height-sm);
   border: none;
   background: transparent;
@@ -85,6 +109,10 @@
   transition:
     background-color var(--duration-fast) var(--ease-default),
     color var(--duration-fast) var(--ease-default);
+}
+
+.status-filter-bar-compact .filter-btn {
+  flex: 0 0 auto;
 }
 
 .filter-btn:hover {

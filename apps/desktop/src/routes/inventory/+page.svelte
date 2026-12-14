@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
+  import { page } from "$app/state";
   import { invoke } from "@tauri-apps/api/core";
   import Banner from "$lib/components/Banner.svelte";
   import Icon from "$lib/components/Icon.svelte";
@@ -10,6 +11,7 @@
     boxDetails,
     countByTab,
     editPath,
+    INVENTORY_TYPES,
     labourDetails,
     matchingRows,
     newPath,
@@ -45,6 +47,13 @@
   /** Names of all tags, for Tags filter. */
   let tagOptions = $state<string[]>([]);
   let pickedTags = $state<string[]>([]);
+  // Edit screen opens list with "?deleted=<type>" after a Delete (SS-264).
+  const deletedType = INVENTORY_TYPES.find(
+    (type) => type === page.url.searchParams.get("deleted"),
+  );
+  let notice = $state<string | null>(
+    deletedType ? `${TYPE_LABEL[deletedType]} deleted.` : null,
+  );
 
   const list = (detail: string | null) => (detail === null ? [] : [detail]);
 
@@ -166,6 +175,14 @@
     <a class="btn btn-primary" href={newPath("item")}>New item</a>
   </div>
 
+  {#if notice}
+    <div class="inventory-notice">
+      <Banner tone="success" ondismiss={() => (notice = null)}
+        ><p>{notice}</p></Banner
+      >
+    </div>
+  {/if}
+
   <div class="inventory-results data-table-container">
     <div class="table-scroll-wrap">
       <table class="data-table">
@@ -284,6 +301,10 @@
   /* List page preset: page-top toolbar, then full-width table */
   .inventory-screen {
     background: var(--bg-page);
+  }
+
+  .inventory-notice {
+    margin: var(--layout-page-padding) var(--layout-page-gutter) 0;
   }
 
   .inventory-results {

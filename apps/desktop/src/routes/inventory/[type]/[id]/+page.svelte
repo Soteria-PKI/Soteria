@@ -39,6 +39,7 @@
   import type { InventoryKey } from "$lib/types/InventoryKey";
   import type { InventoryUsage } from "$lib/types/InventoryUsage";
   import type { Item } from "$lib/types/Item";
+  import type { KitChoice } from "$lib/types/KitChoice";
   import type { ItemBox } from "$lib/types/ItemBox";
   import type { Labour } from "$lib/types/Labour";
   import type { TagWithLinks } from "$lib/types/TagWithLinks";
@@ -56,6 +57,7 @@
     sku: string | null;
     values: InventoryValues;
     usage: InventoryUsage;
+    archived: boolean;
   };
 
   let loaded = $state<Loaded | null>(null);
@@ -101,6 +103,7 @@
   ): Promise<{
     name: string;
     sku: string | null;
+    archived: boolean;
     values: InventoryValues;
   } | null> {
     if (type === "assembly") {
@@ -111,6 +114,7 @@
       return (
         found && {
           ...found.assembly,
+          archived: found.assembly.archived ?? false,
           values: valuesOf(found.assembly, linesOf(found)),
         }
       );
@@ -123,7 +127,12 @@
           : "read_one_labour";
     const found = await invoke<Item | ItemBox | Labour | null>(command, { id });
     return (
-      found && { name: found.name, sku: found.sku, values: valuesOf(found) }
+      found && {
+        name: found.name,
+        sku: found.sku,
+        archived: found.archived ?? false,
+        values: valuesOf(found),
+      }
     );
   }
 
@@ -150,6 +159,7 @@
         tags: tagsByRow(tags).get(rowKey(type, id)) ?? [],
       },
       usage,
+      archived: record.archived,
     };
   }
 
@@ -219,7 +229,9 @@
         loaded.usage.sales > 0),
   );
   const typeOptions = $derived(
-    loaded && loaded.type !== "labour" && !inUse ? MOVABLE : null,
+    loaded && loaded.type !== "labour" && !inUse && !loaded.archived
+      ? MOVABLE
+      : null,
   );
   // A type change needs saved stock 0 (Rust refuses it otherwise).
   const typeLocked = $derived(
@@ -487,21 +499,122 @@
     await reloadStock();
     moving = false;
   }
+
+  // ---- Archive, Restore and Delete (SS-264) ----
+
+  type RecordAction = "archive" | "delete";
+
+  /** Open dialog. */
+  let confirming = $state<RecordAction | null>(null);
+  let acting = $state(false);
+  /** Refusal of Rust, shown in open dialog. */
+  let actionError = $state<string | null>(null);
+
+  // Saved stock: kits of an assembly need a choice, other stock stays.
+  const savedStock = $derived(loaded?.values.quantity ?? 0);
+
+  function openConfirm(action: RecordAction) {
+    confirming = action;
+    actionError = null;
+  }
+
+  /**
+   * Runs `work`, then reads record again and shows `done` message. A refusal
+   * shows in open dialog, or under header for Restore.
+   */
+  async function act(work: () => Promise<unknown>, done: string) {
+    if (!loaded || acting) return;
+    const { type, id } = loaded;
+    acting = true;
+    actionError = null;
+    saveError = null;
+    notice = null;
+    try {
+      await work();
+    } catch (e) {
+      if (confirming) actionError = message(e);
+      else saveError = message(e);
+      acting = false;
+      return;
+    }
+    confirming = null;
+    try {
+      const found = await read(type, id);
+      if (!found) throw new Error(`${TYPE_LABEL[type]} not found.`);
+      show(found);
+      notice = `${TYPE_LABEL[type]} ${done}.`;
+    } catch (e) {
+      saveError = message(e);
+    } finally {
+      acting = false;
+    }
+  }
+
+  function archive(kitChoice: KitChoice | null) {
+    if (!loaded) return;
+    const { type, id } = loaded;
+    act(
+      () => invoke("archive_inventory", { kind: type, id, kitChoice }),
+      "archived",
+    );
+  }
+
+  function restore() {
+    if (!loaded) return;
+    const { type, id } = loaded;
+    act(() => invoke("restore_inventory", { kind: type, id }), "restored");
+  }
+
+  async function remove(kitChoice: KitChoice | null) {
+    if (!loaded || acting) return;
+    const { type, id } = loaded;
+    acting = true;
+    actionError = null;
+    try {
+      await invoke("delete_inventory", { kind: type, id, kitChoice });
+    } catch (e) {
+      actionError = message(e);
+      acting = false;
+      return;
+    }
+    await goto(`/inventory?deleted=${type}`);
+  }
+
+  // Dialog runs this action with a kit choice.
+  const confirmAction = (kitChoice: KitChoice | null) =>
+    confirming === "delete" ? remove(kitChoice) : archive(kitChoice);
 </script>
 
 {#snippet actions()}
-  <button
-    type="button"
-    class="btn btn-danger"
-    disabled={saving}
-    onclick={cancel}>Cancel</button
-  >
-  <button
-    type="button"
-    class="btn btn-success"
-    disabled={!canSave}
-    onclick={save}>{saving ? "Saving…" : "Save"}</button
-  >
+  <!-- Delete only while nothing uses record (Rust refuses it otherwise) -->
+  {#if !inUse}
+    <button
+      type="button"
+      class="btn btn-danger"
+      disabled={dirty || saving || acting}
+      onclick={() => openConfirm("delete")}>Delete</button
+    >
+  {/if}
+  {#if !loaded?.archived}
+    <button
+      type="button"
+      class="btn btn-secondary"
+      disabled={dirty || saving || acting}
+      onclick={() => openConfirm("archive")}>Archive</button
+    >
+    <button
+      type="button"
+      class="btn btn-danger"
+      disabled={saving}
+      onclick={cancel}>Cancel</button
+    >
+    <button
+      type="button"
+      class="btn btn-success"
+      disabled={!canSave}
+      onclick={save}>{saving ? "Saving…" : "Save"}</button
+    >
+  {/if}
 {/snippet}
 
 {#snippet kitButtons()}
@@ -528,6 +641,11 @@
       {subtitle}
       {actions}
     />
+    {#if loaded.archived}
+      <Banner tone="info" actionLabel="Restore" onaction={restore}
+        ><p>This record is archived.</p></Banner
+      >
+    {/if}
   {/if}
   {#if reloadError && !kitMove}
     <Banner tone="error" actionLabel="Reload" onaction={retryReload}
@@ -586,12 +704,15 @@
         bind:skuError
         bind:badInputs
         {header}
-        stockActions={loaded.type === "assembly" && chosenType === "assembly"
+        stockActions={loaded.type === "assembly" &&
+        chosenType === "assembly" &&
+        !loaded.archived
           ? kitButtons
           : undefined}
         stockHelp={dirty && loaded.type === "assembly"
           ? "Save your changes first."
           : null}
+        readOnly={loaded.archived}
       />
     {/key}
   {/if}
@@ -676,6 +797,42 @@
   </Dialog>
 {/if}
 
+{#if confirming && loaded}
+  {@const verb = confirming === "delete" ? "Delete" : "Archive"}
+  <!-- Kits in stock: unbuild or discard them first (Q36) -->
+  {@const kitCount = loaded.type === "assembly" ? Math.max(savedStock, 0) : 0}
+  {@const kitText = plural(kitCount, "kit")}
+  <Dialog
+    title="{verb} {loaded.name}?"
+    tone="danger"
+    confirmLabel={kitCount > 0 ? `Unbuild ${kitText} and ${confirming}` : verb}
+    secondaryLabel={kitCount > 0
+      ? `Discard ${kitText} and ${confirming}`
+      : undefined}
+    onsecondary={kitCount > 0 ? () => confirmAction("discard") : undefined}
+    busy={acting}
+    onconfirm={() => confirmAction(kitCount > 0 ? "unbuild" : null)}
+    oncancel={() => (confirming = null)}
+  >
+    <div class="record-action">
+      {#if kitCount > 0}
+        <p>
+          This assembly has {kitText} in stock. Unbuild them to put their items
+          back in stock, or discard them.
+        </p>
+      {:else if confirming === "archive" && savedStock > 0}
+        <p>{savedStock} in stock stay counted on this archived record.</p>
+      {/if}
+      {#if confirming === "delete"}
+        <p>This can't be undone.</p>
+      {/if}
+      {#if actionError}
+        <Banner tone="error"><p>{actionError}</p></Banner>
+      {/if}
+    </div>
+  </Dialog>
+{/if}
+
 <style>
   /* Page background, as SO edit and service detail; .page-scroll scrolls,
      InventoryForm gives page shell padding (full page width). */
@@ -710,5 +867,15 @@
   }
   .kv-rows dd.kit-short {
     color: var(--status-critical);
+  }
+
+  /* Archive and Delete dialog body */
+  .record-action {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-12);
+  }
+  .record-action p {
+    margin: 0;
   }
 </style>

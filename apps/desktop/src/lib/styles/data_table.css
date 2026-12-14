@@ -5,118 +5,136 @@
    ========================================================================== */
 
 .data-table-container {
-  background: var(--surface-main, #ffffff);
-  border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: var(--radius-lg, 6px);
+  background: var(--surface-main);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-sm);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  font-family: var(--font-sans, "DM Sans", sans-serif);
+  font-family: var(--font-sans);
 }
 
 /* Toolbar & Filter Bar */
 .table-toolbar {
-  padding: 12px 16px;
+  padding: var(--space-12) var(--space-16);
   display: flex;
   align-items: center;
-  gap: 12px;
-  background: #ffffff;
-  border-bottom: 1px solid var(--border-color, #e2e8f0);
+  gap: var(--space-12);
+  background: var(--surface-main);
+  border-bottom: var(--border-width) solid var(--border-color);
 }
 
+/* Page-top toolbar (C11) of a list page: full width, pinned to top of its
+   scroll container. Order: view filter, calendar filter, period, period nav,
+   search (fills), filter bar, switch, action. */
+.page-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-sticky);
+  box-sizing: border-box;
+  width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-12) var(--space-16);
+  background: var(--surface-main);
+  border-bottom: var(--border-width) solid var(--border-color);
+}
+
+/* Search field fills free toolbar space */
 .search-input-wrapper {
-  min-width: 240px;
+  flex: 1 1 var(--search-min-width);
+  min-width: var(--search-min-width);
   position: relative;
+}
+
+/* Holds <Icon name="search" size="sm" />, placed before .table-search-input
+   inside .search-input-wrapper. */
+.table-search-icon {
+  position: absolute;
+  top: 50%;
+  left: var(--space-10);
+  z-index: var(--z-raised);
+  display: flex;
+  color: var(--text-muted);
+  transform: translateY(-50%);
+  pointer-events: none;
 }
 
 .table-search-input {
   width: 100%;
-  height: 36px;
-  padding: 0 12px 0 32px;
-  border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: var(--radius-md, 4px);
-  font-size: var(--text-sm, 13px);
-  color: var(--text-title, #0f172a);
-  background: #f8fafc
-    url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="%2364748b" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>')
-    no-repeat 10px center;
+  height: var(--control-height-md);
+  padding: 0 var(--space-12) 0 var(--control-addon-width);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  color: var(--text-title);
+  background: var(--surface-muted);
   box-sizing: border-box;
-  transition: all 0.15s ease;
+  transition:
+    background-color var(--duration-fast) var(--ease-default),
+    border-color var(--duration-fast) var(--ease-default),
+    box-shadow var(--duration-fast) var(--ease-default);
 }
 
 .table-search-input:focus {
   outline: none;
-  background-color: #ffffff;
-  border-color: var(--accent-primary, #2563eb);
-  box-shadow: 0 0 0 2px var(--accent-subtle, #eff6ff);
+  background-color: var(--surface-main);
+  border-color: var(--accent-primary);
+  box-shadow: var(--shadow-focus);
 }
 
+.table-search-input::placeholder {
+  color: var(--text-placeholder);
+}
+
+/* Filter bar (C10) hugs its segments. Fill: equal segments
+   (--segment-fill-width). Compact: add .status-filter-bar-compact. */
 .status-filter-bar {
-  flex: 1;
+  flex: 0 0 auto;
   display: flex;
-  background: #f1f5f9;
-  padding: 3px;
-  border-radius: var(--radius-md, 4px);
-  gap: 4px;
+  box-sizing: border-box;
+  background: var(--surface-subtle);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  gap: var(--space-4);
 }
 
 .filter-btn {
-  flex: 1;
-  height: 30px;
+  flex: 0 0 var(--segment-fill-width);
+  padding: 0 var(--space-6);
+  height: var(--control-height-sm);
   border: none;
   background: transparent;
-  border-radius: var(--radius-sm, 3px);
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-muted, #64748b);
+  border-radius: var(--radius-md);
+  font-size: var(--text-xs);
+  font-weight: var(--font-weight-medium);
+  color: var(--text-muted);
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  transition: all 0.15s ease;
+  gap: var(--space-6);
+  transition:
+    background-color var(--duration-fast) var(--ease-default),
+    color var(--duration-fast) var(--ease-default);
+}
+
+.status-filter-bar-compact .filter-btn {
+  flex: 0 0 auto;
 }
 
 .filter-btn:hover {
-  color: var(--text-title, #0f172a);
+  color: var(--text-title);
 }
 
 .filter-btn.active {
-  background: #ffffff;
-  color: var(--accent-primary, #2563eb);
-  font-weight: 700;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
-}
-
-.filter-count {
-  font-size: 11px;
-  padding: 1px 5px;
-  border-radius: var(--radius-sm, 3px);
-  background: rgba(15, 23, 42, 0.06);
-}
-
-.filter-btn.active .filter-count {
-  background: var(--accent-subtle, #eff6ff);
-  color: var(--accent-primary, #2563eb);
-}
-
-.btn-primary-action {
-  height: 36px;
-  padding: 0 14px;
-  background: var(--accent-primary, #2563eb);
-  color: #ffffff;
-  border: none;
-  border-radius: var(--radius-md, 4px);
-  font-size: var(--text-sm, 13px);
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color 0.15s ease;
-}
-
-.btn-primary-action:hover {
-  background: var(--accent-hover, #1d4ed8);
+  background: var(--surface-main);
+  color: var(--accent-primary);
+  font-weight: var(--font-weight-bold);
+  box-shadow: var(--shadow-sm);
 }
 
 /* Table Architecture */
@@ -129,139 +147,108 @@
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: var(--text-sm, 13px);
+  font-size: var(--text-sm);
   text-align: left;
 }
 
 .data-table thead th {
-  height: var(--table-header-height, 38px);
-  background: #f8fafc;
-  color: var(--text-muted, #64748b);
-  font-size: 11px;
-  font-weight: 600;
+  height: var(--table-header-height);
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--border-color, #e2e8f0);
+  letter-spacing: var(--letter-spacing-caps);
+  padding: 0 var(--space-12);
+  border-bottom: var(--border-width) solid var(--border-color);
   white-space: nowrap;
   position: sticky;
   top: 0;
-  z-index: 10;
+  z-index: var(--z-sticky);
 }
 
 .data-table tbody tr {
-  height: var(--table-row-height, 48px);
-  border-bottom: 1px solid #f1f5f9;
-  transition: background-color 0.12s ease;
+  height: var(--table-row-height);
+  transition: background-color var(--duration-fast) var(--ease-default);
   position: relative;
 }
 
 .data-table tbody td {
-  padding: 0 12px;
-  border-bottom: 1px solid var(--border-color, #e2e8f0);
-  color: var(--text-body, #334155);
+  padding: 0 var(--space-12);
+  border-bottom: var(--border-width) solid var(--border-color);
+  color: var(--text-body);
 }
 
-/* 3px Status-Coded Indicator Edge on First Cell */
+/* Status-Coded Indicator Edge on First Cell */
 .data-table tbody tr td:first-child {
-  border-left: 3px solid transparent;
+  border-left: var(--border-width-status) solid transparent;
+}
+
+/* Hover on rows without status; status rows use their own hover tint */
+.data-table tbody tr:hover {
+  background-color: var(--surface-muted);
 }
 
 /* Status-Coded Row Background Tints */
 .row-status-progress {
-  background-color: var(--status-in-progress-bg, rgba(37, 99, 235, 0.09));
+  background-color: var(--status-in-progress-bg);
 }
 .row-status-progress td:first-child {
-  border-left-color: var(--status-in-progress, #2563eb);
+  border-left-color: var(--status-in-progress);
 }
-.row-status-progress:hover {
-  background-color: rgba(37, 99, 235, 0.15);
+.data-table tbody tr.row-status-progress:hover {
+  background-color: var(--status-in-progress-hover);
 }
 
 .row-status-critical {
-  background-color: var(--status-critical-bg, rgba(220, 38, 38, 0.1));
+  background-color: var(--status-critical-bg);
 }
 .row-status-critical td:first-child {
-  border-left-color: var(--status-critical, #dc2626);
+  border-left-color: var(--status-critical);
 }
-.row-status-critical:hover {
-  background-color: rgba(220, 38, 38, 0.16);
-}
-
-.row-status-scheduled {
-  background-color: var(--status-scheduled-bg, rgba(124, 58, 237, 0.09));
-}
-.row-status-scheduled td:first-child {
-  border-left-color: var(--status-scheduled, #7c3aed);
-}
-.row-status-scheduled:hover {
-  background-color: rgba(124, 58, 237, 0.15);
+.data-table tbody tr.row-status-critical:hover {
+  background-color: var(--status-critical-hover);
 }
 
 .row-status-completed {
-  background-color: var(--status-completed-bg, rgba(22, 163, 74, 0.09));
+  background-color: var(--status-completed-bg);
 }
 .row-status-completed td:first-child {
-  border-left-color: var(--status-completed, #16a34a);
+  border-left-color: var(--status-completed);
 }
-.row-status-completed:hover {
-  background-color: rgba(22, 163, 74, 0.15);
+.data-table tbody tr.row-status-completed:hover {
+  background-color: var(--status-completed-hover);
 }
 
 .row-status-awaiting {
-  background-color: var(--status-awaiting-bg, rgba(217, 119, 6, 0.1));
+  background-color: var(--status-awaiting-bg);
 }
 .row-status-awaiting td:first-child {
-  border-left-color: var(--status-awaiting, #d97706);
+  border-left-color: var(--status-awaiting);
 }
-.row-status-awaiting:hover {
-  background-color: rgba(217, 119, 6, 0.16);
-}
-
-/* Status-Preserving Saturated Selection State */
-.data-table tbody tr.is-selected td:first-child {
-  border-left-width: 4px;
+.data-table tbody tr.row-status-awaiting:hover {
+  background-color: var(--status-awaiting-hover);
 }
 
-.row-status-progress.is-selected {
-  background-color: var(
-    --status-in-progress-selected,
-    rgba(37, 99, 235, 0.2)
-  ) !important;
+/* Muted row (D19), for example an archived item: muted text, no opacity and
+   no tint, so text and pills keep their contrast. Ids stay links. */
+.data-table tbody tr.row-muted td,
+.row-muted .cell-primary-text,
+.row-muted .order-link {
+  color: var(--text-muted);
 }
 
-.row-status-critical.is-selected {
-  background-color: var(
-    --status-critical-selected,
-    rgba(220, 38, 38, 0.22)
-  ) !important;
-}
-
-.row-status-scheduled.is-selected {
-  background-color: var(
-    --status-scheduled-selected,
-    rgba(124, 58, 237, 0.2)
-  ) !important;
-}
-
-.row-status-completed.is-selected {
-  background-color: var(
-    --status-completed-selected,
-    rgba(22, 163, 74, 0.2)
-  ) !important;
-}
-
-.row-status-awaiting.is-selected {
-  background-color: var(
-    --status-awaiting-selected,
-    rgba(217, 119, 6, 0.22)
-  ) !important;
+/* Money cell (th and td): right-aligned, digits of equal width */
+.data-table .cell-money {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* Typography & Cell Components */
 .order-link {
-  color: var(--accent-primary, #2563eb);
-  font-weight: 600;
+  color: var(--accent-primary);
+  font-weight: var(--font-weight-semibold);
   text-decoration: none;
 }
 
@@ -270,41 +257,70 @@
 }
 
 .cell-primary-text {
-  font-weight: 600;
-  color: var(--text-title, #0f172a);
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-title);
 }
 
 .cell-sub-text {
-  font-size: 12px;
-  color: var(--text-muted, #64748b);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
 }
 
-.tech-cell {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+/* Contents table (C16) on a .data-table: lines of a detail page (PO, SO,
+   service). Own card look, so never inside a Card or .data-table-container.
+   No overflow clip, so add line picker list can open past table edge.
+   Name column fills; other columns use token widths. */
+.contents-card {
+  background: var(--surface-main);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
 }
 
-.tech-badge {
-  font-size: 10px;
-  font-weight: 700;
-  padding: 2px 4px;
-  border-radius: var(--radius-sm, 3px);
-  background: #e2e8f0;
-  color: var(--text-title, #0f172a);
+.contents-card > .card-title {
+  margin: 0;
+  padding: var(--space-12) var(--space-16);
 }
 
-.btn-row-action {
-  background: transparent;
-  border: none;
-  color: var(--text-muted, #64748b);
-  cursor: pointer;
-  padding: 4px 8px;
-  border-radius: var(--radius-sm, 3px);
-  font-size: 16px;
+.contents-table {
+  table-layout: fixed;
 }
 
-.btn-row-action:hover {
-  background: #ffffff;
-  color: var(--text-title, #0f172a);
+.contents-table .col-type {
+  width: var(--table-col-type-width);
+}
+
+.contents-table .col-sku {
+  width: var(--table-col-sku-width);
+}
+
+.contents-table .col-qty {
+  width: var(--table-col-narrow-width);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.contents-table .col-money {
+  width: var(--table-col-money-width);
+}
+
+.contents-table .col-action {
+  width: var(--table-col-narrow-width);
+  text-align: right;
+}
+
+/* Add line, first row under header (user rule: no scroll in large orders) */
+.contents-table .add-row td {
+  padding-top: var(--space-8);
+  padding-bottom: var(--space-8);
+}
+
+/* Empty state alone in lines */
+.contents-table .state-row td {
+  padding: var(--space-12);
+}
+
+.contents-table .add-row:hover,
+.contents-table .state-row:hover {
+  background: none;
 }

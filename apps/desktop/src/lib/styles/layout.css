@@ -1,0 +1,108 @@
+/* ==========================================================================
+   Soteria UI System — Page Layout (Vanilla CSS)
+   File: layout.css
+   Dependencies: tokens.css
+   Page header (C5) is lib/components/PageHeader.svelte.
+   ========================================================================== */
+
+/* heading/page (D7): one title look for every app page h1 */
+h1 {
+  font-size: var(--text-xl);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-normal);
+  color: var(--text-title);
+}
+
+/* Card (C6, D24). Padding none by default, for a card that holds a toolbar or
+   a list. Never wrap a Data table, Contents table or Price panel: they have
+   their own card look. */
+.card {
+  background-color: var(--surface-main);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  box-sizing: border-box;
+}
+
+/* Form card */
+.card-pad-md {
+  padding: var(--space-8) var(--space-16);
+}
+
+.card-pad-lg {
+  padding: var(--space-16);
+}
+
+/* Optional section title (label/caps) */
+.card-title {
+  margin: 0 0 var(--space-12);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-normal);
+  letter-spacing: var(--letter-spacing-caps);
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+/* Text for screen readers only, for example h1 of a list page (no page
+   header there). */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Key-value rows (C17) on a <dl>, one <div> with <dt> + <dd> per row.
+   Plain by default; add .kv-rows-boxed for a box (Publish dialog). A row with
+   .kv-row-new shows its value in bold awaiting color (D12). */
+.kv-rows {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-10);
+  font-size: var(--text-sm);
+  line-height: var(--line-height-normal);
+}
+
+.kv-rows-boxed {
+  gap: var(--space-8);
+  padding: var(--space-10) var(--space-12);
+  background: var(--surface-muted);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-md);
+}
+
+.kv-rows > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.kv-rows dt {
+  color: var(--text-body);
+}
+
+.kv-rows dd {
+  margin: 0;
+  font-weight: var(--font-weight-semibold);
+  color: var(--text-title);
+  font-variant-numeric: tabular-nums;
+}
+
+.kv-rows .kv-row-new dd {
+  font-weight: var(--font-weight-bold);
+  color: var(--status-awaiting-strong);
+}
+
+/* Note under rows */
+.kv-note {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}

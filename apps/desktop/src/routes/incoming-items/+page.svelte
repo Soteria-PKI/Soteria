@@ -1,6 +1,10 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
+  import Banner from "$lib/components/Banner.svelte";
+  import Icon from "$lib/components/Icon.svelte";
+  import { fuzzyFilter } from "$lib/fuzzy";
+  import { tabCounts } from "$lib/helper/listCounts";
   import {
     arrivalText,
     findIncomingItems,
@@ -66,11 +70,6 @@
     { label: "Overdue", value: "overdue" },
   ];
 
-  const countFor = (value: ArrivalState | "all") =>
-    value === "all"
-      ? incomingItems.length
-      : incomingItems.filter((incoming) => incoming.state === value).length;
-
   // Arrival state -> shared status classes from lib/styles.
   const stateVariant: Record<ArrivalState, string> = {
     "in-transit": "progress",
@@ -78,25 +77,36 @@
     overdue: "critical",
   };
 
+  const matches = $derived(
+    fuzzyFilter(incomingItems, search, (incoming) => [
+      incoming.productName,
+      incoming.sku,
+      incoming.vendorName,
+      incoming.orderNumber,
+    ]),
+  );
+
+  // Tab counts show search matches (design-components 3.1).
+  const counts = $derived(
+    tabCounts<IncomingItem, ArrivalState | "all">(
+      matches,
+      filters.map((f) => f.value),
+      "all",
+      (incoming) => incoming.state,
+    ),
+  );
+
   const visible = $derived(
-    incomingItems.filter((incoming) => {
-      if (activeFilter !== "all" && incoming.state !== activeFilter)
-        return false;
-      const q = search.trim().toLowerCase();
-      return (
-        !q ||
-        incoming.productName.toLowerCase().includes(q) ||
-        (incoming.sku?.toLowerCase().includes(q) ?? false) ||
-        (incoming.vendorName?.toLowerCase().includes(q) ?? false) ||
-        incoming.orderNumber.toLowerCase().includes(q)
-      );
-    }),
+    activeFilter === "all"
+      ? matches
+      : matches.filter((incoming) => incoming.state === activeFilter),
   );
 </script>
 
 <section class="incoming-screen">
-  <div class="table-toolbar incoming-toolbar">
+  <div class="page-toolbar">
     <div class="search-input-wrapper">
+      <span class="table-search-icon"><Icon name="search" size="sm" /></span>
       <input
         class="table-search-input"
         type="search"
@@ -105,16 +115,19 @@
       />
     </div>
 
-    <div class="status-filter-bar">
+    <div class="status-filter-bar status-filter-bar-compact">
       {#each filters as f (f.value)}
+        {@const active = activeFilter === f.value}
         <button
           type="button"
           class="filter-btn"
-          class:active={activeFilter === f.value}
+          class:active
           onclick={() => (activeFilter = f.value)}
         >
           {f.label}
-          <span class="filter-count">{countFor(f.value)}</span>
+          <span class={["count-chip", { "count-chip-accent": active }]}
+            >{counts.get(f.value) ?? 0}</span
+          >
         </button>
       {/each}
     </div>
@@ -125,13 +138,13 @@
       <table class="data-table">
         <thead>
           <tr>
-            <th class="col-item">Item</th>
-            <th class="col-order">Order #</th>
-            <th class="col-vendor">Vendor</th>
-            <th class="col-arrival">Arrival</th>
-            <th class="col-qty numeric">Qty</th>
-            <th class="col-stock numeric">In stock</th>
-            <th class="col-status">Status</th>
+            <th>Item</th>
+            <th class="col-md">Order #</th>
+            <th class="col-md">Vendor</th>
+            <th class="col-md">Arrival</th>
+            <th class="col-narrow cell-money">Qty</th>
+            <th class="col-narrow cell-money">In stock</th>
+            <th class="col-md">Status</th>
           </tr>
         </thead>
 
@@ -160,8 +173,8 @@
                   {arrivalText(incoming.daysUntilArrival)}
                 </span>
               </td>
-              <td class="numeric">{incoming.quantityOrdered ?? "—"}</td>
-              <td class="numeric">{incoming.currentStock ?? "—"}</td>
+              <td class="cell-money">{incoming.quantityOrdered ?? "—"}</td>
+              <td class="cell-money">{incoming.currentStock ?? "—"}</td>
               <td>
                 <span class="status-pill status-pill-{variant}">
                   {incoming.state === "overdue" ? "Overdue" : incoming.status}
@@ -170,8 +183,14 @@
             </tr>
           {:else}
             <tr>
-              <td colspan="7" class="cell-sub-text">
-                {loading ? "Loading…" : (error ?? "No incoming items.")}
+              <td colspan="7" class="list-message">
+                {#if error}
+                  <Banner tone="error">{error}</Banner>
+                {:else}
+                  <p class="empty-state">
+                    {loading ? "Loading…" : "No incoming items."}
+                  </p>
+                {/if}
               </td>
             </tr>
           {/each}
@@ -190,37 +209,12 @@
     overflow-x: hidden;
     overflow-y: auto;
     box-sizing: border-box;
-    background: var(--surface-subtle, #f1f5f9);
-    font-family: var(--font-sans, "DM Sans", sans-serif);
+    background: var(--bg-page);
   }
 
-  /* Toolbar stays pinned to the top of the screen */
-  .incoming-toolbar {
-    position: sticky;
-    top: 0;
-    z-index: 20;
-    box-sizing: border-box;
-    max-width: 100%;
-    flex-wrap: wrap;
-  }
-  .incoming-toolbar :global(.search-input-wrapper) {
-    flex: 1 1 160px;
-    min-width: 0;
-  }
-  .incoming-toolbar :global(.status-filter-bar) {
-    flex: 2 1 240px;
-    min-width: 0;
-  }
-  .incoming-toolbar :global(.filter-btn) {
-    min-width: 0;
-    padding: 0 6px;
-  }
-
-  /* Results list centered horizontally, inside the horizontal space */
+  /* List page: full width under toolbar, page padding and gutter */
   .incoming-results {
-    width: calc(100% - 32px);
-    max-width: 1100px;
-    margin: 24px auto;
+    margin: var(--layout-page-padding) var(--layout-page-gutter);
     box-sizing: border-box;
   }
   .incoming-results :global(.table-scroll-wrap) {
@@ -235,22 +229,13 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .col-item {
-    width: 24%;
+
+  /* Token widths (decision 5); Item takes free width */
+  .col-md {
+    width: var(--table-col-md-width);
   }
-  .col-order,
-  .col-vendor {
-    width: 16%;
-  }
-  .col-arrival {
-    width: 15%;
-  }
-  .col-qty,
-  .col-stock {
-    width: 8%;
-  }
-  .col-status {
-    width: 13%;
+  .col-narrow {
+    width: var(--table-col-narrow-width);
   }
 
   /* Name and details on two lines in the same cell */
@@ -261,7 +246,9 @@
     text-overflow: ellipsis;
   }
 
-  .numeric {
-    text-align: right;
+  /* Banner and empty text wrap; padding keeps Banner off row edges */
+  .incoming-results .list-message {
+    padding: var(--space-12);
+    white-space: normal;
   }
 </style>

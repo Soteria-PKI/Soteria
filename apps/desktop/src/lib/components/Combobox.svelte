@@ -15,6 +15,7 @@
 <script lang="ts">
   // Text field with an arrow button (SS-245). Typing filters options; arrow
   // opens full list. Arrow keys move, Enter picks, Escape closes.
+  import Icon from "./Icon.svelte";
 
   let {
     options,
@@ -133,16 +134,7 @@
         input?.focus();
       }}
     >
-      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-        <path
-          d="M3 4.5 L6 7.5 L9 4.5"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="1.5"
-          stroke-linecap="round"
-          stroke-linejoin="round"
-        />
-      </svg>
+      <Icon name={open ? "chevron-up" : "chevron-down"} size="xs" />
     </button>
   </div>
 
@@ -188,109 +180,110 @@
 
   .combo-field {
     display: flex;
-    height: 36px;
+    height: var(--control-height-md);
     box-sizing: border-box;
-    background: var(--surface-main, #ffffff);
-    border: 1px solid var(--border-color, #e2e8f0);
-    border-radius: var(--radius-md, 4px);
+    background: var(--surface-main);
+    border: var(--border-width) solid var(--border-color);
+    border-radius: var(--radius-md);
     overflow: hidden;
     transition:
-      border-color 0.15s ease,
-      box-shadow 0.15s ease;
+      border-color var(--duration-fast) var(--ease-default),
+      box-shadow var(--duration-fast) var(--ease-default);
   }
   .combo-field:focus-within,
   .combo-field.focused {
-    border-color: var(--accent-primary, #2563eb);
-    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+    border-color: var(--accent-primary);
+    box-shadow: var(--shadow-focus);
   }
 
   .combo-input {
     flex: 1 1 auto;
     min-width: 0;
-    padding: 0 8px 0 12px;
+    padding: 0 var(--space-8) 0 var(--space-12);
     border: none;
     outline: none;
     background: transparent;
-    font-family: var(--font-sans, "DM Sans", sans-serif);
-    font-size: var(--text-sm, 13px);
-    color: var(--text-title, #0f172a);
+    font-family: var(--font-sans);
+    font-size: var(--text-sm);
+    color: var(--text-title);
   }
   .combo-input::placeholder {
-    color: #94a3b8;
+    color: var(--text-placeholder);
   }
 
+  /* Fill stays surface-muted on focus (F7): field ring shows focus. */
   .combo-arrow {
-    flex: 0 0 32px;
+    flex: 0 0 var(--control-addon-width);
     display: flex;
     align-items: center;
     justify-content: center;
     border: none;
-    border-left: 1px solid var(--border-color, #e2e8f0);
-    background: var(--surface-sidebar, #f8fafc);
-    color: var(--text-muted, #64748b);
+    border-left: var(--border-width) solid var(--border-color);
+    background: var(--surface-muted);
+    color: var(--text-muted);
     cursor: pointer;
-  }
-  .combo-field:focus-within .combo-arrow {
-    background: var(--accent-subtle, #eff6ff);
   }
 
   .combo-list {
     position: absolute;
-    z-index: 50;
-    top: calc(100% + 4px);
+    z-index: var(--z-dropdown);
+    top: calc(100% + var(--space-4));
     left: 0;
     right: 0;
-    max-height: 280px;
+    max-height: var(--layout-dropdown-max-height);
     overflow-y: auto;
     margin: 0;
-    padding: 4px 0;
+    padding: var(--space-4) 0;
     list-style: none;
-    background: var(--surface-main, #ffffff);
-    border: 1px solid var(--border-color, #e2e8f0);
-    border-radius: var(--radius-md, 4px);
-    box-shadow: var(--shadow-md);
+    background: var(--surface-main);
+    border: var(--border-width) solid var(--border-color);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-lg);
   }
 
+  /* label/caps */
   .combo-group {
-    padding: 6px 12px 2px;
-    font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
+    padding: var(--space-6) var(--space-10) var(--space-2);
+    font-size: var(--text-2xs);
+    font-weight: var(--font-weight-semibold);
+    line-height: var(--line-height-normal);
+    letter-spacing: var(--letter-spacing-caps);
     text-transform: uppercase;
-    color: var(--text-muted, #64748b);
+    color: var(--text-muted);
   }
 
   .combo-option {
     display: flex;
     justify-content: space-between;
-    gap: 8px;
-    padding: 6px 12px;
-    font-size: var(--text-sm, 13px);
-    color: var(--text-title, #0f172a);
+    gap: var(--space-8);
+    padding: var(--space-6) var(--space-10);
+    font-size: var(--text-sm);
+    line-height: var(--line-height-normal);
+    color: var(--text-title);
     cursor: pointer;
   }
   .combo-option.active {
-    background: var(--accent-subtle, #eff6ff);
-    color: var(--accent-active, #1e40af);
-    font-weight: 600;
+    background: var(--accent-subtle);
+    color: var(--accent-active);
+    font-weight: var(--font-weight-semibold);
   }
   .combo-option.disabled {
-    color: #94a3b8;
-    cursor: default;
-    font-weight: 400;
     background: none;
+    color: var(--text-placeholder);
+    font-weight: var(--font-weight-regular);
+    cursor: default;
   }
 
   .combo-hint {
-    font-size: 11px;
-    font-weight: 400;
-    color: #94a3b8;
+    font-size: var(--text-2xs);
+    font-weight: var(--font-weight-regular);
+    color: var(--text-placeholder);
     white-space: nowrap;
   }
 
   .combo-empty {
-    padding: 6px 12px;
-    font-size: var(--text-sm, 13px);
-    color: var(--text-muted, #64748b);
+    padding: var(--space-6) var(--space-10);
+    font-size: var(--text-sm);
+    color: var(--text-muted);
   }
 </style>

@@ -62,7 +62,7 @@
           >
             +{entries.length - SHOWN} more
           </button>
-          <span class="more-hint" role="tooltip" id="more-hint-{date}">
+          <span class="tooltip more-hint" role="tooltip" id="more-hint-{date}">
             See all appointments for this day in week view
           </span>
         </span>
@@ -76,82 +76,82 @@
     flex: 1;
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
-    min-height: 600px;
-    border-top: 1px solid var(--border-color, #e2e8f0);
+    min-height: var(--layout-calendar-min-height);
   }
 
   .month-day-name {
-    padding: 8px;
-    font-size: 10px;
+    padding: var(--space-8);
+    font-size: var(--text-3xs);
+    font-weight: var(--font-weight-regular);
+    line-height: var(--line-height-normal);
     text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--text-muted, #64748b);
-    background: var(--surface-sidebar, #f8fafc);
-    border-bottom: 1px solid var(--border-color, #e2e8f0);
+    letter-spacing: var(--letter-spacing-caps);
+    color: var(--text-muted);
+    background: var(--surface-muted);
+    border-bottom: var(--border-width) solid var(--border-color);
   }
 
   .month-day {
     min-width: 0;
-    padding: 8px 6px;
+    padding: var(--space-8) var(--space-6);
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    border-right: 1px solid var(--border-color, #e2e8f0);
-    border-bottom: 1px solid var(--border-color, #e2e8f0);
+    gap: var(--space-4);
+    border-right: var(--border-width) solid var(--border-color);
+    border-bottom: var(--border-width) solid var(--border-color);
   }
   .month-day:nth-of-type(7n) {
     border-right: none;
   }
   .month-day.outside {
-    background: var(--surface-sidebar, #f8fafc);
+    background: var(--surface-muted);
   }
   .month-day.outside .month-date {
-    color: var(--text-muted, #64748b);
-    font-weight: 400;
+    color: var(--text-muted);
+    font-weight: var(--font-weight-regular);
   }
 
   .month-date {
     align-self: flex-start;
-    min-width: 20px;
-    height: 20px;
-    margin-bottom: 2px;
+    min-width: var(--calendar-today-size);
+    height: var(--calendar-today-size);
+    margin-bottom: var(--space-2);
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--text-title, #0f172a);
+    font-size: var(--text-2xs);
+    font-weight: var(--font-weight-semibold);
+    color: var(--text-title);
   }
   .month-date.today {
-    border-radius: 50%;
-    background: var(--accent-primary, #2563eb);
-    color: var(--text-on-accent, #ffffff);
+    border-radius: var(--radius-full);
+    background: var(--accent-primary);
+    color: var(--text-on-accent);
   }
 
+  /* No "all: unset" on buttons: it would remove shared focus outline. */
   .entry {
-    all: unset;
     box-sizing: border-box;
     width: 100%;
-    padding: 2px 6px;
+    margin: 0;
+    padding: var(--space-2) var(--space-6);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    text-align: left;
     cursor: pointer;
-    font-size: 11px;
-    font-weight: 500;
-    color: var(--accent-primary, #2563eb);
-    background: var(--accent-subtle, #eff6ff);
-    border-left: 3px solid var(--accent-primary, #2563eb);
-    border-radius: 2px;
+    font-size: var(--text-2xs);
+    font-weight: var(--font-weight-medium);
+    line-height: var(--line-height-normal);
+    color: var(--accent-primary);
+    background: var(--accent-subtle);
+    border: none;
+    border-left: var(--border-width-status) solid var(--accent-primary);
+    border-radius: var(--radius-md);
   }
   .entry.selected {
-    color: var(--text-on-accent, #ffffff);
-    background: var(--accent-primary, #2563eb);
-  }
-  .entry:focus-visible,
-  .more:focus-visible {
-    outline: 2px solid var(--accent-primary, #2563eb);
-    outline-offset: 1px;
+    color: var(--text-on-accent);
+    background: var(--accent-primary);
   }
 
   .more-wrap {
@@ -159,11 +159,15 @@
     align-self: flex-start;
   }
   .more {
-    all: unset;
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: none;
     cursor: pointer;
-    font-size: 10px;
-    font-weight: 500;
-    color: var(--accent-primary, #2563eb);
+    font-size: var(--text-3xs);
+    font-weight: var(--font-weight-medium);
+    line-height: var(--line-height-normal);
+    color: var(--accent-primary);
   }
   .more:hover {
     text-decoration: underline;
@@ -172,15 +176,8 @@
   /* Hint only over "+N more" (approved in Figma). */
   .more-hint {
     position: absolute;
-    top: calc(100% + 6px);
-    left: -8px;
-    z-index: 10;
-    padding: 4px 8px;
-    white-space: nowrap;
-    font-size: 11px;
-    color: var(--text-on-accent, #ffffff);
-    background: var(--text-title, #0f172a);
-    border-radius: 4px;
+    top: calc(100% + var(--space-6));
+    left: calc(-1 * var(--space-8));
     visibility: hidden;
   }
   .more:hover + .more-hint,

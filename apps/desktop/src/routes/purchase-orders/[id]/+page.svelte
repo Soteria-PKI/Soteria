@@ -3,6 +3,10 @@
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
   import { invoke } from "@tauri-apps/api/core";
+  import Banner from "$lib/components/Banner.svelte";
+  import Icon from "$lib/components/Icon.svelte";
+  import PageHeader from "$lib/components/PageHeader.svelte";
+  import Select, { type SelectOption } from "$lib/components/Select.svelte";
   import {
     EDITABLE_STATUS,
     loadPoStatuses,
@@ -49,6 +53,8 @@
   let itemBoxes = $state<ItemBox[]>([]);
   let saving = $state(false);
   let saveError = $state<string | null>(null);
+  // Vendor, item and box list load error; cancel() keeps it.
+  let loadError = $state<string | null>(null);
 
   const num = (v: number | null | undefined) =>
     v === null || v === undefined ? null : Number(v);
@@ -125,7 +131,7 @@
   }
 
   // "/purchase-orders/temp-<uuid>" is an unsaved draft: nothing exists in the
-  // database until the user clicks "Save New Purchase Order".
+  // database until the user clicks "Create".
   const TEMP_PREFIX = "temp-";
   const isNew = $derived(page.params.id?.startsWith(TEMP_PREFIX) ?? false);
 
@@ -190,6 +196,7 @@
   $effect(() => {
     if (!editable || optionsLoaded) return;
     optionsLoaded = true;
+    loadError = null;
     Promise.all([
       invoke<Vendor[]>("read_vendor"),
       invoke<Item[]>("read_item"),
@@ -202,7 +209,7 @@
       })
       .catch((e) => {
         optionsLoaded = false;
-        saveError = String(e);
+        loadError = String(e);
       });
   });
 
@@ -223,8 +230,8 @@
 
   // ---- Adding and removing lines ----------------------------------------
 
-  // Value of the "add" dropdown: "item:<id>" or "itemBox:<id>", or "".
-  let newLine = $state("");
+  // Value of the "add" picker: "item:<id>" or "itemBox:<id>", or null.
+  let newLine = $state<number | string | null>(null);
   let newLineQuantity = $state<number | null>(1);
 
   // Items and boxes already on the order can't be added a second time.
@@ -232,15 +239,45 @@
     new Set(draft?.lines.map((l) => lineKey(l.kind, l.id)) ?? []),
   );
 
+  const lineOption = (
+    kind: LineKind,
+    source: Item | ItemBox,
+    group: string,
+  ): SelectOption => {
+    const key = lineKey(kind, Number(source.id));
+    return {
+      value: key,
+      label: source.name,
+      hint: source.sku?.trim() || undefined,
+      group,
+      disabled: onOrder.has(key),
+    };
+  };
+
+  const lineOptions = $derived<SelectOption[]>([
+    ...items.map((i) => lineOption("item", i, "Items")),
+    ...itemBoxes.map((b) => lineOption("itemBox", b, "Boxes")),
+  ]);
+
+  const vendorOptions = $derived<SelectOption[]>([
+    { value: null, label: "—" },
+    ...vendors.map((v) => ({ value: Number(v.id), label: v.name })),
+  ]);
+
+  const statusOptions = $derived<SelectOption[]>(
+    statuses.map((s) => ({ value: Number(s.id), label: s.name })),
+  );
+
   function addLine() {
-    if (!draft || !newLine || !quantityValid(newLineQuantity)) return;
-    const [kind, rawId] = newLine.split(":") as [LineKind, string];
+    if (!draft || newLine === null || !quantityValid(newLineQuantity)) return;
+    const key = String(newLine);
+    const [kind, rawId] = key.split(":") as [LineKind, string];
     const id = Number(rawId);
     const source =
       kind === "item"
         ? items.find((i) => Number(i.id) === id)
         : itemBoxes.find((b) => Number(b.id) === id);
-    if (!source || onOrder.has(newLine)) return;
+    if (!source || onOrder.has(key)) return;
 
     draft.lines.push({
       kind,
@@ -249,7 +286,7 @@
       sku: source.sku,
       quantity: newLineQuantity,
     });
-    newLine = "";
+    newLine = null;
     newLineQuantity = 1;
   }
 
@@ -310,6 +347,13 @@
     }
   }
 
+  // A new order goes back to the list; an existing one drops its changes.
+  function cancel() {
+    if (isNew) goto("/purchase-orders");
+    else if (complete) draft = toDraft(complete);
+    saveError = null;
+  }
+
   async function save() {
     if (isNew) return create();
     if (!po || !draft || !dirty || !valid) return;
@@ -328,20 +372,62 @@
   }
 </script>
 
+<!-- Contents table (C16): own card look, below form card. Add line sits at
+     top, so a large order needs no scroll to add a line. -->
 {#snippet linesTable(lines: Line[], canEdit: boolean)}
-  <div class="po-lines">
-    <h2 class="input-label po-lines__title">Contents</h2>
-    <table class="data-table">
+  <div class="contents-card">
+    <h2 class="card-title">Contents</h2>
+    <table class="data-table contents-table">
       <thead>
         <tr>
-          <th class="po-lines__type">Type</th>
+          <th class="col-type">Type</th>
           <th>Name</th>
-          <th class="po-lines__sku">SKU</th>
-          <th class="po-lines__qty">Qty</th>
-          {#if canEdit}<th class="po-lines__action"></th>{/if}
+          <th class="col-sku">SKU</th>
+          <th class="col-qty">Qty</th>
+          {#if canEdit}<th class="col-action"></th>{/if}
         </tr>
       </thead>
       <tbody>
+        {#if canEdit}
+          <tr class="add-row">
+            <td colspan="3">
+              <Select
+                options={lineOptions}
+                bind:value={newLine}
+                placeholder="Add an item or box…"
+                ariaLabel="Item or box to add"
+              />
+            </td>
+            <td class="col-qty">
+              <input
+                class="form-input qty-input-sm"
+                aria-invalid={!quantityValid(newLineQuantity)}
+                type="number"
+                min="1"
+                step="1"
+                aria-label="Quantity to add"
+                bind:value={newLineQuantity}
+                onkeydown={(e) => {
+                  // Enter adds the line instead of submitting the whole form.
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addLine();
+                  }
+                }}
+              />
+            </td>
+            <td class="col-action">
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                disabled={newLine === null || !quantityValid(newLineQuantity)}
+                onclick={addLine}
+              >
+                Add
+              </button>
+            </td>
+          </tr>
+        {/if}
         {#each lines as line, index (lineKey(line.kind, line.id))}
           <tr>
             <td class="cell-sub-text">
@@ -349,11 +435,11 @@
             </td>
             <td><span class="cell-primary-text">{line.name}</span></td>
             <td class="cell-sub-text">{line.sku?.trim() || "—"}</td>
-            <td class="po-lines__qty">
+            <td class="col-qty">
               {#if canEdit && draft}
                 <input
-                  class="form-input po-lines__qty-input"
-                  class:field-missing={!quantityValid(line.quantity)}
+                  class="form-input qty-input-sm"
+                  aria-invalid={!quantityValid(line.quantity)}
                   type="number"
                   min="1"
                   step="1"
@@ -365,318 +451,236 @@
               {/if}
             </td>
             {#if canEdit}
-              <td class="po-lines__action">
+              <td class="col-action">
                 <button
                   type="button"
-                  class="btn btn-secondary btn-sm"
+                  class="icon-btn icon-btn-ghost icon-btn-sm"
+                  aria-label="Remove {line.name}"
+                  title="Remove"
                   onclick={() => removeLine(index)}
                 >
-                  Remove
+                  <Icon name="close" />
                 </button>
               </td>
             {/if}
           </tr>
         {:else}
-          <tr>
-            <td colspan={canEdit ? 5 : 4} class="cell-sub-text">
-              No items on this order.
+          <tr class="state-row">
+            <td colspan={canEdit ? 5 : 4}>
+              <p class="empty-state">No items on this order.</p>
             </td>
           </tr>
         {/each}
       </tbody>
     </table>
-
-    {#if canEdit}
-      <div class="po-lines__add">
-        <select
-          class="form-input"
-          aria-label="Item or box to add"
-          bind:value={newLine}
-        >
-          <option value="">Add an item or box…</option>
-          <optgroup label="Items">
-            {#each items as i (i.id)}
-              {@const key = lineKey("item", Number(i.id))}
-              <option value={key} disabled={onOrder.has(key)}>
-                {i.name}{i.sku ? ` (${i.sku})` : ""}
-              </option>
-            {/each}
-          </optgroup>
-          <optgroup label="Boxes">
-            {#each itemBoxes as b (b.id)}
-              {@const key = lineKey("itemBox", Number(b.id))}
-              <option value={key} disabled={onOrder.has(key)}>
-                {b.name}{b.sku ? ` (${b.sku})` : ""}
-              </option>
-            {/each}
-          </optgroup>
-        </select>
-        <input
-          class="form-input po-lines__qty-input"
-          type="number"
-          min="1"
-          step="1"
-          aria-label="Quantity to add"
-          bind:value={newLineQuantity}
-          onkeydown={(e) => {
-            // Enter adds the line instead of submitting the whole form.
-            if (e.key === "Enter") {
-              e.preventDefault();
-              addLine();
-            }
-          }}
-        />
-        <button
-          type="button"
-          class="btn btn-secondary"
-          disabled={!newLine || !quantityValid(newLineQuantity)}
-          onclick={addLine}
-        >
-          Add
-        </button>
-      </div>
-    {/if}
   </div>
 {/snippet}
 
 {#snippet statusField()}
   {#if draft}
-    <dt class="input-label">Status</dt>
+    <dt><label class="input-label" for="po-status">Status</label></dt>
     <dd>
-      <select class="form-input" bind:value={draft.statusId}>
-        {#each statuses as s (s.id)}
-          <option value={Number(s.id)}>{s.name}</option>
-        {/each}
-      </select>
+      <Select
+        id="po-status"
+        options={statusOptions}
+        value={draft.statusId}
+        onchange={(v) => {
+          if (draft) draft.statusId = Number(v);
+        }}
+      />
     </dd>
   {/if}
 {/snippet}
 
-{#snippet formActions()}
-  {#if isNew ? valid || saveError : dirty || saveError}
-    <div class="po-detail__actions">
-      {#if saveError}
-        <span class="cell-sub-text">{saveError}</span>
-      {/if}
-      {#if isNew}
-        {#if valid}
-          <button type="submit" class="btn btn-primary" disabled={saving}>
-            {saving ? "Saving…" : "Save New Purchase Order"}
-          </button>
-        {/if}
-      {:else if dirty}
-        <button
-          type="button"
-          class="btn btn-secondary"
-          disabled={saving}
-          onclick={() => (draft = toDraft(complete!))}
-        >
-          Discard
-        </button>
-        <button type="submit" class="btn btn-primary" disabled={saving || !valid}>
-          {saving ? "Saving…" : "Save"}
-        </button>
-      {/if}
+{#snippet dateInput(id: string, field: "orderDate" | "arrivalDate", required: boolean)}
+  {#if draft}
+    <div class="date-field">
+      <input
+        {id}
+        class="form-input"
+        aria-invalid={required && draft[field].trim() === ""}
+        type="date"
+        bind:value={draft[field]}
+        {required}
+      />
+      <span class="date-field-icon"><Icon name="calendar" size="sm" /></span>
     </div>
+  {/if}
+{/snippet}
+
+{#snippet actions()}
+  <button
+    type="button"
+    class="btn btn-danger"
+    disabled={saving}
+    onclick={cancel}
+  >
+    Cancel
+  </button>
+  <button
+    type="submit"
+    form="po-form"
+    class="btn btn-success"
+    disabled={saving || !valid || (!isNew && !dirty)}
+  >
+    {saving ? "Saving…" : isNew ? "Create" : "Save"}
+  </button>
+{/snippet}
+
+{#snippet statusPill()}
+  {#if status}
+    <span class="status-pill {variant ? `status-pill-${variant}` : ''}">
+      {status}
+    </span>
   {/if}
 {/snippet}
 
 <section class="po-detail">
   {#if loading && !complete}
-    <p class="cell-sub-text">Loading…</p>
+    <PageHeader
+      backHref="/purchase-orders"
+      backLabel="Back to purchase orders"
+      showTitle={false}
+    />
+    <p class="empty-state">Loading…</p>
   {:else if error}
-    <p class="cell-sub-text">{error}</p>
+    <PageHeader
+      backHref="/purchase-orders"
+      backLabel="Back to purchase orders"
+      showTitle={false}
+    />
+    <Banner tone="error">{error}</Banner>
   {:else if complete && po && draft}
-    <header class="po-detail__header">
-      <h1>{po.orderId}</h1>
-      {#if status}
-        <span class="status-pill {variant ? `status-pill-${variant}` : ''}">
-          {status}
-        </span>
-      {/if}
-    </header>
+    <PageHeader
+      backHref="/purchase-orders"
+      backLabel="Back to purchase orders"
+      title={po.orderId}
+      status={statusPill}
+      {actions}
+    />
 
-    {#if editable}
-      <form
-        class="data-table-container po-detail__card"
-        onsubmit={(e) => {
-          e.preventDefault();
-          save();
-        }}
-      >
-        <dl>
-          <dt class="input-label">Name</dt>
-          <dd>
-            <input
-              class="form-input"
-              class:field-missing={isNew && draft.name.trim() === ""}
-              bind:value={draft.name}
-              required
-            />
-          </dd>
-
-          <dt class="input-label">Vendor</dt>
-          <dd>
-            <select class="form-input" bind:value={draft.vendorId}>
-              <option value={null}>—</option>
-              {#each vendors as v (v.id)}
-                <option value={Number(v.id)}>{v.name}</option>
-              {/each}
-            </select>
-          </dd>
-
-          <dt class="input-label">Ordered</dt>
-          <dd>
-            <input
-              class="form-input"
-              class:field-missing={isNew && draft.orderDate.trim() === ""}
-              type="date"
-              bind:value={draft.orderDate}
-              required
-            />
-          </dd>
-
-          <dt class="input-label">Arrival</dt>
-          <dd>
-            <input
-              class="form-input"
-              type="date"
-              bind:value={draft.arrivalDate}
-            />
-          </dd>
-
-          {@render statusField()}
-        </dl>
-
-        {@render linesTable(draft.lines, true)}
-
-        {@render formActions()}
-      </form>
-    {:else}
-      <!-- Only the status can change once an order is no longer Pending. -->
-      <form
-        class="data-table-container po-detail__card"
-        onsubmit={(e) => {
-          e.preventDefault();
-          save();
-        }}
-      >
-        <dl>
-          {#if po.name?.trim()}
-            <dt class="input-label">Name</dt>
-            <dd>{po.name}</dd>
-          {/if}
-
-          {#if vendor?.name?.trim()}
-            <dt class="input-label">Vendor</dt>
-            <dd>{vendor.name}</dd>
-          {/if}
-
-          {#if po.orderDate?.trim()}
-            <dt class="input-label">Ordered</dt>
-            <dd>{po.orderDate}</dd>
-          {/if}
-
-          {#if po.arrivalDate?.trim()}
-            <dt class="input-label">Arrival</dt>
-            <dd>{po.arrivalDate}</dd>
-          {/if}
-
-          {@render statusField()}
-        </dl>
-
-        {@render linesTable(toLines(complete), false)}
-
-        {@render formActions()}
-      </form>
+    {#if loadError}
+      <Banner tone="error">{loadError}</Banner>
     {/if}
+    {#if saveError}
+      <Banner tone="error">{saveError}</Banner>
+    {/if}
+
+    <form
+      id="po-form"
+      class="po-form"
+      onsubmit={(e) => {
+        e.preventDefault();
+        save();
+      }}
+    >
+      <div class="card card-pad-md">
+        <dl class="form-grid">
+          {#if editable}
+            <dt><label class="input-label" for="po-name">Name</label></dt>
+            <dd>
+              <input
+                id="po-name"
+                class="form-input"
+                aria-invalid={draft.name.trim() === ""}
+                bind:value={draft.name}
+                required
+              />
+            </dd>
+
+            <dt><label class="input-label" for="po-vendor">Vendor</label></dt>
+            <dd>
+              <Select
+                id="po-vendor"
+                options={vendorOptions}
+                value={draft.vendorId}
+                onchange={(v) => {
+                  if (draft) draft.vendorId = v === null ? null : Number(v);
+                }}
+              />
+            </dd>
+
+            <dt><label class="input-label" for="po-ordered">Ordered</label></dt>
+            <dd>{@render dateInput("po-ordered", "orderDate", true)}</dd>
+
+            <dt><label class="input-label" for="po-arrival">Arrival</label></dt>
+            <dd>{@render dateInput("po-arrival", "arrivalDate", false)}</dd>
+          {:else}
+            <!-- Only the status can change once an order is no longer Pending. -->
+            {#if po.name?.trim()}
+              <dt class="input-label">Name</dt>
+              <dd class="field-value">{po.name}</dd>
+            {/if}
+
+            {#if vendor?.name?.trim()}
+              <dt class="input-label">Vendor</dt>
+              <dd class="field-value">{vendor.name}</dd>
+            {/if}
+
+            {#if po.orderDate?.trim()}
+              <dt class="input-label">Ordered</dt>
+              <dd class="field-value">{po.orderDate}</dd>
+            {/if}
+
+            {#if po.arrivalDate?.trim()}
+              <dt class="input-label">Arrival</dt>
+              <dd class="field-value">{po.arrivalDate}</dd>
+            {/if}
+          {/if}
+
+          {@render statusField()}
+        </dl>
+      </div>
+
+      {#if editable}
+        {@render linesTable(draft.lines, true)}
+      {:else}
+        {@render linesTable(toLines(complete), false)}
+      {/if}
+    </form>
   {/if}
 </section>
 
 <style>
+  /* Detail page: max width, page padding and gutter */
   .po-detail {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-16);
     box-sizing: border-box;
     width: 100%;
-    max-width: 720px;
+    max-width: var(--layout-detail-max-width);
     margin: 0 auto;
-    padding: 24px 16px;
+    padding: var(--layout-page-padding) var(--layout-page-gutter);
   }
-  .po-detail__header {
+  .po-form {
     display: flex;
-    align-items: center;
-    gap: 12px;
+    flex-direction: column;
+    gap: var(--space-16);
   }
-  .po-detail__card {
-    padding: 8px 16px;
-  }
-  .po-detail__actions {
-    display: flex;
-    justify-content: flex-end;
-    align-items: center;
-    gap: 8px;
-    padding: 12px 0 8px;
-  }
-  dl {
+
+  /* Form grid, inline layout: label left, field right */
+  .form-grid {
     display: grid;
     grid-template-columns: max-content 1fr;
     align-items: center;
-    gap: 12px 24px;
-    margin: 0;
+    gap: var(--space-12) var(--space-24);
+    margin: var(--space-8) 0;
+  }
+  dt {
+    display: flex;
   }
   dd {
     margin: 0;
     min-width: 0;
     overflow-wrap: anywhere;
   }
-  dd :global(.form-input) {
+  dd .form-input {
     width: 100%;
   }
-
-  /* Item and box lines */
-  .po-lines {
-    margin-top: 20px;
-  }
-  .po-lines__title {
-    margin: 0 0 8px;
-  }
-  .po-lines :global(.data-table) {
-    width: 100%;
-  }
-  .po-lines__type {
-    width: 56px;
-  }
-  .po-lines__sku {
-    width: 120px;
-  }
-  .po-lines__qty {
-    width: 88px;
-    text-align: right;
-  }
-  .po-lines__action {
-    width: 84px;
-    text-align: right;
-  }
-  .po-lines__qty-input {
-    width: 72px;
-    box-sizing: border-box;
-    text-align: right;
-  }
-  .po-lines__add {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    padding: 12px 0 4px;
-  }
-  .po-lines__add select {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-
-  /* Mandatory field still empty on a new purchase order */
-  .field-missing,
-  .field-missing:focus {
-    border-color: #dc2626;
-    background-color: #fef2f2;
-    box-shadow: 0 0 0 2px #fee2e2;
+  /* Read-only field: value text, no box */
+  .field-value {
+    font-size: var(--text-sm);
+    color: var(--text-title);
   }
 </style>

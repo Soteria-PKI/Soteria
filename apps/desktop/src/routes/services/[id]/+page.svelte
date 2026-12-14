@@ -2,9 +2,13 @@
   import { invoke } from "@tauri-apps/api/core";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
+  import Banner from "$lib/components/Banner.svelte";
   import Combobox, { type ComboOption } from "$lib/components/Combobox.svelte";
-  import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
+  import Dialog from "$lib/components/Dialog.svelte";
+  import Icon from "$lib/components/Icon.svelte";
+  import PageHeader from "$lib/components/PageHeader.svelte";
   import PublishDialog from "$lib/components/PublishDialog.svelte";
+  import VersionHistory from "$lib/components/VersionHistory.svelte";
   import {
     type EditLine,
     finalPrice,
@@ -63,6 +67,8 @@
   let newLine = $state<string | null>(null);
   let newQuantity = $state<number | null>(1);
   let typingPrice = $state(false);
+  // Version restored into working copy since last load (version history).
+  let restoredFrom = $state<number | null>(null);
 
   const isNew = $derived(page.params.id === "new");
   const status = $derived(complete?.service.statusId ?? SERVICE_STATUS.draft);
@@ -86,9 +92,28 @@
     lines: toEditLines(c),
   });
 
+  /** Reads one working copy; error when it does not exist. */
+  async function readService(id: number): Promise<CompleteService> {
+    const found = await invoke<CompleteService | null>(
+      "read_one_complete_service",
+      { id },
+    );
+    if (!found) throw new Error(`Service ${id} not found`);
+    return found;
+  }
+
+  /** Shows a working copy read from Rust. Mode does not change. */
+  function show(found: CompleteService) {
+    complete = found;
+    draft = toDraft(found);
+    notes = found.service.notesInternal ?? "";
+    notesState = "idle";
+  }
+
   async function load(id: string) {
     loading = true;
     error = null;
+    restoredFrom = null;
     try {
       [categories, employees, labours, items, assemblies] = await Promise.all([
         invoke<Category[]>("read_category"),
@@ -103,14 +128,8 @@
         notes = "";
         mode = "edit";
       } else {
-        const found = await invoke<CompleteService | null>(
-          "read_one_complete_service",
-          { id: Number(id) },
-        );
-        if (!found) throw new Error(`Service ${id} not found`);
-        complete = found;
-        draft = toDraft(found);
-        notes = found.service.notesInternal ?? "";
+        const found = await readService(Number(id));
+        show(found);
         // A draft opens in edit mode; published and archived in view mode.
         mode =
           found.service.statusId === SERVICE_STATUS.draft ? "edit" : "view";
@@ -338,6 +357,28 @@
       await load(String(complete!.service.id));
     });
 
+  // Copies a version into working copy, then reads it again. Page stays
+  // mounted (no load), so version history stays open and shows result.
+  const onRestoreVersion = (versionNumber: number) =>
+    run(async () => {
+      const id = complete!.service.id;
+      await invoke("restore_service_version", { id, versionNumber });
+      show(await readService(id));
+      restoredFrom = versionNumber;
+    });
+
+  // Working copy row shows for a draft or a service with changes.
+  const workingCopy = $derived(
+    status === SERVICE_STATUS.draft || !!complete?.hasUnpublishedChanges,
+  );
+  const restoreBlocked = $derived(
+    status === SERVICE_STATUS.archived
+      ? "Restore the service before you restore a version of it"
+      : dirty
+        ? "Save your changes before you restore a version"
+        : undefined,
+  );
+
   const onDelete = () =>
     run(async () => {
       await invoke("delete_draft_service", { id: complete!.service.id });
@@ -355,104 +396,133 @@
   }
 </script>
 
-<section class="service-screen">
-  <a class="service-back" href="/services">← Return to services</a>
-
-  {#if loading}
-    <p class="cell-sub-text">Loading…</p>
-  {:else if !draft}
-    <p class="service-error" role="alert">{error ?? "Service not found."}</p>
+{#snippet statusPill()}
+  {#if status === SERVICE_STATUS.draft}
+    <span class="status-pill status-pill-neutral">Draft</span>
+  {:else if status === SERVICE_STATUS.archived}
+    <span class="status-pill status-pill-archived">Archived</span>
+  {:else if complete?.hasUnpublishedChanges}
+    <span class="status-text status-text-awaiting">Unpublished changes</span>
   {:else}
-    <header class="service-header">
-      <div class="service-title">
-        <div class="service-title-line">
-          <h1>{draft.name.trim() || "New service"}</h1>
-          {#if status === SERVICE_STATUS.draft}
-            <span class="status-pill status-pill-neutral">Draft</span>
-          {:else if status === SERVICE_STATUS.archived}
-            <span class="status-pill status-pill-dark">Archived</span>
-          {:else if complete?.hasUnpublishedChanges}
-            <span class="service-changes">Unpublished changes</span>
-          {:else}
-            <span class="status-pill status-pill-completed">Published</span>
-          {/if}
-        </div>
-        <p class="service-subtitle">{subtitle}</p>
-      </div>
+    <span class="status-pill status-pill-completed">Published</span>
+  {/if}
+{/snippet}
 
-      <div class="service-actions">
-        {#if mode === "view"}
-          {#if status === SERVICE_STATUS.archived}
-            <button
-              type="button"
-              class="btn btn-primary"
-              disabled={busy}
-              onclick={onRestore}>Restore</button
-            >
-          {:else}
-            <button
-              type="button"
-              class="btn btn-secondary"
-              disabled={busy}
-              onclick={onArchive}>Archive</button
-            >
-            <button
-              type="button"
-              class="btn btn-primary"
-              disabled={busy}
-              onclick={() => (mode = "edit")}>Edit</button
-            >
-          {/if}
-        {:else}
-          {#if status === SERVICE_STATUS.published || isNew}
-            <button
-              type="button"
-              class="btn btn-danger"
-              disabled={busy}
-              onclick={onCancel}>Cancel</button
-            >
-          {:else if hasHistory}
-            <button
-              type="button"
-              class="btn btn-secondary"
-              disabled={busy || dirty}
-              title={dirty
-                ? "Save your changes before you archive this service"
-                : undefined}
-              onclick={onArchive}>Archive</button
-            >
-          {:else}
-            <button
-              type="button"
-              class="btn btn-danger-outline"
-              disabled={busy}
-              onclick={() => (dialog = "delete")}>Delete</button
-            >
-          {/if}
-          <button
-            type="button"
-            class="btn btn-success"
-            disabled={busy || !canSave}
-            onclick={onSave}>Save</button
-          >
-          <button
-            type="button"
-            class="btn btn-primary"
-            disabled={busy || !canPublish}
-            title={publishHint}
-            onclick={() => (dialog = "publish")}>Publish</button
-          >
+<!-- A versioned service shows its subtitle as version history trigger (Q4) -->
+{#snippet versionTrigger()}
+  {#if complete}
+    <VersionHistory
+      serviceId={complete.service.id}
+      {subtitle}
+      {workingCopy}
+      {restoredFrom}
+      {restoreBlocked}
+      onrestore={onRestoreVersion}
+      onerror={(message) => (error = message)}
+    />
+  {/if}
+{/snippet}
+
+{#snippet headerActions()}
+  {#if mode === "view"}
+    {#if status === SERVICE_STATUS.archived}
+      <button
+        type="button"
+        class="btn btn-primary"
+        disabled={busy}
+        onclick={onRestore}>Restore</button
+      >
+    {:else}
+      <button
+        type="button"
+        class="btn btn-secondary"
+        disabled={busy}
+        onclick={onArchive}>Archive</button
+      >
+      <button
+        type="button"
+        class="btn btn-primary"
+        disabled={busy}
+        onclick={() => (mode = "edit")}>Edit</button
+      >
+    {/if}
+  {:else}
+    {#if status === SERVICE_STATUS.published || isNew}
+      <button
+        type="button"
+        class="btn btn-danger"
+        disabled={busy}
+        onclick={onCancel}>Cancel</button
+      >
+    {:else if hasHistory}
+      <button
+        type="button"
+        class="btn btn-secondary"
+        disabled={busy || dirty}
+        title={dirty
+          ? "Save your changes before you archive this service"
+          : undefined}
+        onclick={onArchive}>Archive</button
+      >
+    {:else}
+      <button
+        type="button"
+        class="btn btn-danger-outline"
+        disabled={busy}
+        onclick={() => (dialog = "delete")}>Delete</button
+      >
+    {/if}
+    <button
+      type="button"
+      class="btn btn-success"
+      disabled={busy || !canSave}
+      onclick={onSave}>Save</button
+    >
+    <button
+      type="button"
+      class="btn btn-primary"
+      disabled={busy || !canPublish}
+      title={publishHint}
+      onclick={() => (dialog = "publish")}>Publish</button
+    >
+  {/if}
+{/snippet}
+
+<section class="service-screen">
+  {#if loading}
+    <PageHeader
+      backHref="/services"
+      backLabel="Back to services"
+      showTitle={false}
+    />
+    <p class="empty-state">Loading…</p>
+  {:else if !draft}
+    <PageHeader
+      backHref="/services"
+      backLabel="Back to services"
+      showTitle={false}
+    />
+    <Banner tone="error"><p>{error ?? "Service not found."}</p></Banner>
+  {:else}
+    <div class="service-body">
+      <!-- Page header and Banner sit in main column only (G11) -->
+      <div class="service-top">
+        <PageHeader
+          backHref="/services"
+          backLabel="Back to services"
+          title={draft.name.trim() || "New service"}
+          subtitle={hasHistory ? undefined : subtitle}
+          subtitleTrigger={hasHistory ? versionTrigger : undefined}
+          status={statusPill}
+          actions={headerActions}
+        />
+        {#if error}
+          <Banner tone="error"><p>{error}</p></Banner>
         {/if}
       </div>
-    </header>
 
-    {#if error}
-      <p class="service-error" role="alert">{error}</p>
-    {/if}
-
-    <div class="service-body">
       <div class="service-main">
-        <div class="service-card service-details">
+        <div class="card card-pad-lg service-details">
           <div class="details-row">
             <div class="field field-name">
               <span class="input-label">Name</span>
@@ -460,6 +530,7 @@
                 <input
                   class="form-input"
                   aria-label="Name"
+                  aria-invalid={draft.name.trim() === ""}
                   bind:value={draft.name}
                 />
               {:else}
@@ -511,7 +582,10 @@
               <div class="field-label-row">
                 <span class="input-label">Internal notes</span>
                 {#if notesState === "saved"}
-                  <span class="notes-saved">Saved</span>
+                  <span
+                    class="status-text status-text-2xs status-text-completed"
+                    >Saved</span
+                  >
                 {/if}
               </div>
               <textarea
@@ -524,33 +598,65 @@
           </div>
         </div>
 
-        <div class="service-card service-contents">
-          <h2 class="input-label contents-title">Contents</h2>
+        <div class="contents-card">
+          <h2 class="card-title">Contents</h2>
           <table class="data-table contents-table">
             <thead>
               <tr>
-                <th class="c-type">Type</th>
-                <th class="c-name">Name</th>
-                <th class="c-sku">SKU</th>
-                <th class="c-qty">Qty</th>
-                <th class="c-unit">Unit price</th>
-                <th class="c-total">Total</th>
-                {#if mode === "edit"}<th class="c-action"></th>{/if}
+                <th class="col-type">Type</th>
+                <th>Name</th>
+                <th class="col-sku">SKU</th>
+                <th class="col-qty">Qty</th>
+                <th class="col-money cell-money">Unit price</th>
+                <th class="col-money cell-money">Total</th>
+                {#if mode === "edit"}<th class="col-action"></th>{/if}
               </tr>
             </thead>
             <tbody>
+              <!-- Add line on top, so long lists need no scroll (user rule) -->
+              {#if mode === "edit"}
+                <tr class="add-row">
+                  <td colspan="3">
+                    <Combobox
+                      ariaLabel="Labour, item, or assembly to add"
+                      placeholder="Add labour, item or assembly…"
+                      options={lineOptions}
+                      bind:value={newLine}
+                    />
+                  </td>
+                  <td class="col-qty">
+                    <input
+                      class="form-input qty-input-sm"
+                      type="number"
+                      min="1"
+                      step="1"
+                      aria-label="Quantity to add"
+                      aria-invalid={!quantityValid(newQuantity)}
+                      bind:value={newQuantity}
+                    />
+                  </td>
+                  <td></td>
+                  <td></td>
+                  <td class="col-action">
+                    <button
+                      type="button"
+                      class="btn btn-secondary btn-sm"
+                      disabled={!newLine || !quantityValid(newQuantity)}
+                      onclick={addLine}>Add</button
+                    >
+                  </td>
+                </tr>
+              {/if}
               {#each draft.lines as line (lineKey(line))}
                 <tr>
                   <td class="cell-sub-text">{KIND_LABEL[line.kind]}</td>
                   <td><span class="cell-primary-text">{line.name}</span></td>
                   <td class="cell-sub-text">{line.sku?.trim() || "—"}</td>
-                  <td>
+                  <td class="col-qty">
                     {#if mode === "edit"}
                       <input
-                        class={[
-                          "form-input qty-input",
-                          { invalid: !quantityValid(line.quantity) },
-                        ]}
+                        class="form-input qty-input-sm"
+                        aria-invalid={!quantityValid(line.quantity)}
                         type="number"
                         min="1"
                         step="1"
@@ -561,67 +667,37 @@
                       {line.quantity}
                     {/if}
                   </td>
-                  <td>{formatMoney(line.unitPrice)}</td>
-                  <td class="c-total">{formatMoney(lineTotal(line))}</td>
+                  <td class="cell-money">{formatMoney(line.unitPrice)}</td>
+                  <td class="cell-money">{formatMoney(lineTotal(line))}</td>
                   {#if mode === "edit"}
-                    <td class="c-action">
+                    <td class="col-action">
                       <button
                         type="button"
-                        class="remove-btn"
+                        class="icon-btn icon-btn-ghost icon-btn-xs"
                         aria-label="Remove {line.name}"
-                        onclick={() => removeLine(line)}>✕</button
+                        onclick={() => removeLine(line)}
                       >
+                        <Icon name="close" size="sm" />
+                      </button>
                     </td>
                   {/if}
                 </tr>
               {:else}
-                <tr>
-                  <td colspan={mode === "edit" ? 7 : 6} class="cell-sub-text">
-                    No labour, items, or assemblies yet.
+                <tr class="state-row">
+                  <td colspan={mode === "edit" ? 7 : 6}>
+                    <p class="empty-state">
+                      No labour, items, or assemblies yet.
+                    </p>
                   </td>
                 </tr>
               {/each}
             </tbody>
-            {#if mode === "edit"}
-              <tfoot>
-                <tr class="add-row">
-                  <td colspan="3" class="add-picker">
-                    <Combobox
-                      ariaLabel="Labour, item, or assembly to add"
-                      placeholder="Add labour, item or assembly…"
-                      options={lineOptions}
-                      bind:value={newLine}
-                    />
-                  </td>
-                  <td>
-                    <input
-                      class="form-input qty-input"
-                      type="number"
-                      min="1"
-                      step="1"
-                      aria-label="Quantity to add"
-                      bind:value={newQuantity}
-                    />
-                  </td>
-                  <td></td>
-                  <td class="c-total">
-                    <button
-                      type="button"
-                      class="btn btn-secondary btn-sm"
-                      disabled={!newLine || !quantityValid(newQuantity)}
-                      onclick={addLine}>Add</button
-                    >
-                  </td>
-                  <td></td>
-                </tr>
-              </tfoot>
-            {/if}
           </table>
         </div>
       </div>
 
-      <aside class="service-card service-price">
-        <h2 class="input-label">Price</h2>
+      <aside class="card card-pad-lg price-panel">
+        <h2 class="card-title">Price</h2>
         <dl class="price-rows">
           <div>
             <dt>Labour</dt>
@@ -649,7 +725,8 @@
           <div class="field">
             <span class="input-label">Manual price</span>
             <input
-              class={["form-input", { invalid: !priceValid }]}
+              class="form-input"
+              aria-invalid={!priceValid}
               type="text"
               inputmode="decimal"
               aria-label="Manual price"
@@ -659,11 +736,11 @@
               onblur={() => (typingPrice = false)}
             />
             {#if !priceValid}
-              <span class="price-error"
+              <span class="help-text help-text-error"
                 >Enter a price such as 89.99, or leave the field empty.</span
               >
             {:else if typingPrice}
-              <span class="price-reference"
+              <span class="help-text"
                 >Current price: <b
                   >{complete?.currentPrice == null
                     ? "not on the web yet"
@@ -712,8 +789,9 @@
     oncancel={() => (dialog = null)}
   />
 {:else if dialog === "delete" && draft}
-  <ConfirmDialog
+  <Dialog
     title="Delete {draft.name.trim() || 'this draft'}?"
+    tone="danger"
     confirmLabel="Delete"
     {busy}
     onconfirm={onDelete}
@@ -723,10 +801,11 @@
       This draft was never published, it can be safely deleted. You cannot undo
       this.
     </p>
-  </ConfirmDialog>
+  </Dialog>
 {/if}
 
 <style>
+  /* Page shell detail-with-panel */
   .service-screen {
     width: 100%;
     height: 100vh;
@@ -734,96 +813,51 @@
     overflow-x: hidden;
     overflow-y: auto;
     box-sizing: border-box;
-    padding: 20px 24px 24px;
+    padding: var(--layout-page-padding);
     display: flex;
     flex-direction: column;
-    gap: 16px;
-    background: var(--bg-page, #eef2f6);
-    font-family: var(--font-sans, "DM Sans", sans-serif);
+    gap: var(--space-16);
+    background: var(--bg-page);
   }
 
-  .service-back {
-    font-size: var(--text-sm, 13px);
-    font-weight: 600;
-    color: var(--accent-primary, #2563eb);
-    text-decoration: none;
-    align-self: flex-start;
-  }
-
-  .service-header {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    flex-wrap: wrap;
-  }
-  .service-title {
-    flex: 1 1 auto;
-    min-width: 0;
-  }
-  .service-title-line {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-  }
-  .service-title h1 {
-    margin: 0;
-    font-size: var(--text-xl, 22px);
-    color: var(--text-title, #0f172a);
-  }
-  .service-subtitle {
-    margin: 6px 0 0;
-    font-size: var(--text-xs, 12px);
-    color: var(--text-muted, #64748b);
-  }
-  .service-changes {
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--status-awaiting, #d97706);
-  }
-  .service-actions {
-    display: flex;
-    gap: 12px;
-  }
-
-  .service-error {
-    margin: 0;
-    font-size: var(--text-sm, 13px);
-    color: var(--status-critical, #dc2626);
-  }
-
+  /* Header and Banner over main column; Price panel starts at first card */
   .service-body {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 280px;
-    gap: 16px;
+    grid-template-columns: minmax(0, 1fr) var(--layout-side-panel-width);
+    grid-template-areas:
+      "top ."
+      "main panel";
+    gap: var(--space-16);
     align-items: start;
   }
-  .service-main {
+  .service-top {
+    grid-area: top;
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: var(--space-16);
     min-width: 0;
   }
-  .service-card {
-    background: var(--surface-main, #ffffff);
-    border: 1px solid var(--border-color, #e2e8f0);
-    border-radius: var(--radius-lg, 6px);
-    box-sizing: border-box;
+  .service-main {
+    grid-area: main;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-16);
+    min-width: 0;
   }
 
   .service-details {
-    padding: 16px;
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: var(--space-12);
   }
   .details-row {
     display: flex;
-    gap: 12px;
+    gap: var(--space-12);
   }
   .field {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: var(--space-6);
     min-width: 0;
   }
   .field-name {
@@ -841,133 +875,62 @@
     justify-content: space-between;
     align-items: baseline;
   }
-  .notes-saved {
-    font-size: 11px;
-    font-weight: 500;
-    color: var(--status-completed, #16a34a);
-  }
   .field-area {
-    height: 60px;
-    padding-top: 8px;
+    height: auto;
+    min-height: var(--field-textarea-height);
+    padding: var(--space-8) var(--space-12);
     resize: vertical;
   }
   .field-value {
-    font-size: var(--text-sm, 13px);
-    color: var(--text-title, #0f172a);
+    font-size: var(--text-sm);
+    line-height: var(--line-height-normal);
+    color: var(--text-title);
   }
 
-  .service-contents {
-    padding-top: 14px;
-  }
-  .contents-title {
-    margin: 0 0 10px 16px;
-  }
-  .contents-table {
-    table-layout: fixed;
-  }
-  .c-type {
-    width: 10%;
-  }
-  .c-name {
-    width: 30%;
-  }
-  .c-sku {
-    width: 15%;
-  }
-  .c-qty {
-    width: 10%;
-  }
-  .c-unit {
-    width: 13%;
-  }
-  .c-total,
-  .c-action {
-    text-align: center;
-  }
-  .c-action {
-    width: 8%;
-  }
-  .qty-input {
-    width: 56px;
-    height: 30px;
-    padding: 0 8px;
-  }
-  .invalid {
-    border-color: var(--status-critical, #dc2626);
-  }
-  .remove-btn {
-    border: none;
-    background: none;
-    cursor: pointer;
-    color: var(--text-muted, #64748b);
-    font-size: 13px;
-  }
-
-  /* Footer cells get same padding and first-cell edge as body rows
-     (data_table.css styles tbody cells only), so Qty lines up and picker
-     text starts under Type text. */
-  .add-row td {
-    padding: 8px 12px;
-    border-top: 1px solid var(--border-color, #e2e8f0);
-  }
-  .add-row td:first-child {
-    border-left: 3px solid transparent;
-  }
-  .add-row .add-picker {
-    padding-left: 0;
-  }
-
-  .service-price {
-    padding: 16px;
+  /* Price panel (C18) */
+  .price-panel {
+    grid-area: panel;
     display: flex;
     flex-direction: column;
-    gap: 14px;
+    gap: var(--space-12);
   }
-  .service-price h2 {
+  .price-panel .card-title {
     margin: 0;
   }
   .price-rows {
     margin: 0;
     display: flex;
     flex-direction: column;
-    gap: 10px;
-    font-size: var(--text-sm, 13px);
+    gap: var(--space-10);
+    font-size: var(--text-sm);
   }
   .price-rows div {
     display: flex;
     justify-content: space-between;
   }
   .price-rows dt {
-    color: var(--text-body, #334155);
+    color: var(--text-body);
   }
   .price-rows dd {
     margin: 0;
-    font-weight: 600;
-    color: var(--text-title, #0f172a);
+    font-weight: var(--font-weight-semibold);
+    color: var(--text-title);
+    font-variant-numeric: tabular-nums;
   }
   .price-new dd {
-    font-weight: 700;
-    color: var(--status-awaiting, #d97706);
+    font-weight: var(--font-weight-bold);
+    color: var(--status-awaiting-strong);
   }
   .price-rows .price-none {
-    font-weight: 400;
-    color: var(--text-muted, #64748b);
+    font-weight: var(--font-weight-regular);
+    color: var(--text-muted);
   }
-  .price-reference {
-    font-size: var(--text-xs, 12px);
-    color: var(--text-muted, #64748b);
-  }
-  .price-reference b {
-    color: var(--text-body, #334155);
-  }
-  .price-error {
-    font-size: var(--text-xs, 12px);
-    color: var(--status-critical, #dc2626);
-  }
+
+  /* Divider (N8) */
   hr {
     width: 100%;
     margin: 0;
     border: none;
-    border-top: 1px solid var(--border-color, #e2e8f0);
+    border-top: var(--border-width) solid var(--border-color);
   }
 </style>

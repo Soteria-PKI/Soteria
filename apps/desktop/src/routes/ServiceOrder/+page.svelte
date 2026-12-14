@@ -5,10 +5,14 @@
     import type { SoStatus } from "$lib/types/SoStatus";
     import { invoke } from "@tauri-apps/api/core";
     import { onMount } from "svelte";
-    import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
+    import Banner from "$lib/components/Banner.svelte";
+    import Dialog from "$lib/components/Dialog.svelte";
+    import Icon from "$lib/components/Icon.svelte";
+    import { fuzzyFilter } from "$lib/fuzzy";
     import {
         STATUS_ARCHIVED,
         STATUS_FINISHED,
+        STATUS_IN_PROGRESS,
         STATUS_WAITING,
         loadSoStatuses,
         nextStatus,
@@ -58,11 +62,28 @@
     let statuses: SoStatus[] = $state([]);
     // Archived orders show only when "Show archived" is on (SS-248)
     let showArchived = $state(false);
-    let Myfilters = {
+    let search = $state("");
+
+    type Tab = "All" | number;
+    let activeTab: Tab = $state("All");
+    const tabs = $derived<{ value: Tab; label: string }[]>([
+        { value: "All", label: "All" },
+        ...[STATUS_WAITING, STATUS_IN_PROGRESS, STATUS_FINISHED].map((id) => ({
+            value: id,
+            label: statusName(statuses, id) ?? "",
+        })),
+    ]);
+    const tabFilter = {
         filteredCondition(value: Row, index: number, array: Row[]): value is Row {
-            return showArchived || value.status !== STATUS_ARCHIVED;
-        }
-    }
+            return activeTab === "All" || value.status === activeTab;
+        },
+    };
+    const shown = (row: Row) => showArchived || row.status !== STATUS_ARCHIVED;
+    const archivedFilter = {
+        filteredCondition(value: Row, index: number, array: Row[]): value is Row {
+            return shown(value);
+        },
+    };
 
     // Grouped by status from top to bottom (Fini, En cours, En attente), then
     // by SO number. Re-sorts when an arrow moves an order to another status.
@@ -76,7 +97,27 @@
         ),
     );
 
+    const searchFields = (row: Row) => [
+        row.id,
+        statusName(statuses, row.status),
+        row.dateCreated,
+        row.dateDue,
+        row.employeeId,
+        row.customerId,
+        ...row.contents,
+        row.notesReceipt,
+        row.notesInternal,
+    ];
+
+    // Tab counts follow these rows: search matches that the switch shows.
+    // List gets all rows and does same search, so its headers stay.
+    const searched = $derived(fuzzyFilter(sorted.filter(shown), search, searchFields));
+    const countFor = (tab: Tab) =>
+        tab === "All" ? searched.length : searched.filter((row) => row.status === tab).length;
+
     let actionError: string | null = $state(null);
+    // Shown alone in list rows (G14)
+    let loadError: string | null = $state(null);
 
     onMount(async () => {
         try {
@@ -87,22 +128,23 @@
             items = orders.map(toRow);
             statuses = s;
         } catch (error) {
-            actionError = `Couldn't load service orders: ${error}`;
+            loadError = `Couldn't load service orders: ${error}`;
         }
     });
 
     // Steps an order to the next or previous status. Stock is taken or put
     // back by the backend; going below zero is allowed but warned about.
     let moving: number | null = $state(null);
+    // Order that waits for "Mark as Fini?" to be confirmed
+    let finishing: Row | null = $state(null);
+
+    function stepStatus(row: Row, statusId: number | undefined) {
+        if (statusId === STATUS_FINISHED) finishing = row;
+        else moveStatus(row, statusId);
+    }
 
     async function moveStatus(row: Row, statusId: number | undefined) {
         if (statusId === undefined || moving !== null) return;
-        const name = statusName(statuses, statusId) ?? "the next status";
-        if (
-            statusId === STATUS_FINISHED &&
-            !confirm(`Mark service order #${row.id} as ${name}? It can't be changed afterwards.`)
-        )
-            return;
         moving = row.id;
         actionError = null;
         try {
@@ -119,6 +161,12 @@
         }
     }
 
+    async function finishOrder() {
+        const row = finishing;
+        finishing = null;
+        if (row) await moveStatus(row, STATUS_FINISHED);
+    }
+
     // Orders are archived, never deleted (SS-248). Archive asks first; backend
     // gives back stock of an "En cours" order. Restore goes to "En attente".
     let archiving: Row | null = $state(null);
@@ -130,51 +178,79 @@
     }
 
     const rowClass = (row: Row) => {
-        if (row.status === STATUS_ARCHIVED) return "so-row-archived";
+        if (row.status === STATUS_ARCHIVED) return "row-muted";
         const variant = statusVariantOf(row.status);
         return variant ? `row-status-${variant}` : undefined;
     };
 </script>
 
 <section class="so-screen">
-    <div class="table-toolbar so-toolbar">
-        <a class="btn btn-primary" href="/ServiceOrder/Edit">New service order</a>
+    <div class="page-toolbar">
+        <div class="search-input-wrapper">
+            <span class="table-search-icon"><Icon name="search" size="sm" /></span>
+            <input
+                class="table-search-input"
+                type="search"
+                placeholder="Search service orders…"
+                aria-label="Search service orders"
+                bind:value={search}
+            />
+        </div>
+
+        <div class="status-filter-bar">
+            {#each tabs as tab (tab.value)}
+                <button
+                    type="button"
+                    class={["filter-btn", { active: activeTab === tab.value }]}
+                    aria-pressed={activeTab === tab.value}
+                    onclick={() => (activeTab = tab.value)}
+                >
+                    {tab.label}
+                    <span class={["count-chip", { "count-chip-accent": activeTab === tab.value }]}>
+                        {countFor(tab.value)}
+                    </span>
+                </button>
+            {/each}
+        </div>
+
         <label class="switch-label">
             <input type="checkbox" class="switch" role="switch" bind:checked={showArchived} />
             Show archived
         </label>
+
+        <a class="btn btn-primary" href="/ServiceOrder/Edit">New service order</a>
     </div>
 
     {#if actionError || soNotice.warnings.length > 0}
         <div class="so-messages">
-            {#if actionError}
-                <span class="cell-sub-text">{actionError}</span>
-            {/if}
             {#if soNotice.warnings.length > 0}
-                <span class="status-pill status-pill-critical" title={soNotice.warnings.join("\n")}>
+                <Banner tone="error" actionLabel="Dismiss" onaction={() => (soNotice.warnings = [])}>
                     Stock below zero: {soNotice.warnings.join(", ")}
-                </span>
-                <button
-                    type="button"
-                    class="btn btn-secondary btn-sm"
-                    onclick={() => (soNotice.warnings = [])}
-                >
-                    Dismiss
-                </button>
+                </Banner>
+            {/if}
+            {#if actionError}
+                <Banner tone="error">{actionError}</Banner>
             {/if}
         </div>
     {/if}
 
     <List
         items={sorted}
-        filter={Myfilters}
+        filter={[archivedFilter, tabFilter]}
+        {search}
+        {searchFields}
         href={(order) => `/ServiceOrder/Edit?id=${order.id}`}
         cells={{ status: statusCell, contents: contentsCell, action: actionCell }}
-        widths={{ id: "64px", status: "160px", action: "84px" }}
+        widths={{
+            id: "var(--table-col-narrow-width)",
+            status: "var(--table-col-md-width)",
+            action: "var(--table-col-narrow-width)",
+        }}
         {rowClass}
+        error={loadError}
     ></List>
 
-    <!-- Status pill (same as the purchase order list) with arrows to step it -->
+    <!-- Status pill (same as the purchase order list) with steps to move it -->
     {#snippet statusCell(row: Row)}
         {@const variant = statusVariantOf(row.status)}
         {@const next = nextStatus(row.status)}
@@ -186,20 +262,24 @@
             {#if row.status !== STATUS_FINISHED && row.status !== STATUS_ARCHIVED}
                 <button
                     type="button"
-                    class="btn-row-action"
+                    class="icon-btn icon-btn-ghost icon-btn-xs"
                     title={next ? `Move to ${statusName(statuses, next)}` : ""}
                     aria-label="Next status"
                     disabled={!next || moving !== null}
-                    onclick={() => moveStatus(row, next)}
-                >▲</button>
+                    onclick={() => stepStatus(row, next)}
+                >
+                    <Icon name="chevron-up" size="xs" />
+                </button>
                 <button
                     type="button"
-                    class="btn-row-action"
+                    class="icon-btn icon-btn-ghost icon-btn-xs"
                     title={previous ? `Move back to ${statusName(statuses, previous)}` : ""}
                     aria-label="Previous status"
                     disabled={!previous || moving !== null}
-                    onclick={() => moveStatus(row, previous)}
-                >▼</button>
+                    onclick={() => stepStatus(row, previous)}
+                >
+                    <Icon name="chevron-down" size="xs" />
+                </button>
             {/if}
         </span>
     {/snippet}
@@ -244,8 +324,9 @@
 </section>
 
 {#if archiving}
-    <ConfirmDialog
+    <Dialog
         title="Archive service order #{archiving.id}?"
+        tone="danger"
         confirmLabel="Archive"
         busy={moving !== null}
         onconfirm={archiveOrder}
@@ -253,47 +334,39 @@
     />
 {/if}
 
+{#if finishing}
+    <Dialog
+        title="Mark service order #{finishing.id} as Fini?"
+        tone="danger"
+        confirmLabel="Mark as Fini"
+        busy={moving !== null}
+        onconfirm={finishOrder}
+        oncancel={() => (finishing = null)}
+    >
+        <p>It can't be changed afterwards.</p>
+    </Dialog>
+{/if}
+
 <style>
-    /* Matches the purchase orders screen */
+    /* Own scroll container, so the toolbar stays pinned to the top */
     .so-screen {
         width: 100%;
-        min-height: 100vh;
+        height: 100vh;
+        height: 100dvh;
+        overflow-y: auto;
         box-sizing: border-box;
-        background: var(--surface-subtle, #f1f5f9);
-        font-family: var(--font-sans, "DM Sans", sans-serif);
+        background: var(--bg-page);
     }
-    /* New service order at left, Show archived at right (SS-248) */
-    .so-toolbar {
-        justify-content: space-between;
-    }
-    /* Archived rows: gray text, no status tint (SS-248) */
-    .so-screen :global(.so-row-archived td),
-    .so-screen :global(.so-row-archived .order-link) {
-        color: var(--text-muted, #64748b);
-    }
-    /* Messages sit under the toolbar, in line with the table */
+    /* Banners sit under the toolbar, above the table */
     .so-messages {
         display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 8px;
-        width: calc(100% - 32px);
-        max-width: 1100px;
-        margin: 16px auto 0;
-        box-sizing: border-box;
+        flex-direction: column;
+        gap: var(--space-8);
+        padding: var(--layout-page-padding) var(--layout-page-gutter) 0;
     }
     .so-status {
         display: inline-flex;
         align-items: center;
-        gap: 2px;
-    }
-    .so-status :global(.btn-row-action) {
-        padding: 2px 4px;
-        font-size: 11px;
-        line-height: 1;
-    }
-    .so-status :global(.btn-row-action:disabled) {
-        opacity: 0.3;
-        cursor: default;
+        gap: var(--space-2);
     }
 </style>

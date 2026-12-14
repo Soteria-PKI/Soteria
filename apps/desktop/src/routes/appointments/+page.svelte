@@ -3,7 +3,9 @@
   import { invoke } from "@tauri-apps/api/core";
   import AppointmentDetails from "$lib/components/AppointmentDetails.svelte";
   import AppointmentPopover from "$lib/components/AppointmentPopover.svelte";
-  import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
+  import Banner from "$lib/components/Banner.svelte";
+  import Dialog from "$lib/components/Dialog.svelte";
+  import Icon from "$lib/components/Icon.svelte";
   import {
     addDays,
     appointmentNumber,
@@ -14,6 +16,7 @@
     toIso,
     weekLabel,
   } from "$lib/appointments";
+  import { fuzzyFilter } from "$lib/fuzzy";
   import type { AppointmentRow } from "$lib/types/AppointmentRow";
   import MonthView from "./MonthView.svelte";
   import WeekView from "./WeekView.svelte";
@@ -76,8 +79,17 @@
     filter === "all" ||
     (filter === "upcoming") === r.appointment.dateOccurring >= today;
 
+  const matches = $derived(
+    fuzzyFilter(rows, search, (r) => [
+      appointmentNumber(r),
+      r.customerName,
+      r.serviceName,
+    ]),
+  );
+
+  // While a search is on, each tab counts its matches.
   const countFor = (filter: Filter) =>
-    rows.filter((r) => inFilter(r, filter)).length;
+    matches.filter((r) => inFilter(r, filter)).length;
 
   // Date sorts by date, then time inside a day; Time sorts by time of day,
   // then date.
@@ -86,19 +98,16 @@
     a.appointment.dateOccurring.localeCompare(b.appointment.dateOccurring);
 
   const visible = $derived.by(() => {
-    const q = search.trim().toLowerCase();
     const compare = sort.key === "date" ? byDateTime : byTimeDate;
-    return rows
-      .filter(
-        (r) =>
-          inFilter(r, activeFilter) &&
-          (!q ||
-            String(appointmentNumber(r)).includes(q) ||
-            (r.customerName ?? "").toLowerCase().includes(q) ||
-            (r.serviceName ?? "").toLowerCase().includes(q)),
-      )
+    return matches
+      .filter((r) => inFilter(r, activeFilter))
       .sort((a, b) => (sort.ascending ? compare(a, b) : compare(b, a)));
   });
+
+  // Without rows, list shows its error alone in rows instead (G14).
+  const bannerOnTop = $derived(
+    error !== null && (view !== "list" || visible.length > 0),
+  );
 
   function sortBy(key: SortKey) {
     sort =
@@ -120,7 +129,7 @@
     return map;
   });
 
-  // ‹ and › move one month or one week.
+  // Previous and next move one month or one week.
   function step(direction: number) {
     selected = null;
     if (view === "week") {
@@ -160,175 +169,188 @@
 
 {#snippet sortHeader(key: SortKey, label: string)}
   <th class="col-{key}" aria-sort={ariaSort(key)}>
-    <button
-      type="button"
-      class={["sort-btn", { active: sort.key === key }]}
-      onclick={() => sortBy(key)}
-    >
+    <span class="sort-head">
       {label}
-      <span class="sort-arrow" aria-hidden="true">
-        {sort.key !== key ? "↕" : sort.ascending ? "▲" : "▼"}
-      </span>
-    </button>
+      <button
+        type="button"
+        class="icon-btn icon-btn-ghost icon-btn-xs"
+        aria-label="Sort by {label.toLowerCase()}"
+        onclick={() => sortBy(key)}
+      >
+        <Icon
+          name={sort.key !== key
+            ? "sort"
+            : sort.ascending
+              ? "sort-asc"
+              : "sort-desc"}
+          size="xs"
+        />
+      </button>
+    </span>
   </th>
 {/snippet}
 
+{#snippet errorBanner()}
+  <Banner tone="error"><p>{error}</p></Banner>
+{/snippet}
+
 <section class="appointments-screen">
-  <header class="appointments-header">
-    <h1>Appointments</h1>
-  </header>
+  <h1 class="visually-hidden">Appointments</h1>
 
-  <div
-    class={[
-      "appointments-card data-table-container",
-      { calendar: view !== "list" },
-    ]}
-  >
-    <div class="table-toolbar appointments-toolbar">
-      {#if view !== "list"}
-        <h2 class="period-label">
-          {view === "week" ? weekLabel(anchor) : monthLabel(anchor)}
-        </h2>
-      {/if}
-
-      <div class="status-filter-bar" role="group" aria-label="View">
-        <button
-          type="button"
-          class={["filter-btn", { active: view === "list" }]}
-          onclick={() => setView("list")}>List</button
-        >
-        <button
-          type="button"
-          class={["filter-btn", { active: view !== "list" }]}
-          onclick={() => view === "list" && setView("month")}>Calendar</button
-        >
-      </div>
-
-      {#if view !== "list"}
-        <div class="status-filter-bar" role="group" aria-label="Calendar view">
-          <button
-            type="button"
-            class={["filter-btn", { active: view === "month" }]}
-            onclick={() => setView("month")}>Month</button
-          >
-          <button
-            type="button"
-            class={["filter-btn", { active: view === "week" }]}
-            onclick={() => setView("week")}>Week</button
-          >
-        </div>
-
-        <div class="period-nav">
-          <button
-            type="button"
-            class="btn btn-secondary btn-sm"
-            aria-label={view === "week" ? "Previous week" : "Previous month"}
-            onclick={() => step(-1)}>‹</button
-          >
-          <button
-            type="button"
-            class="btn btn-secondary btn-sm"
-            onclick={() => {
-              selected = null;
-              anchor = today;
-            }}>Today</button
-          >
-          <button
-            type="button"
-            class="btn btn-secondary btn-sm"
-            aria-label={view === "week" ? "Next week" : "Next month"}
-            onclick={() => step(1)}>›</button
-          >
-        </div>
-      {/if}
-
-      {#if view === "list"}
-        <div class="search-input-wrapper">
-          <input
-            class="table-search-input"
-            type="search"
-            placeholder="Search appointments, customers…"
-            bind:value={search}
-          />
-        </div>
-
-        <div class="status-filter-bar">
-          {#each filters as f (f.value)}
-            <button
-              type="button"
-              class={["filter-btn", { active: activeFilter === f.value }]}
-              onclick={() => (activeFilter = f.value)}
-            >
-              {f.label}
-              <span class="filter-count">{countFor(f.value)}</span>
-            </button>
-          {/each}
-        </div>
-      {/if}
+  <div class="page-toolbar">
+    <div class="status-filter-bar" role="group" aria-label="View">
+      <button
+        type="button"
+        class={["filter-btn", { active: view === "list" }]}
+        onclick={() => setView("list")}>List</button
+      >
+      <button
+        type="button"
+        class={["filter-btn", { active: view !== "list" }]}
+        onclick={() => view === "list" && setView("month")}>Calendar</button
+      >
     </div>
 
-    {#if error}
-      <p class="calendar-error" role="alert">{error}</p>
-    {/if}
-    {#if view === "list"}
-      <div class="table-scroll-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th class="col-number">#</th>
-              {@render sortHeader("date", "Date")}
-              {@render sortHeader("time", "Time")}
-              <th class="col-customer">Customer</th>
-              <th class="col-service">Service</th>
-              <th class="col-booked">Booked on</th>
-              <th class="col-order">Service order</th>
-              <th class="col-action" aria-label="Actions"></th>
-            </tr>
-          </thead>
+    {#if view !== "list"}
+      <div class="status-filter-bar" role="group" aria-label="Calendar view">
+        <button
+          type="button"
+          class={["filter-btn", { active: view === "month" }]}
+          onclick={() => setView("month")}>Month</button
+        >
+        <button
+          type="button"
+          class={["filter-btn", { active: view === "week" }]}
+          onclick={() => setView("week")}>Week</button
+        >
+      </div>
 
-          <tbody>
-            {#each visible as r (r.appointment.id)}
-              <tr>
-                <td>{appointmentNumber(r)}</td>
-                <td>
-                  <span class="cell-primary-text">
-                    {dayLabel(r.appointment.dateOccurring)}
-                  </span>
-                </td>
-                <td>{r.appointment.timeOccurring}</td>
-                <td>{r.customerName ?? "—"}</td>
-                <td>{r.serviceName ?? "—"}</td>
-                <td>{r.appointment.dateTaken}</td>
-                <td>
-                  {#if r.appointment.serviceOrderId !== null}
-                    <a
-                      class="order-link"
-                      href="/ServiceOrder/Edit?id={r.appointment
-                        .serviceOrderId}">SO #{r.appointment.serviceOrderId}</a
-                    >
-                  {:else}
-                    —
-                  {/if}
-                </td>
-                <td class="col-action">
-                  <button
-                    type="button"
-                    class="btn btn-danger-outline btn-sm"
-                    onclick={() => (deleting = r)}>Delete</button
-                  >
-                </td>
-              </tr>
-            {:else}
-              <tr>
-                <td colspan="8" class="cell-sub-text">
-                  {loading ? "Loading…" : error ? "—" : "No appointments."}
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
+      <h2 class="period-label">
+        {view === "week" ? weekLabel(anchor) : monthLabel(anchor)}
+      </h2>
+
+      <div class="period-nav">
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm period-step"
+          aria-label={view === "week" ? "Previous week" : "Previous month"}
+          onclick={() => step(-1)}><Icon name="chevron-left" /></button
+        >
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm"
+          onclick={() => {
+            selected = null;
+            anchor = today;
+          }}>Today</button
+        >
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm period-step"
+          aria-label={view === "week" ? "Next week" : "Next month"}
+          onclick={() => step(1)}><Icon name="chevron-right" /></button
+        >
       </div>
     {:else}
+      <div class="search-input-wrapper">
+        <input
+          class="table-search-input"
+          type="search"
+          placeholder="Search appointments, customers…"
+          bind:value={search}
+        />
+      </div>
+
+      <div class="status-filter-bar">
+        {#each filters as f (f.value)}
+          <button
+            type="button"
+            class={["filter-btn", { active: activeFilter === f.value }]}
+            onclick={() => (activeFilter = f.value)}
+          >
+            {f.label}
+            <span
+              class={[
+                "count-chip",
+                { "count-chip-accent": activeFilter === f.value },
+              ]}>{countFor(f.value)}</span
+            >
+          </button>
+        {/each}
+      </div>
+    {/if}
+  </div>
+
+  {#if bannerOnTop}
+    <div class="appointments-banner">{@render errorBanner()}</div>
+  {/if}
+
+  {#if view === "list"}
+    <div class="table-scroll-wrap appointments-table">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th class="col-number">#</th>
+            {@render sortHeader("date", "Date")}
+            {@render sortHeader("time", "Time")}
+            <th class="col-customer">Customer</th>
+            <th class="col-service">Service</th>
+            <th class="col-booked">Booked on</th>
+            <th class="col-order">Service order</th>
+            <th class="col-action" aria-label="Actions"></th>
+          </tr>
+        </thead>
+
+        <tbody>
+          {#each visible as r (r.appointment.id)}
+            <tr>
+              <td>{appointmentNumber(r)}</td>
+              <td>
+                <span class="cell-primary-text">
+                  {dayLabel(r.appointment.dateOccurring)}
+                </span>
+              </td>
+              <td>{r.appointment.timeOccurring}</td>
+              <td>{r.customerName ?? "—"}</td>
+              <td>{r.serviceName ?? "—"}</td>
+              <td>{r.appointment.dateTaken}</td>
+              <td>
+                {#if r.appointment.serviceOrderId !== null}
+                  <a
+                    class="order-link"
+                    href="/ServiceOrder/Edit?id={r.appointment.serviceOrderId}"
+                    >SO #{r.appointment.serviceOrderId}</a
+                  >
+                {:else}
+                  —
+                {/if}
+              </td>
+              <td class="col-action">
+                <button
+                  type="button"
+                  class="btn btn-danger-outline btn-sm"
+                  onclick={() => (deleting = r)}>Delete</button
+                >
+              </td>
+            </tr>
+          {:else}
+            <tr>
+              <td colspan="8">
+                {#if error && !loading}
+                  {@render errorBanner()}
+                {:else}
+                  <p class="empty-state">
+                    {loading ? "Loading…" : "No appointments."}
+                  </p>
+                {/if}
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
+  {:else}
+    <div class="appointments-calendar">
       {#if view === "month"}
         <MonthView
           {byDate}
@@ -346,8 +368,8 @@
           onselect={(row, box) => (selected = { row, box })}
         />
       {/if}
-    {/if}
-  </div>
+    </div>
+  {/if}
 </section>
 
 {#if selected}
@@ -359,8 +381,9 @@
 {/if}
 
 {#if deleting}
-  <ConfirmDialog
+  <Dialog
     title="Delete appointment {appointmentNumber(deleting)}?"
+    tone="danger"
     confirmLabel="Delete"
     busy={deleteBusy}
     onconfirm={deleteAppointment}
@@ -368,10 +391,11 @@
   >
     <AppointmentDetails row={deleting} />
     <p class="delete-warning">This can't be undone.</p>
-  </ConfirmDialog>
+  </Dialog>
 {/if}
 
 <style>
+  /* List page preset: toolbar on top, table or calendar at full width. */
   .appointments-screen {
     width: 100%;
     height: 100vh;
@@ -379,111 +403,88 @@
     overflow-x: hidden;
     overflow-y: auto;
     box-sizing: border-box;
-    padding: 24px;
     display: flex;
     flex-direction: column;
-    gap: 16px;
     background: var(--bg-page);
-    font-family: var(--font-sans);
   }
 
-  .appointments-header h1 {
-    margin: 0;
-    font-size: var(--text-xl);
-    color: var(--text-title);
+  /* Title for screen readers only: list pages show no page header. */
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
   }
 
-  .appointments-toolbar {
-    flex-wrap: wrap;
-  }
-  .appointments-toolbar :global(.search-input-wrapper) {
-    flex: 0 1 260px;
-    min-width: 0;
-  }
-
-  /* Calendar fills page height under toolbar. */
-  .appointments-card.calendar {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-  }
   .period-label {
-    margin: 0 8px 0 0;
-    font-size: 20px;
-    font-weight: 600;
+    margin: 0;
+    font-size: var(--text-lg);
+    font-weight: var(--font-weight-bold);
+    line-height: var(--line-height-normal);
     color: var(--text-title);
   }
   .period-nav {
     display: flex;
-    gap: 6px;
+    gap: var(--space-6);
   }
-  .calendar-error {
-    margin: 0;
-    padding: 8px 16px;
-    font-size: var(--text-sm);
-    color: var(--status-critical);
+  /* Icon-only button: square. */
+  .period-step {
+    width: var(--control-height-sm);
+    padding: 0;
   }
 
-  .appointments-card :global(.data-table) {
+  .appointments-banner {
+    padding: var(--space-12) var(--layout-page-gutter);
+  }
+
+  .appointments-table {
+    background: var(--surface-main);
+  }
+  .appointments-table :global(.data-table) {
     table-layout: fixed;
   }
-  .appointments-card :global(.data-table td) {
+  .appointments-table :global(.data-table td) {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .col-number {
-    width: 6%;
+  .col-number,
+  .col-time,
+  .col-action {
+    width: var(--table-col-narrow-width);
   }
-  .col-date {
-    width: 15%;
-  }
-  .col-time {
-    width: 6%;
-  }
+  .col-date,
   .col-customer {
-    width: 15%;
+    width: var(--table-col-md-width);
   }
-  .col-service {
-    width: 23%;
-  }
-  .col-booked {
-    width: 10%;
-  }
+  .col-booked,
   .col-order {
-    width: 12%;
+    width: var(--table-col-sku-width);
   }
   .col-action {
-    width: 13%;
     text-align: right;
   }
 
-  .delete-warning {
-    padding-top: 12px;
-    font-weight: bold;
-  }
-
-  /* Sortable header: looks like other headers until active. */
-  .sort-btn {
-    all: unset;
-    cursor: pointer;
+  .sort-head {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
-  }
-  .sort-btn.active {
-    color: var(--accent-primary);
-  }
-  .sort-arrow {
-    font-size: 9px;
+    gap: var(--space-4);
   }
 
-  .order-link {
-    font-weight: 600;
-    color: var(--accent-primary);
-    text-decoration: none;
+  .appointments-calendar {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    background: var(--surface-main);
   }
-  .order-link:hover {
-    text-decoration: underline;
+
+  .delete-warning {
+    padding-top: var(--space-12);
+    font-weight: var(--font-weight-bold);
   }
 </style>

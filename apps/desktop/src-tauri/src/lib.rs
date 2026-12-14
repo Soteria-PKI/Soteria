@@ -13,6 +13,7 @@ use tauri::Manager;
 pub fn run() {
   tauri::Builder::default()
     .plugin(tauri_plugin_opener::init())
+    .plugin(tauri_plugin_dialog::init())
     .setup(|app| {
       let mut database_path = app.path().app_data_dir()?;
       println!("{:?}", database_path);
@@ -91,6 +92,7 @@ pub fn run() {
       // SS-259: vendors and receiving.
       vendor_links::set_vendor_links,
       complete_purchase_order::receive_purchase_order,
+      backend::save_file::save_text_file,
       backend::account::read_password_requirements,
       backend::account::create_account,
       backend::account::login,

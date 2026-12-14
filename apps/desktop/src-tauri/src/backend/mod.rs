@@ -1,6 +1,9 @@
 /// Account creation and login.
 pub mod account;
 
+/// Text files saved with a "Save as" dialog (SS-259).
+pub mod save_file;
+
 /// Database modules.
 pub mod db {
   /// Database connection handling.

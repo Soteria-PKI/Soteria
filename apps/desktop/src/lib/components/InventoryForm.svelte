@@ -265,7 +265,12 @@
   // (SS-210). Page gives header (Page header and Banners) and saves; this
   // component lays out cards, assembly Contents table and Price panel.
   import type { Snippet } from "svelte";
-  import { TYPE_LABEL, TYPE_TONE } from "$lib/inventory";
+  import {
+    NUMBER_ERROR,
+    type NumberField,
+    TYPE_LABEL,
+    TYPE_TONE,
+  } from "$lib/inventory";
   import { formatMoney } from "$lib/services";
   import type { Discount } from "$lib/types/Discount";
   import type { TaxClass } from "$lib/types/TaxClass";
@@ -287,6 +292,7 @@
     taxClasses,
     discounts,
     skuError = $bindable(null),
+    badInputs = $bindable([]),
     header,
   }: {
     /** Type whose fields show. */
@@ -306,6 +312,11 @@
     discounts: Discount[];
     /** Duplicate SKU error; typing in SKU clears it. */
     skuError?: string | null;
+    /**
+     * Number inputs whose text is not a number (field name, or "line-<item
+     * id>"). Their value reads as empty, so a page must not save while any.
+     */
+    badInputs?: string[];
     /** Page header and Banners, over main column. */
     header: Snippet;
   } = $props();
@@ -323,9 +334,31 @@
   const touch = (field: FormField) => {
     if (!touched.includes(field)) touched.push(field);
   };
+  // WebKitGTK takes "12,50" in a number input, but its value reads as empty
+  // (validity.badInput), as for an empty field. So ask inputs themselves.
+  let root = $state<HTMLElement | null>(null);
+  function recheck() {
+    if (!root) return;
+    const bad: string[] = [];
+    root
+      .querySelectorAll<HTMLInputElement>("input[data-number]")
+      .forEach((input) => {
+        if (input.validity.badInput) bad.push(input.dataset.number ?? "");
+      });
+    if (bad.join() !== badInputs.join()) badInputs = bad;
+  }
+  // Number inputs come and go with type and lines, without an input event.
+  const inputsShown = $derived(
+    `${type} ${values.lines.map((l) => l.itemId).join()}`,
+  );
+  $effect(() => {
+    if (inputsShown) recheck();
+  });
+
   const errors = $derived(formErrors(type, values, mode));
   function errorOf(field: FormField): string | undefined {
     if (field === "sku" && skuError) return skuError;
+    if (badInputs.includes(field)) return NUMBER_ERROR[field as NumberField];
     const error = errors[field];
     if (!error) return undefined;
     const value = values[field];
@@ -440,6 +473,7 @@
         step="0.01"
         placeholder="0.00"
         aria-invalid={!!errorOf(field)}
+        data-number={field}
         bind:value={values[field]}
       />
     </div>
@@ -461,6 +495,7 @@
       {min}
       step="1"
       aria-invalid={!!errorOf(field)}
+      data-number={field}
       bind:value={values[field]}
     />
     {@render error(field)}
@@ -488,7 +523,13 @@
   </div>
 {/snippet}
 
-<div class={["inv-body", { "with-panel": withPanel }]}>
+<div
+  class={["inv-body", { "with-panel": withPanel }]}
+  bind:this={root}
+  oninput={recheck}
+  onchange={recheck}
+  onfocusout={recheck}
+>
   <div class="inv-top">{@render header()}</div>
 
   <div class="inv-main">
@@ -685,6 +726,7 @@
                       step="1"
                       aria-label="Quantity of {line.name}"
                       aria-invalid={lineQuantityError(line.quantity) !== null}
+                      data-number="line-{line.itemId}"
                       bind:value={line.quantity}
                     />
                   {/if}
@@ -750,6 +792,7 @@
             step="0.01"
             placeholder="Use calculated price"
             aria-invalid={!!errorOf("price")}
+            data-number="price"
             bind:value={values.price}
           />
         </div>

@@ -246,6 +246,27 @@ const isWhole = (value: number, min: number) =>
 /** 0 or more with at most 2 decimals, same rule as manual price of services. */
 const isMoney = (value: number) => /^\d+(\.\d{1,2})?$/.test(String(value));
 
+export type NumberField =
+  | "price"
+  | "cost"
+  | "quantity"
+  | "lowStockAt"
+  | "containedQuantity"
+  | "duration";
+
+/**
+ * Error of each number field. A number input whose text is not a number
+ * (such as "12,50") gives it too, since its value reads as empty.
+ */
+export const NUMBER_ERROR: Record<NumberField, string> = {
+  price: "Enter a price such as 89.99, or leave the field empty.",
+  cost: "Enter a cost such as 55.00, or leave the field empty.",
+  quantity: "Enter a whole number, or leave the field empty.",
+  lowStockAt: "Enter a whole number, 0 or more, or leave the field empty.",
+  containedQuantity: "Enter 1 or more.",
+  duration: "Enter a duration of 1 minute or more.",
+};
+
 // An empty optional field is never an error; a typed value must be valid.
 function fieldError(field: FormField, form: InventoryForm): string | null {
   switch (field) {
@@ -256,30 +277,30 @@ function fieldError(field: FormField, form: InventoryForm): string | null {
     case "price":
       return isEmpty(form.price) || isMoney(form.price!)
         ? null
-        : "Enter a price such as 89.99, or leave the field empty.";
+        : NUMBER_ERROR.price;
     case "cost":
       return isEmpty(form.cost) || isMoney(form.cost!)
         ? null
-        : "Enter a cost such as 55.00, or leave the field empty.";
+        : NUMBER_ERROR.cost;
     case "quantity":
       return isEmpty(form.quantity) || Number.isInteger(form.quantity)
         ? null
-        : "Enter a whole number, or leave the field empty.";
+        : NUMBER_ERROR.quantity;
     case "lowStockAt":
       return isEmpty(form.lowStockAt) || isWhole(form.lowStockAt!, 0)
         ? null
-        : "Enter a whole number, 0 or more, or leave the field empty.";
+        : NUMBER_ERROR.lowStockAt;
     case "containedItemId":
       return form.containedItemId === null ? "Choose an item." : null;
     case "containedQuantity":
       return !isEmpty(form.containedQuantity) &&
         isWhole(form.containedQuantity!, 1)
         ? null
-        : "Enter 1 or more.";
+        : NUMBER_ERROR.containedQuantity;
     case "duration":
       return !isEmpty(form.duration) && isWhole(form.duration!, 1)
         ? null
-        : "Enter a duration of 1 minute or more.";
+        : NUMBER_ERROR.duration;
   }
 }
 

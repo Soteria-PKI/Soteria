@@ -61,6 +61,9 @@
   let saving = $state(false);
   let saveError = $state<string | null>(null);
   let skuError = $state<string | null>(null);
+  let badInputs = $state<string[]>([]);
+  /** New form at each show: number inputs drop text that is not a number. */
+  let shown = $state(0);
   let notice = $state<string | null>(null);
 
   const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -137,6 +140,8 @@
     };
     chosenType = found.type;
     skuError = null;
+    badInputs = [];
+    shown++;
   }
 
   async function load(rawType: string, rawId: string, banner: string | null) {
@@ -210,16 +215,20 @@
   });
 
   const typeChanged = $derived(!!loaded && chosenType !== loaded.type);
+  // Text that is not a number counts as a change, so Cancel can drop it
+  // while Save stays disabled.
   const dirty = $derived(
     !!loaded &&
       !!draft &&
       (typeChanged ||
+        badInputs.length > 0 ||
         snapshot(chosenType, draft) !== snapshot(chosenType, loaded.values)),
   );
   const canSave = $derived(
     !saving &&
       dirty &&
       !skuError &&
+      badInputs.length === 0 &&
       !!draft &&
       isValid(chosenType, draft, "edit"),
   );
@@ -345,21 +354,24 @@
       {/if}
     </div>
   {:else}
-    <InventoryForm
-      type={chosenType}
-      bind:values={draft}
-      mode="edit"
-      {typeOptions}
-      ontypechange={(next) => (chosenType = next)}
-      selfItemId={loaded.type === "item" ? loaded.id : null}
-      {linesLocked}
-      {items}
-      {vendors}
-      {taxClasses}
-      {discounts}
-      bind:skuError
-      {header}
-    />
+    {#key shown}
+      <InventoryForm
+        type={chosenType}
+        bind:values={draft}
+        mode="edit"
+        {typeOptions}
+        ontypechange={(next) => (chosenType = next)}
+        selfItemId={loaded.type === "item" ? loaded.id : null}
+        {linesLocked}
+        {items}
+        {vendors}
+        {taxClasses}
+        {discounts}
+        bind:skuError
+        bind:badInputs
+        {header}
+      />
+    {/key}
   {/if}
 </section>
 

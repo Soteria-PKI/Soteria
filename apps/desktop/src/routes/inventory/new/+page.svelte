@@ -45,6 +45,7 @@
   let saving = $state(false);
   let saveError = $state<string | null>(null);
   let skuError = $state<string | null>(null);
+  let badInputs = $state<string[]>([]);
 
   const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -65,7 +66,10 @@
   load();
 
   const canCreate = $derived(
-    !saving && !skuError && isValid(type, values, "create"),
+    !saving &&
+      !skuError &&
+      badInputs.length === 0 &&
+      isValid(type, values, "create"),
   );
 
   // Type change keeps typed values; form shows fields of new type.
@@ -185,6 +189,7 @@
       {taxClasses}
       {discounts}
       bind:skuError
+      bind:badInputs
       {header}
     />
   {/if}

@@ -19,7 +19,7 @@ button:focus-visible,
   justify-content: center;
   gap: var(--space-8);
   height: var(--control-height-md);
-  padding: 0 14px;
+  padding: 0 var(--space-16);
   font-family: var(--font-sans);
   font-size: var(--text-sm);
   font-weight: var(--font-weight-semibold);
@@ -164,6 +164,57 @@ button:focus-visible,
   height: var(--control-height-sm);
   padding: 0 var(--space-10);
   font-size: var(--text-xs);
+}
+
+/* Icon button (B2): icon only, for row actions, collapse, close, remove, sort
+   and status steps. Kind: ghost or outline. Size: xs (Icon size xs) or sm
+   (Icon size md). Needs an aria-label. */
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin: 0;
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-muted);
+  line-height: var(--line-height-none);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) var(--ease-default),
+    border-color var(--duration-fast) var(--ease-default),
+    color var(--duration-fast) var(--ease-default);
+}
+
+.icon-btn-xs {
+  padding: var(--space-2) var(--space-4);
+}
+
+.icon-btn-sm {
+  padding: var(--space-4) var(--space-8);
+}
+
+.icon-btn-ghost:hover {
+  background-color: var(--surface-subtle);
+  color: var(--text-title);
+}
+
+.icon-btn-outline {
+  border-color: var(--border-color);
+}
+
+.icon-btn-outline:hover {
+  background-color: var(--surface-main);
+  border-color: var(--border-subtle);
+  color: var(--text-title);
+}
+
+.icon-btn:disabled {
+  opacity: var(--opacity-disabled);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: not-allowed;
 }
 
 /* Input Fields */

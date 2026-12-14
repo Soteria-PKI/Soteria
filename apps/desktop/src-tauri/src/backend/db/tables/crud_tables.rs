@@ -222,22 +222,56 @@ pub mod read_only {
       unit_price: Option<f64>,
     }
 
+    /// Frozen values: see `service_order_prices` (SS-266).
     pub struct JuncServiceOrderItem {
       service_order_id: i64,
       item_id: i64,
       quantity: i64,
+      unit_price: Option<f64>,
+      unit_cost: Option<f64>,
+      discount_amount: Option<f64>,
+      discount_percent: Option<f64>,
+      price_changed: bool,
+      price_estimated: bool,
     }
 
+    /// Frozen values: see `service_order_prices` (SS-266).
     pub struct JuncServiceOrderLabour {
       service_order_id: i64,
       labour_id: i64,
       quantity: i64,
+      unit_price: Option<f64>,
+      unit_cost: Option<f64>,
+      discount_amount: Option<f64>,
+      discount_percent: Option<f64>,
+      price_changed: bool,
+      price_estimated: bool,
     }
 
+    /// Frozen values: see `service_order_prices` (SS-266).
     pub struct JuncServiceOrderAssembly {
       service_order_id: i64,
       assembly_id: i64,
       quantity: i64,
+      unit_price: Option<f64>,
+      unit_cost: Option<f64>,
+      discount_amount: Option<f64>,
+      discount_percent: Option<f64>,
+      price_changed: bool,
+      price_estimated: bool,
+    }
+
+    /// Service line (SS-266): `service_id` is a frozen service version.
+    pub struct JuncServiceOrderService {
+      service_order_id: i64,
+      service_id: i64,
+      quantity: i64,
+      unit_price: Option<f64>,
+      unit_cost: Option<f64>,
+      discount_amount: Option<f64>,
+      discount_percent: Option<f64>,
+      price_changed: bool,
+      price_estimated: bool,
     }
 
     /// Purchase order. `status_id` 3 (Finished) is set only by

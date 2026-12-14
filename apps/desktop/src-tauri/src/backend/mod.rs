@@ -30,6 +30,9 @@ pub mod db {
   /// Vendor links from old `vendor_id` columns of items and boxes (SS-259).
   pub mod vendor_migration;
 
+  /// Frozen prices of service order lines (SS-266).
+  pub mod so_price_migration;
+
   /// Table modules.
   pub mod tables {
     /// Table definitions.
@@ -65,6 +68,12 @@ pub mod db {
 
     /// Tags of items, boxes, labour and assemblies (SS-262).
     pub mod tags;
+
+    /// Frozen prices of service order lines (SS-266).
+    pub mod service_order_prices;
+
+    /// Shop name and address for printed quotes (SS-266).
+    pub mod shop_settings;
   }
 }
 

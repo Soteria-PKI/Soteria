@@ -3,7 +3,8 @@ pub use backend::db::{
   database_connection::connect_database,
   tables::{
     complete_appointment, complete_assembly, complete_purchase_order, complete_service,
-    complete_service_order, crud_tables, inventory, reorder_list, tags, vendor_links,
+    complete_service_order, crud_tables, inventory, reorder_list, service_order_prices, shop_settings,
+    tags, vendor_links,
   },
 };
 use std::fs;
@@ -67,6 +68,8 @@ pub fn run() {
       crud_tables::read_only::read_one_junc_service_order_labour,
       crud_tables::read_only::read_junc_service_order_assembly,
       crud_tables::read_only::read_one_junc_service_order_assembly,
+      crud_tables::read_only::read_junc_service_order_service,
+      crud_tables::read_only::read_one_junc_service_order_service,
       // SS-259: purchase orders and lines, written by complete_purchase_order only.
       crud_tables::read_only::read_purchase_order,
       crud_tables::read_only::read_one_purchase_order,
@@ -121,6 +124,9 @@ pub fn run() {
       // SS-262: tags, written by set_tags only (no generic tag commands).
       tags::read_tags,
       tags::set_tags,
+      // SS-266: service order prices.
+      shop_settings::read_shop_settings,
+      shop_settings::update_shop_settings,
       backend::save_file::save_text_file,
       backend::print::print_window,
       backend::account::read_password_requirements,

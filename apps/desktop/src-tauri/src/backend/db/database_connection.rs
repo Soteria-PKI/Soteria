@@ -12,6 +12,8 @@ pub fn connect_database(database_path: &Path) -> Result<(), String> {
   if command.is_err() {
     let _ = conn.execute_batch(TEST_DATA);
   }
+  // SS-266: test data comes after migration, so its lines get prices here.
+  super::so_price_migration::fill_missing_line_prices(&conn).map_err(|e| e.to_string())?;
   Ok(())
 }
 
@@ -34,6 +36,9 @@ pub(crate) fn prepare(conn: &Connection) -> rusqlite::Result<()> {
 
   // SS-210: once, versions frozen with $0 assemblies.
   super::service_migration::refreeze_assembly_prices(conn)?;
+
+  // SS-266: frozen prices of service order lines.
+  super::so_price_migration::migrate_service_order_prices(conn)?;
   Ok(())
 }
 

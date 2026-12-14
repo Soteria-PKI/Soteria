@@ -85,6 +85,15 @@ pub(crate) fn price_sql(table: &str, alias: &str) -> String {
   }
 }
 
+/// SQL value: cost of assembly `alias`, its `cost` column or else sum of
+/// current item cost × quantity (SS-266: service order line cost).
+pub(crate) fn effective_cost_sql(alias: &str) -> String {
+  format!(
+    "COALESCE({alias}.cost, {})",
+    sum_of_items_sql(alias, "cost")
+  )
+}
+
 fn sum_of_items_sql(alias: &str, column: &str) -> String {
   format!(
     "(SELECT COALESCE(SUM(COALESCE(part_item.{column}, 0) * COALESCE(part.quantity, 1)), 0)

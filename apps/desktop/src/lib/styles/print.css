@@ -1,0 +1,70 @@
+/* ==========================================================================
+   Soteria UI System — Print layout (SS-259, "Save as PDF")
+   File: print.css
+   A page puts PO header and Differences table in one `.print-area` element.
+   Print shows only that element, black on white.
+   ========================================================================== */
+
+@media print {
+  /* App chrome takes no space on paper */
+  .sidebar,
+  .page-toolbar,
+  .page-actions,
+  .page-back,
+  .banner,
+  button,
+  dialog {
+    display: none !important;
+  }
+
+  html,
+  body {
+    background: #fff;
+    color: #000;
+  }
+
+  /* Other page content stays in flow but invisible; print area goes to top
+     left of first page. */
+  body * {
+    visibility: hidden;
+  }
+
+  .print-area,
+  .print-area * {
+    visibility: visible;
+  }
+
+  .print-area {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+  }
+
+  .print-area,
+  .print-area * {
+    color: #000 !important;
+    background: #fff !important;
+    border-color: #000 !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+
+  .print-area table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+
+  .print-area th,
+  .print-area td {
+    border: 1px solid #000;
+    padding: 4px 8px;
+  }
+
+  /* No table row cut in half by a page break */
+  .print-area tr {
+    break-inside: avoid;
+  }
+}

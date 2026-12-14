@@ -21,6 +21,7 @@
     type AppointmentsView,
   } from "$lib/appointments";
   import { fuzzyFilter } from "$lib/fuzzy";
+  import { rowClick, rowKey } from "$lib/rowLink";
   import type { AppointmentRow } from "$lib/types/AppointmentRow";
   import MonthView from "./MonthView.svelte";
   import WeekView from "./WeekView.svelte";
@@ -321,7 +322,17 @@
 
           <tbody>
             {#each visible as r (r.appointment.id)}
-              <tr>
+              <!-- Appointment has no page of its own: row opens its order -->
+              {@const href =
+                r.appointment.serviceOrderId === null
+                  ? null
+                  : orderHref(r.appointment.serviceOrderId, "list", anchor)}
+              <tr
+                class={{ "row-clickable": href }}
+                tabindex={href ? 0 : undefined}
+                onclick={(e) => href && rowClick(e, href)}
+                onkeydown={(e) => href && rowKey(e, href)}
+              >
                 <td>{appointmentNumber(r)}</td>
                 <td>
                   <span class="cell-primary-text">
@@ -333,14 +344,8 @@
                 <td>{r.serviceName ?? "—"}</td>
                 <td>{r.appointment.dateTaken}</td>
                 <td>
-                  {#if r.appointment.serviceOrderId !== null}
-                    <a
-                      class="order-link"
-                      href={orderHref(
-                        r.appointment.serviceOrderId,
-                        "list",
-                        anchor,
-                      )}
+                  {#if href}
+                    <a class="order-link" {href}
                       >SO #{r.appointment.serviceOrderId}</a
                     >
                   {:else}

@@ -10,6 +10,7 @@
   import {
     EDITABLE_STATUS,
     FINISHED_STATUS,
+    IN_TRANSIT_STATUS,
     loadPoStatuses,
     statusName,
     statusVariantOf,
@@ -197,6 +198,7 @@
     const id = page.params.id;
     untrack(() => {
       saveError = null;
+      cancelReceipt();
       if (id?.startsWith(TEMP_PREFIX)) initNew();
       else load(Number(id));
     });
@@ -474,6 +476,80 @@
       saving = false;
     }
   }
+
+  // ---- Receive check (In Transit) -----------------------------------------
+
+  // Typed quantity and "Counted" tick of each line, by line key. Page state
+  // only: nothing is saved until "Confirm receipt".
+  type Count = { received: number | null; counted: boolean };
+  let receiving = $state(false);
+  let counts = $state<Record<string, Count>>({});
+
+  const inTransit = $derived(status === IN_TRANSIT_STATUS);
+  const savedLines = $derived(complete ? toLines(complete) : []);
+
+  const receivedValid = (q: number | null | undefined) =>
+    q != null && Number.isInteger(q) && q >= 0;
+
+  const countOf = (line: Line) => counts[lineKey(line.kind, line.id)];
+
+  // "2 short", "1 over"; empty when quantities match or none is typed yet.
+  function countNote(line: Line): string {
+    const received = countOf(line)?.received;
+    if (!receivedValid(received) || line.quantity === null) return "";
+    const difference = (received as number) - line.quantity;
+    if (difference < 0) return `${-difference} short`;
+    if (difference > 0) return `${difference} over`;
+    return "";
+  }
+
+  const allCounted = $derived(
+    savedLines.every((l) => {
+      const count = countOf(l);
+      return !!count && count.counted && receivedValid(count.received);
+    }),
+  );
+
+  function startReceipt() {
+    const start: Record<string, Count> = {};
+    for (const l of savedLines) {
+      start[lineKey(l.kind, l.id)] = { received: null, counted: false };
+    }
+    counts = start;
+    saveError = null;
+    receiving = true;
+  }
+
+  function cancelReceipt() {
+    receiving = false;
+    counts = {};
+    saveError = null;
+  }
+
+  async function confirmReceipt() {
+    if (!po || !receiving || !allCounted) return;
+    const linesOf = (kind: LineKind) =>
+      savedLines
+        .filter((l) => l.kind === kind)
+        .map((l) => ({ id: l.id, receivedQuantity: countOf(l).received }));
+    saving = true;
+    saveError = null;
+    try {
+      await invoke("receive_purchase_order", {
+        receipt: {
+          purchaseOrderId: Number(po.id),
+          items: linesOf("item"),
+          itemBoxes: linesOf("itemBox"),
+        },
+      });
+      cancelReceipt();
+      await load(Number(po.id));
+    } catch (e) {
+      saveError = e instanceof Error ? e.message : String(e);
+    } finally {
+      saving = false;
+    }
+  }
 </script>
 
 <!-- Contents table (C16): own card look, below form card. Add line sits at
@@ -611,8 +687,79 @@
   </div>
 {/snippet}
 
+<!-- Receive check: ordered qty, typed received qty and "Counted" tick of each
+     line. A line with another qty shows "2 short" or "1 over". -->
+{#snippet receiveTable(lines: Line[])}
+  <div class="contents-card">
+    <h2 class="card-title">Contents</h2>
+    <table class="data-table contents-table">
+      <thead>
+        <tr>
+          <th class="col-type">Type</th>
+          <th>Name</th>
+          <th class="col-sku">SKU</th>
+          <th class="col-qty">Ordered</th>
+          <th class="col-received">Received</th>
+          <th class="col-counted">Counted</th>
+        </tr>
+      </thead>
+      <tbody>
+        {#each lines as line (lineKey(line.kind, line.id))}
+          {@const count = countOf(line)}
+          {@const note = countNote(line)}
+          <tr>
+            <td class="cell-sub-text">
+              {line.kind === "item" ? "Item" : "Box"}
+            </td>
+            <td>
+              <span class="cell-primary-text">{line.name}</span>
+              {#if note}
+                <span class="status-text status-text-awaiting line-note">
+                  {note}
+                </span>
+              {/if}
+            </td>
+            <td class="cell-sub-text">{line.sku?.trim() || "—"}</td>
+            <td class="col-qty">{line.quantity}</td>
+            <td class="col-received">
+              {#if count}
+                <input
+                  class="form-input qty-input-sm"
+                  aria-invalid={(count.counted || count.received != null) &&
+                    !receivedValid(count.received)}
+                  type="number"
+                  min="0"
+                  step="1"
+                  aria-label="Received quantity of {line.name}"
+                  bind:value={counts[lineKey(line.kind, line.id)].received}
+                />
+              {/if}
+            </td>
+            <td class="col-counted">
+              {#if count}
+                <input
+                  class="counted-check"
+                  type="checkbox"
+                  aria-label="{line.name} counted"
+                  bind:checked={counts[lineKey(line.kind, line.id)].counted}
+                />
+              {/if}
+            </td>
+          </tr>
+        {:else}
+          <tr class="state-row">
+            <td colspan="6">
+              <p class="empty-state">No items on this order.</p>
+            </td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </div>
+{/snippet}
+
 {#snippet statusField()}
-  {#if finished}
+  {#if finished || receiving}
     <dt class="input-label">Status</dt>
     <dd class="field-value">{status}</dd>
   {:else if draft}
@@ -647,22 +794,52 @@
 {/snippet}
 
 {#snippet actions()}
-  <button
-    type="button"
-    class="btn btn-danger"
-    disabled={saving}
-    onclick={cancel}
-  >
-    Cancel
-  </button>
-  <button
-    type="submit"
-    form="po-form"
-    class="btn btn-success"
-    disabled={saving || !valid || (!isNew && !dirty)}
-  >
-    {saving ? "Saving…" : isNew ? "Create" : "Save"}
-  </button>
+  {#if receiving}
+    <button
+      type="button"
+      class="btn btn-danger"
+      disabled={saving}
+      onclick={cancelReceipt}
+    >
+      Cancel
+    </button>
+    <button
+      type="button"
+      class="btn btn-success"
+      disabled={saving || !allCounted}
+      onclick={confirmReceipt}
+    >
+      {saving ? "Saving…" : "Confirm receipt"}
+    </button>
+  {:else}
+    {#if inTransit}
+      <button
+        type="button"
+        class="btn btn-primary"
+        disabled={saving || dirty}
+        title={dirty ? "Save or cancel changes first" : ""}
+        onclick={startReceipt}
+      >
+        Receive
+      </button>
+    {/if}
+    <button
+      type="button"
+      class="btn btn-danger"
+      disabled={saving}
+      onclick={cancel}
+    >
+      Cancel
+    </button>
+    <button
+      type="submit"
+      form="po-form"
+      class="btn btn-success"
+      disabled={saving || !valid || (!isNew && !dirty)}
+    >
+      {saving ? "Saving…" : isNew ? "Create" : "Save"}
+    </button>
+  {/if}
 {/snippet}
 
 {#snippet statusPill()}
@@ -772,6 +949,8 @@
 
       {#if editable}
         {@render linesTable(draft.lines, true)}
+      {:else if receiving}
+        {@render receiveTable(savedLines)}
       {:else}
         {@render linesTable(toLines(complete), false)}
       {/if}
@@ -835,6 +1014,26 @@
     color: var(--text-muted);
     pointer-events: none;
   }
+  /* Receive check columns */
+  .col-received {
+    width: calc(var(--field-qty-width) + var(--space-24));
+    text-align: right;
+  }
+  .col-counted {
+    width: var(--table-col-type-width);
+    text-align: center;
+  }
+  .counted-check {
+    width: var(--space-16);
+    height: var(--space-16);
+    margin: 0;
+    accent-color: var(--accent-primary);
+    vertical-align: middle;
+  }
+  .line-note {
+    margin-left: var(--space-8);
+  }
+
   .cost-input-sm {
     width: 100%;
     height: var(--control-height-sm);

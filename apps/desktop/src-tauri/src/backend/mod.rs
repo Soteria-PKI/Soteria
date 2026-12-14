@@ -12,6 +12,9 @@ pub mod db {
   /// Migration of old service columns, and frozen service versions.
   pub mod service_migration;
 
+  /// Migration of junction tables and database_version to an id column.
+  pub mod junction_migration;
+
   /// Table modules.
   pub mod tables {
     /// Table definitions.

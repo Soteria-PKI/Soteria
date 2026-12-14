@@ -359,8 +359,8 @@ fn open_orders(
      FROM junc_purchase_order_{table} AS line
      JOIN purchase_order ON purchase_order.id = line.purchase_order_id
      WHERE purchase_order.status_id <> ?1 AND line.quantity > 0
-     ORDER BY purchase_order.arrival_date IS NULL, purchase_order.arrival_date,
-       purchase_order.id"
+     ORDER BY NULLIF(purchase_order.arrival_date, '') IS NULL,
+       NULLIF(purchase_order.arrival_date, ''), purchase_order.id"
   ))?;
   let lines = statement.query_map((PO_FINISHED,), |row| {
     Ok((
@@ -1078,6 +1078,25 @@ mod tests {
       (bolt.on_order, bolt.covered, bolt.suggested_quantity),
       (0, false, 1)
     );
+  }
+
+  #[test]
+  fn orders_with_empty_arrival_date_sort_last() {
+    let connection = on_order_database();
+    connection
+      .execute(
+        "UPDATE purchase_order SET arrival_date = '' WHERE id = 6",
+        (),
+      )
+      .unwrap();
+    let rows = reorder_rows(&connection, TODAY).unwrap();
+    let filter = row(&rows, Item, 10);
+    let orders: Vec<(i64, Option<&str>)> = filter
+      .open_orders
+      .iter()
+      .map(|o| (o.purchase_order_id, o.arrival_date.as_deref()))
+      .collect();
+    assert_eq!(orders, [(7, Some("2026-12-30")), (6, None), (8, None)]);
   }
 
   #[test]

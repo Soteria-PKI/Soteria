@@ -195,3 +195,12 @@
   --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
   --ease-default: ease;
 }
+
+/* Reduced motion: every transition uses a duration token, so 0ms here stops
+   all transitions. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-layout: 0ms;
+  }
+}

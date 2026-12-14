@@ -237,7 +237,7 @@
         href={(order) => `/ServiceOrder/Edit?id=${order.id}`}
         cells={{ status: statusCell, contents: contentsCell, action: actionCell }}
         widths={{
-            id: "64px",
+            id: "var(--table-col-narrow-width)",
             status: "var(--table-col-md-width)",
             action: "var(--table-col-narrow-width)",
         }}

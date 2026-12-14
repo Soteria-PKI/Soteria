@@ -148,13 +148,6 @@ button:focus-visible,
   cursor: not-allowed;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .switch,
-  .switch::before {
-    transition: none;
-  }
-}
-
 .btn:disabled {
   opacity: var(--opacity-disabled);
   cursor: not-allowed;

@@ -321,6 +321,38 @@ test("typed prices and costs must be 0 or more", () => {
   );
 });
 
+test("typed prices and costs have at most 2 decimals", () => {
+  for (const value of [89.99, 0.5, 10, 0.01, 1234567.89]) {
+    assert.deepEqual(
+      validateForm(
+        "labour",
+        form({ ...VALID.labour, price: value, cost: value }),
+      ),
+      {},
+      String(value),
+    );
+  }
+  for (const value of [1.005, 12.345, 0.001, 0.0000001]) {
+    const errors = validateForm(
+      "item",
+      form({ ...VALID.item, price: value, cost: value }),
+    );
+    assert.equal(
+      errors.price,
+      "Enter a price such as 89.99, or leave the field empty.",
+      String(value),
+    );
+    assert.equal(
+      errors.cost,
+      "Enter a cost such as 55.00, or leave the field empty.",
+      String(value),
+    );
+  }
+  assert.ok(
+    validateForm("assembly", form({ ...VALID.assembly, price: 19.999 })).price,
+  );
+});
+
 test("typed stock is a whole number, threshold a whole number 0 or more", () => {
   assert.ok(
     validateForm("item", form({ ...VALID.item, quantity: 1.5 })).quantity,

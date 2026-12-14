@@ -243,6 +243,8 @@ const isEmpty = (value: number | null | undefined) =>
   value === null || value === undefined || Number.isNaN(value);
 const isWhole = (value: number, min: number) =>
   Number.isInteger(value) && value >= min;
+/** 0 or more with at most 2 decimals, same rule as manual price of services. */
+const isMoney = (value: number) => /^\d+(\.\d{1,2})?$/.test(String(value));
 
 // An empty optional field is never an error; a typed value must be valid.
 function fieldError(field: FormField, form: InventoryForm): string | null {
@@ -252,11 +254,11 @@ function fieldError(field: FormField, form: InventoryForm): string | null {
     case "sku":
       return form.sku.trim() === "" ? "Enter a SKU." : null;
     case "price":
-      return isEmpty(form.price) || form.price! >= 0
+      return isEmpty(form.price) || isMoney(form.price!)
         ? null
         : "Enter a price such as 89.99, or leave the field empty.";
     case "cost":
-      return isEmpty(form.cost) || form.cost! >= 0
+      return isEmpty(form.cost) || isMoney(form.cost!)
         ? null
         : "Enter a cost such as 55.00, or leave the field empty.";
     case "quantity":

@@ -27,7 +27,11 @@ pub fn run() {
     .invoke_handler(tauri_handler! {
       appointment, assembly, category, customer, discount, employee, item, item_box,
       labour, po_status, purchase_order, service_order, so_status, sale, service, service_status,
-      tag, tax_class, vendor;
+      tag, tax_class, vendor, database_version,
+      junc_assembly_tag, junc_labour_tag, junc_item_box_tag, junc_item_tag, junc_assembly_item,
+      junc_purchase_order_item, junc_purchase_order_item_box,
+      junc_service_labour, junc_service_item, junc_service_assembly,
+      junc_service_order_item, junc_service_order_labour, junc_service_order_assembly;
       complete_purchase_order::read_complete_purchase_order,
       complete_purchase_order::read_one_complete_purchase_order,
       complete_purchase_order::create_complete_purchase_order,

@@ -160,4 +160,167 @@ define_table_crud! {
   pub struct Vendor {
     name: String
   }
+
+  /// Schema version of the database. One row only (`CHECK (id = 1)`).
+  pub struct DatabaseVersion {
+    version: i64,
+  }
+
+  // Link tables (SS-253). Each link is unique: a second row with the same 2
+  // ids is refused. Tag and assembly item links can be NULL in the schema.
+
+  pub struct JuncAssemblyTag {
+    tag_id: Option<i64>,
+    assembly_id: Option<i64>,
+  }
+
+  pub struct JuncLabourTag {
+    tag_id: Option<i64>,
+    labour_id: Option<i64>,
+  }
+
+  pub struct JuncItemBoxTag {
+    tag_id: Option<i64>,
+    item_box_id: Option<i64>,
+  }
+
+  pub struct JuncItemTag {
+    tag_id: Option<i64>,
+    item_id: Option<i64>,
+  }
+
+  pub struct JuncAssemblyItem {
+    assembly_id: Option<i64>,
+    item_id: Option<i64>,
+    quantity: Option<i64>,
+  }
+
+  pub struct JuncPurchaseOrderItem {
+    purchase_order_id: i64,
+    item_id: i64,
+    quantity: i64,
+  }
+
+  pub struct JuncPurchaseOrderItemBox {
+    purchase_order_id: i64,
+    item_box_id: i64,
+    quantity: i64,
+  }
+
+  /// Price of a line in a frozen version; `None` in a working copy.
+  pub struct JuncServiceLabour {
+    service_id: i64,
+    labour_id: i64,
+    quantity: i64,
+    unit_price: Option<f64>,
+  }
+
+  /// Price of a line in a frozen version; `None` in a working copy.
+  pub struct JuncServiceItem {
+    service_id: i64,
+    item_id: i64,
+    quantity: i64,
+    unit_price: Option<f64>,
+  }
+
+  /// Price of a line in a frozen version; `None` in a working copy.
+  pub struct JuncServiceAssembly {
+    service_id: i64,
+    assembly_id: i64,
+    quantity: i64,
+    unit_price: Option<f64>,
+  }
+
+  pub struct JuncServiceOrderItem {
+    service_order_id: i64,
+    item_id: i64,
+    quantity: i64,
+  }
+
+  pub struct JuncServiceOrderLabour {
+    service_order_id: i64,
+    labour_id: i64,
+    quantity: i64,
+  }
+
+  pub struct JuncServiceOrderAssembly {
+    service_order_id: i64,
+    assembly_id: i64,
+    quantity: i64,
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  /// Macro helpers on a link table and on database_version.
+  #[test]
+  fn link_and_version_rows_use_macro_helpers() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn
+      .execute_batch(include_str!("../../../../../db/soteria-schema.sql"))
+      .unwrap();
+    conn
+      .execute_batch(
+        "INSERT INTO service_order (id, date_created) VALUES (1, '2026-01-01');
+         INSERT INTO labour (id, name) VALUES (1, 'Labour');",
+      )
+      .unwrap();
+
+    let mut line = JuncServiceOrderLabour {
+      service_order_id: 1,
+      labour_id: 1,
+      quantity: 2,
+      ..Default::default()
+    };
+    line.id = line.insert(&conn).unwrap();
+    line.quantity = 5;
+    assert_eq!(line.update(&conn).unwrap(), 1);
+    let read = conn
+      .query_row(
+        &format!(
+          "SELECT * FROM {} WHERE id = ?1",
+          JuncServiceOrderLabour::TABLE
+        ),
+        (line.id,),
+        JuncServiceOrderLabour::from_row,
+      )
+      .unwrap();
+    assert_eq!(
+      (read.service_order_id, read.labour_id, read.quantity),
+      (1, 1, 5)
+    );
+    // Same link again is refused.
+    assert!(
+      JuncServiceOrderLabour {
+        service_order_id: 1,
+        labour_id: 1,
+        quantity: 1,
+        ..Default::default()
+      }
+      .insert(&conn)
+      .is_err()
+    );
+
+    let mut version = conn
+      .query_row(
+        "SELECT * FROM database_version",
+        (),
+        DatabaseVersion::from_row,
+      )
+      .unwrap();
+    assert_eq!((version.id, version.version), (1, 1));
+    version.version = 2;
+    assert_eq!(version.update(&conn).unwrap(), 1);
+    // CHECK (id = 1): no second row.
+    assert!(
+      DatabaseVersion {
+        version: 3,
+        ..Default::default()
+      }
+      .insert(&conn)
+      .is_err()
+    );
+  }
 }

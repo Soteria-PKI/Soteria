@@ -240,4 +240,53 @@ mod tests {
       .unwrap();
     assert_eq!(versions, 1);
   }
+
+  /// SS-258: recipe items that an old "En cours" or "Fini" assembly line took
+  /// count as kits built and then taken by that line. Upgrade moves no stock
+  /// and changes no row; a later return gives back kits.
+  #[test]
+  fn keeps_rows_and_stock_of_old_assembly_lines() {
+    let conn = Connection::open_in_memory().unwrap();
+    prepare(&conn).unwrap();
+    // Item 1 at 6 after order 1 ("En cours") took 2 kits x 2 items.
+    conn
+      .execute_batch(
+        "INSERT INTO item (id, name, quantity) VALUES (1, 'Pad', 6);
+         INSERT INTO assembly (id, name, quantity) VALUES (1, 'Kit', 3);
+         INSERT INTO junc_assembly_item (assembly_id, item_id, quantity) VALUES (1, 1, 2);
+         INSERT INTO service_order (id, date_created, status_id) VALUES
+           (1, '2026-01-01', 2), (2, '2026-01-01', 3);
+         INSERT INTO junc_service_order_assembly (service_order_id, assembly_id, quantity)
+           VALUES (1, 1, 2), (2, 1, 1);",
+      )
+      .unwrap();
+    let state = |conn: &Connection| -> (i64, i64, Vec<(i64, i64, i64)>) {
+      let item = conn
+        .query_row("SELECT quantity FROM item WHERE id = 1", (), |r| r.get(0))
+        .unwrap();
+      let kits = conn
+        .query_row("SELECT quantity FROM assembly WHERE id = 1", (), |r| {
+          r.get(0)
+        })
+        .unwrap();
+      let mut statement = conn
+        .prepare(
+          "SELECT service_order_id, assembly_id, quantity
+           FROM junc_service_order_assembly ORDER BY id",
+        )
+        .unwrap();
+      let lines = statement
+        .query_map((), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+      (item, kits, lines)
+    };
+    let before = state(&conn);
+
+    prepare(&conn).unwrap();
+    prepare(&conn).unwrap();
+    assert_eq!(state(&conn), before);
+    assert_eq!(before, (6, 3, vec![(1, 1, 2), (2, 1, 1)]));
+  }
 }

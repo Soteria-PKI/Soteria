@@ -1,0 +1,199 @@
+<script lang="ts">
+  import { invoke } from "@tauri-apps/api/core";
+  import { goto } from "$app/navigation";
+  import { page } from "$app/state";
+  import Banner from "$lib/components/Banner.svelte";
+  import InventoryForm, {
+    emptyValues,
+    type InventoryValues,
+    isValid,
+    SKU_IN_USE,
+    toAssemblyInput,
+    toBox,
+    toItem,
+    toLabour,
+  } from "$lib/components/InventoryForm.svelte";
+  import PageHeader from "$lib/components/PageHeader.svelte";
+  import {
+    editPath,
+    INVENTORY_TYPES,
+    type InventoryType,
+    newPath,
+    TYPE_LABEL,
+  } from "$lib/inventory";
+  import type { Discount } from "$lib/types/Discount";
+  import type { Item } from "$lib/types/Item";
+  import type { ItemBox } from "$lib/types/ItemBox";
+  import type { Labour } from "$lib/types/Labour";
+  import type { TaxClass } from "$lib/types/TaxClass";
+  import type { Vendor } from "$lib/types/Vendor";
+
+  // `?type=` picks form; an unknown or missing type gives an item.
+  const type = $derived(
+    INVENTORY_TYPES.find((t) => t === page.url.searchParams.get("type")) ??
+      "item",
+  );
+
+  let values = $state<InventoryValues>(emptyValues());
+  let items = $state<Item[]>([]);
+  let vendors = $state<Vendor[]>([]);
+  let taxClasses = $state<TaxClass[]>([]);
+  let discounts = $state<Discount[]>([]);
+  let loading = $state(true);
+  let loadError = $state<string | null>(null);
+  let saving = $state(false);
+  let saveError = $state<string | null>(null);
+  let skuError = $state<string | null>(null);
+
+  const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+  async function load() {
+    try {
+      [items, vendors, taxClasses, discounts] = await Promise.all([
+        invoke<Item[]>("read_item"),
+        invoke<Vendor[]>("read_vendor"),
+        invoke<TaxClass[]>("read_tax_class"),
+        invoke<Discount[]>("read_discount"),
+      ]);
+    } catch (e) {
+      loadError = message(e);
+    } finally {
+      loading = false;
+    }
+  }
+  load();
+
+  const canCreate = $derived(
+    !saving && !skuError && isValid(type, values, "create"),
+  );
+
+  // Type change keeps typed values; form shows fields of new type.
+  const onTypeChange = (next: InventoryType) =>
+    goto(newPath(next), {
+      replaceState: true,
+      keepFocus: true,
+      noScroll: true,
+    });
+
+  /** Id of a new record that a generic create gave no id for. SKUs are unique. */
+  async function idBySku(command: string, sku: string): Promise<number> {
+    const key = sku.trim().toLowerCase();
+    const rows = await invoke<{ id: number; sku: string | null }[]>(command);
+    const found = rows.find((r) => (r.sku ?? "").trim().toLowerCase() === key);
+    if (!found) throw new Error("The record was created, but it was not found");
+    return found.id;
+  }
+
+  async function createRecord(): Promise<number> {
+    if (type === "assembly") {
+      return invoke<number>("create_complete_assembly", {
+        assembly: toAssemblyInput(0, values),
+      });
+    }
+    if (type === "item") {
+      await invoke("create_item", { item: toItem(0, values) });
+      return idBySku("read_item", values.sku);
+    }
+    if (type === "box") {
+      const itembox: ItemBox = toBox(0, values);
+      await invoke("create_item_box", { itembox });
+      return idBySku("read_item_box", values.sku);
+    }
+    const labour: Labour = toLabour(0, values);
+    await invoke("create_labour", { labour });
+    return idBySku("read_labour", values.sku);
+  }
+
+  async function create() {
+    if (!canCreate) return;
+    saving = true;
+    saveError = null;
+    try {
+      const id = await createRecord();
+      // Back from new record skips this form, as it was sent.
+      await goto(`${editPath(type, id)}?banner=created`, {
+        replaceState: true,
+      });
+    } catch (e) {
+      const text = message(e);
+      if (text === SKU_IN_USE) skuError = text;
+      else saveError = text;
+    } finally {
+      saving = false;
+    }
+  }
+</script>
+
+{#snippet actions()}
+  <button
+    type="button"
+    class="btn btn-danger"
+    disabled={saving}
+    onclick={() => goto("/inventory")}>Cancel</button
+  >
+  <button
+    type="button"
+    class="btn btn-success"
+    disabled={!canCreate}
+    onclick={create}>{saving ? "Saving…" : "Create"}</button
+  >
+{/snippet}
+
+{#snippet header()}
+  <PageHeader
+    backHref="/inventory"
+    backLabel="Back to inventory"
+    title="New {TYPE_LABEL[type].toLowerCase()}"
+    subtitle="Inventory"
+    {actions}
+  />
+  {#if saveError}
+    <Banner tone="error"><p>{saveError}</p></Banner>
+  {/if}
+{/snippet}
+
+<section class="inventory-new">
+  {#if loading || loadError}
+    <div class="inventory-state">
+      <PageHeader
+        backHref="/inventory"
+        backLabel="Back to inventory"
+        showTitle={false}
+      />
+      {#if loadError}
+        <Banner tone="error"><p>{loadError}</p></Banner>
+      {:else}
+        <p class="empty-state">Loading…</p>
+      {/if}
+    </div>
+  {:else}
+    <InventoryForm
+      {type}
+      bind:values
+      mode="create"
+      typeOptions={INVENTORY_TYPES}
+      ontypechange={onTypeChange}
+      {items}
+      {vendors}
+      {taxClasses}
+      {discounts}
+      bind:skuError
+      {header}
+    />
+  {/if}
+</section>
+
+<style>
+  .inventory-new {
+    box-sizing: border-box;
+    width: 100%;
+    padding: var(--layout-page-padding) var(--layout-page-gutter);
+  }
+  .inventory-state {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-16);
+    max-width: var(--layout-detail-max-width);
+    margin: 0 auto;
+  }
+</style>

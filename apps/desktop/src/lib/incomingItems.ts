@@ -70,6 +70,8 @@ export type ArrivalState = "in-transit" | "pending" | "overdue";
 /** An item or an item box that was ordered but hasn't arrived yet. */
 export type IncomingItem = {
   key: string;
+  /** Database id of purchase order, for its detail page. */
+  orderId: number | null;
   orderNumber: string;
   orderName: string;
   productName: string;
@@ -214,6 +216,7 @@ export function findIncomingItems(
 
     incomingItems.push({
       key: `${toNumber(order.id)}-${productType ?? "order"}-${toNumber(product?.id)}`,
+      orderId: toNumber(order.id),
       orderNumber: order.orderId,
       orderName: order.name,
       productName: product?.name ?? order.name,

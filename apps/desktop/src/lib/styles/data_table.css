@@ -16,7 +16,7 @@
 }
 
 /* Page-top toolbar (C11) of a list page: full width, pinned to top of its
-   scroll container. Order: view filter, calendar filter, period, period nav,
+   scroll container. Order: period, period nav, view filter, calendar filter,
    search (fills), filter bar, switch, action. */
 .page-toolbar {
   position: sticky;
@@ -206,6 +206,19 @@
 /* Hover on rows without status; status rows use their own hover tint */
 .data-table tbody tr:hover {
   background-color: var(--surface-muted);
+}
+
+/* Clickable list row (lib/rowLink.ts): opens its detail page. Darker hover
+   than plain rows; status rows keep their own hover tint (rules below). */
+.data-table tbody tr.row-clickable {
+  cursor: pointer;
+}
+.data-table tbody tr.row-clickable:hover {
+  background-color: var(--surface-subtle);
+}
+.data-table tbody tr.row-clickable:focus-visible {
+  outline: var(--focus-outline-width) solid var(--focus-outline);
+  outline-offset: calc(-1 * var(--focus-outline-width));
 }
 
 /* Status-Coded Row Background Tints */

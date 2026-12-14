@@ -8,6 +8,7 @@
   import { fuzzyFilter } from "$lib/fuzzy";
   import { tabCounts } from "$lib/helper/listCounts";
   import { poList } from "$lib/state/purchaseOrderList.svelte";
+  import { rowClick, rowKey } from "$lib/rowLink";
   import {
     loadPoStatuses,
     statusName,
@@ -145,11 +146,15 @@
           {@const names = lineNames(complete)}
           {@const status = statusName(poList.statuses, po.statusId)}
           {@const variant = statusVariantOf(status)}
-          <tr class={variant ? `row-status-${variant}` : ""}>
+          {@const href = `/purchase-orders/${po.id}`}
+          <tr
+            class={["row-clickable", variant && `row-status-${variant}`]}
+            tabindex="0"
+            onclick={(e) => rowClick(e, href)}
+            onkeydown={(e) => rowKey(e, href)}
+          >
             <td>
-              <a class="order-link" href="/purchase-orders/{po.id}"
-                >{po.orderId}</a
-              >
+              <a class="order-link" {href}>{po.orderId}</a>
             </td>
             <td><span class="cell-primary-text">{po.name}</span></td>
             <td>{vendorName(po.vendorId)}</td>

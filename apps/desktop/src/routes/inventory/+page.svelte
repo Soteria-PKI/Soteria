@@ -136,7 +136,6 @@
       <table class="data-table">
         <thead>
           <tr>
-            <th class="col-narrow">ID</th>
             <th class="col-md">Type</th>
             <th>Name</th>
             <th class="col-sku">SKU</th>
@@ -154,10 +153,15 @@
           {#each visible as row (row.key)}
             {@const status = stockStatus(row)}
             <tr
-              class="inventory-row"
+              class="row-clickable"
+              tabindex="0"
               onclick={() => goto(editPath(row.type, row.id))}
+              onkeydown={(e) => {
+                // Enter on Edit link opens it by itself, not twice
+                if (e.key === "Enter" && e.target === e.currentTarget)
+                  goto(editPath(row.type, row.id));
+              }}
             >
-              <td class="cell-muted">{row.id}</td>
               <td>
                 <span class="status-pill status-pill-{TYPE_TONE[row.type]}"
                   >{TYPE_LABEL[row.type]}</span
@@ -212,7 +216,7 @@
             </tr>
           {:else}
             <tr class="state-row">
-              <td colspan="9">
+              <td colspan="8">
                 {#if error}
                   <Banner tone="error">{error}</Banner>
                 {:else}
@@ -257,10 +261,6 @@
 
   .cell-muted {
     color: var(--text-muted);
-  }
-
-  .inventory-row {
-    cursor: pointer;
   }
 
   .visually-hidden {

@@ -16,6 +16,7 @@
   import type { Snippet } from "svelte";
   import Banner from "$lib/components/Banner.svelte";
   import { fuzzyMatch, type SearchField } from "$lib/fuzzy";
+  import { rowClick, rowKey } from "$lib/rowLink";
 
   let {
     items,
@@ -85,7 +86,12 @@
 
       <tbody>
         {#each filteredItems as item (item.id)}
-          <tr class={rowClass?.(item) ?? ""}>
+          <tr
+            class={[rowClass?.(item), { "row-clickable": href }]}
+            tabindex={href ? 0 : undefined}
+            onclick={(e) => href && rowClick(e, href(item))}
+            onkeydown={(e) => href && rowKey(e, href(item))}
+          >
             {#each properties as property, i}
               {@const value = valueOf(item, property)}
               {@const cell = cells[property]}

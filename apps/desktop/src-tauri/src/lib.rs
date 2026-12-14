@@ -26,10 +26,23 @@ pub fn run() {
       Ok(())
     })
     .invoke_handler(tauri_handler! {
-      appointment, assembly, category, customer, discount, employee, item, item_box,
+      appointment, assembly, category, customer, discount, employee,
       labour, po_status, service_order, so_status, sale, service, service_status,
-      tag, tax_class, vendor,
+      tag, tax_class,
       junc_assembly_tag, junc_labour_tag, junc_item_box_tag, junc_item_tag;
+      // SS-259: no delete, see crud_tables::no_delete.
+      crud_tables::no_delete::create_item,
+      crud_tables::no_delete::read_item,
+      crud_tables::no_delete::read_one_item,
+      crud_tables::no_delete::update_item,
+      crud_tables::no_delete::create_item_box,
+      crud_tables::no_delete::read_item_box,
+      crud_tables::no_delete::read_one_item_box,
+      crud_tables::no_delete::update_item_box,
+      crud_tables::no_delete::create_vendor,
+      crud_tables::no_delete::read_vendor,
+      crud_tables::no_delete::read_one_vendor,
+      crud_tables::no_delete::update_vendor,
       // Read only: see crud_tables::read_only.
       crud_tables::read_only::read_database_version,
       crud_tables::read_only::read_one_database_version,

@@ -143,6 +143,7 @@ test("complete orders give one incoming item per line", () => {
   assert.equal(result[0].status, "In Transit");
   assert.equal(result[0].state, "in-transit");
   assert.notEqual(result[0].key, result[1].key);
+  assert.equal(result[0].orderId, 4);
 });
 
 test("arrival state depends on the status and the date", () => {

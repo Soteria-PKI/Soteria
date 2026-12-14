@@ -23,6 +23,17 @@
     color: #000;
   }
 
+  /* App shell is one window high and clips; on paper a long table must
+     flow onto all pages. Shell classes are scoped, so !important. */
+  html,
+  body,
+  .container,
+  .page,
+  .page-scroll {
+    height: auto !important;
+    overflow: visible !important;
+  }
+
   /* Other page content stays in flow but invisible; print area goes to top
      left of first page. */
   body * {

@@ -284,7 +284,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-16);
-    padding: var(--layout-page-gutter);
+    padding: var(--layout-page-padding) var(--layout-page-gutter);
   }
 
   .services-table :global(.data-table) {

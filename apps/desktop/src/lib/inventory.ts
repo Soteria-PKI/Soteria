@@ -76,6 +76,8 @@ export type InventoryRow = {
   lowStockAt: number | null;
   /** Box contents, assembly lines or labour duration. */
   details: string[];
+  /** Tag names, by name. */
+  tags: string[];
 };
 
 export const rowKey = (type: InventoryType, id: number) => `${type}-${id}`;
@@ -84,6 +86,7 @@ export function toRow(
   type: InventoryType,
   record: InventoryRecord,
   details: string[] = [],
+  tags: string[] = [],
 ): InventoryRow {
   return {
     key: rowKey(type, record.id),
@@ -96,6 +99,7 @@ export function toRow(
     quantity: type === "labour" ? null : (record.quantity ?? 0),
     lowStockAt: type === "labour" ? null : (record.lowStockAt ?? null),
     details,
+    tags,
   };
 }
 
@@ -151,19 +155,32 @@ export type TypeTab = "all" | InventoryType;
 /** Tabs of list Filter bar, in order. */
 export const TYPE_TABS: TypeTab[] = ["all", ...INVENTORY_TYPES];
 
-/** Fuzzy match on name and SKU, as every list toolbar. */
+/** Fuzzy match on name, SKU and tag names, as every list toolbar. */
 export const matchesSearch = (row: InventoryRow, query: string) =>
-  fuzzyMatch(query, [row.name, row.sku]);
+  fuzzyMatch(query, [row.name, row.sku, ...row.tags]);
 
-/** Rows that match search and "Low stock only", before tab filter. */
+/** True when row has any of `picked` tags; no picked tag shows every row. */
+export function hasAnyTag(row: InventoryRow, picked: string[]): boolean {
+  if (picked.length === 0) return true;
+  const keys = new Set(picked.map(tagKey));
+  return row.tags.some((name) => keys.has(tagKey(name)));
+}
+
+/**
+ * Rows that match search, "Low stock only" and Tags filter, before tab
+ * filter.
+ */
 export function matchingRows(
   rows: InventoryRow[],
   query: string,
   lowStockOnly: boolean,
+  pickedTags: string[] = [],
 ): InventoryRow[] {
   return rows.filter(
     (row) =>
-      matchesSearch(row, query) && (!lowStockOnly || stockStatus(row) !== null),
+      matchesSearch(row, query) &&
+      (!lowStockOnly || stockStatus(row) !== null) &&
+      hasAnyTag(row, pickedTags),
   );
 }
 
@@ -233,6 +250,9 @@ export function tagOwner(type: InventoryType, id: number): TagOwner {
       return { assembly: id };
   }
 }
+
+/** Pills of a list row: at most 2 names, then "+N" for the others. */
+export const TAG_PILLS = 2;
 
 // ----- Form rules -----
 

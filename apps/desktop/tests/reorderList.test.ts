@@ -1,0 +1,176 @@
+// Tests for logic of "To reorder" view (SS-260).
+// Run them from apps/desktop with: deno task test
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  belowZeroText,
+  canCreatePurchaseOrder,
+  groupByVendor,
+  initialRowState,
+  reasonText,
+  reorderPurchaseOrder,
+  rowKey,
+  type RowState,
+  selectedVendorId,
+} from "../src/lib/reorderList";
+import type { ReorderKind } from "../src/lib/types/ReorderKind";
+import type { ReorderRow } from "../src/lib/types/ReorderRow";
+import type { ReorderVendor } from "../src/lib/types/ReorderVendor";
+
+const zed = (cost: number | null): ReorderVendor => ({
+  vendorId: 1,
+  name: "Zed Parts",
+  cost,
+  vendorSku: null,
+});
+const acme = (cost: number | null): ReorderVendor => ({
+  vendorId: 2,
+  name: "Acme",
+  cost,
+  vendorSku: "A-1",
+});
+
+const row = (
+  kind: ReorderKind,
+  id: number,
+  vendors: ReorderVendor[],
+  suggestedQuantity = 2,
+): ReorderRow => ({
+  kind,
+  id,
+  name: `${kind} ${id}`,
+  sku: null,
+  stock: -2,
+  kitNeed: 0,
+  threshold: null,
+  reason: "neededForOrders",
+  suggestedQuantity,
+  preferredVendorId: vendors[0]?.vendorId ?? null,
+  vendors,
+});
+
+// Item 1 and box 1 share an id: keys must differ.
+const pad = row("item", 1, [zed(4), acme(3.5)]);
+const padBox = row("itemBox", 1, [acme(40)], 1);
+const bolt = row("item", 2, [zed(null)], 5);
+const nut = row("item", 3, []);
+const rows = [pad, padBox, bolt, nut];
+
+test("groups by preferred vendor, by name, No vendor last", () => {
+  const groups = groupByVendor(rows, new Map());
+  assert.deepEqual(
+    groups.map((g) => [g.vendorId, g.vendorName, g.rows.map(rowKey)]),
+    [
+      [2, "Acme", ["itemBox:1"]],
+      [1, "Zed Parts", ["item:1", "item:2"]],
+      [null, "No vendor", ["item:3"]],
+    ],
+  );
+});
+
+test("override moves a row to another vendor of its links", () => {
+  const overrides = new Map([[rowKey(pad), 2]]);
+  assert.equal(selectedVendorId(pad, overrides), 2);
+  const groups = groupByVendor(rows, overrides);
+  assert.deepEqual(
+    groups.map((g) => [g.vendorName, g.rows.map(rowKey)]),
+    [
+      ["Acme", ["item:1", "itemBox:1"]],
+      ["Zed Parts", ["item:2"]],
+      ["No vendor", ["item:3"]],
+    ],
+  );
+});
+
+test("override to a vendor without a link is ignored", () => {
+  const overrides = new Map([
+    [rowKey(bolt), 2],
+    [rowKey(nut), 1],
+  ]);
+  assert.equal(selectedVendorId(bolt, overrides), 1);
+  assert.equal(selectedVendorId(nut, overrides), null);
+});
+
+test("rows are checked with suggested quantity when view opens", () => {
+  assert.deepEqual(initialRowState(bolt), { checked: true, quantity: 5 });
+});
+
+test("PO input has only checked rows, items and boxes apart, link cost", () => {
+  const states = new Map<string, RowState>([
+    [rowKey(pad), { checked: true, quantity: 7 }],
+    [rowKey(padBox), { checked: true, quantity: 1 }],
+    [rowKey(nut), { checked: false, quantity: 1 }],
+  ]);
+  // Acme group after override of pad, plus nut sent to Acme from dialog.
+  const input = reorderPurchaseOrder(
+    { id: 2, name: "Acme" },
+    [pad, padBox, nut],
+    states,
+    "PO-2026-004",
+    "2026-12-14",
+  );
+  assert.deepEqual(input, {
+    purchaseOrder: {
+      id: 0,
+      orderId: "PO-2026-004",
+      name: "Reorder Acme",
+      vendorId: 2,
+      orderDate: "2026-12-14",
+      arrivalDate: null,
+      statusId: 1,
+    },
+    items: [{ id: 1, quantity: 7, cost: 3.5 }],
+    itemBoxes: [{ id: 1, quantity: 1, cost: 40 }],
+  });
+});
+
+test("line without a link to vendor, or without a cost, has empty cost", () => {
+  const input = reorderPurchaseOrder(
+    { id: 1, name: "Zed Parts" },
+    [bolt, nut],
+    new Map(),
+    "PO-2026-005",
+    "2026-12-14",
+  );
+  // Rows without state: checked, suggested quantity.
+  assert.deepEqual(input.items, [
+    { id: 2, quantity: 5, cost: null },
+    { id: 3, quantity: 2, cost: null },
+  ]);
+  assert.deepEqual(input.itemBoxes, []);
+});
+
+test("Create PO needs a checked row and quantities of 1 or more", () => {
+  const states = (quantity: number | null, checked = true) =>
+    new Map<string, RowState>([[rowKey(bolt), { checked, quantity }]]);
+  assert.equal(canCreatePurchaseOrder([bolt], states(1)), true);
+  assert.equal(canCreatePurchaseOrder([bolt], states(0)), false);
+  assert.equal(canCreatePurchaseOrder([bolt], states(1.5)), false);
+  assert.equal(canCreatePurchaseOrder([bolt], states(null)), false);
+  assert.equal(canCreatePurchaseOrder([bolt], states(1, false)), false);
+  // An unchecked row with a bad quantity does not block.
+  const mixed = new Map<string, RowState>([
+    [rowKey(bolt), { checked: false, quantity: 0 }],
+    [rowKey(pad), { checked: true, quantity: 3 }],
+  ]);
+  assert.equal(canCreatePurchaseOrder([bolt, pad], mixed), true);
+  assert.throws(() =>
+    reorderPurchaseOrder(
+      { id: 1, name: "Zed Parts" },
+      [bolt],
+      states(0),
+      "PO-2026-006",
+      "2026-12-14",
+    ),
+  );
+});
+
+test("reason text", () => {
+  assert.equal(reasonText("neededForOrders"), "Needed for SO's");
+  assert.equal(reasonText("lowStock"), "Low stock");
+});
+
+test("banner text has singular for 1", () => {
+  assert.equal(belowZeroText(1), "1 item has stock below zero.");
+  assert.equal(belowZeroText(3), "3 items have stock below zero.");
+});

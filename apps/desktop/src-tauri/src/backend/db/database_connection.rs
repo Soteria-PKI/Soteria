@@ -200,7 +200,7 @@ mod tests {
       .execute_batch(
         "INSERT INTO service_order (id, date_created) VALUES (1, '2026-01-01');
          INSERT INTO item (id, name) VALUES (1, 'Item');
-         INSERT INTO junc_service_order_item VALUES (1, 1, 2);",
+         INSERT INTO junc_service_order_item (service_order_id, item_id, quantity) VALUES (1, 1, 2);",
       )
       .unwrap();
 
@@ -226,5 +226,10 @@ mod tests {
       })
       .unwrap();
     assert_eq!(lines, 1);
+    // Schema runs twice above; its seed adds no second row (SS-253).
+    let versions: i64 = conn
+      .query_row("SELECT COUNT(*) FROM database_version", (), |r| r.get(0))
+      .unwrap();
+    assert_eq!(versions, 1);
   }
 }

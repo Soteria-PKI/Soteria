@@ -481,11 +481,11 @@ mod tests {
          INSERT INTO item (id, name, quantity) VALUES (1, 'B item', 10), (2, 'A item', 1);
          INSERT INTO labour (id, name) VALUES (1, 'Labour');
          INSERT INTO assembly (id, name) VALUES (1, 'Assembly');
-         INSERT INTO junc_assembly_item VALUES (1, 1, 2);
+         INSERT INTO junc_assembly_item (assembly_id, item_id, quantity) VALUES (1, 1, 2);
          INSERT INTO service_order (id, date_created) VALUES (1, '2026-01-01');
-         INSERT INTO junc_service_order_item VALUES (1, 1, 2);
-         INSERT INTO junc_service_order_labour VALUES (1, 1);
-         INSERT INTO junc_service_order_assembly VALUES (1, 1, 1);",
+         INSERT INTO junc_service_order_item (service_order_id, item_id, quantity) VALUES (1, 1, 2);
+         INSERT INTO junc_service_order_labour (service_order_id, labour_id) VALUES (1, 1);
+         INSERT INTO junc_service_order_assembly (service_order_id, assembly_id, quantity) VALUES (1, 1, 1);",
       )
       .unwrap();
     connection

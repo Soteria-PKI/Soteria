@@ -63,6 +63,8 @@
   let loadError = $state<string | null>(null);
   let saving = $state(false);
   let saveError = $state<string | null>(null);
+  /** Error of stock read after a kit move; old stock shows until Reload works. */
+  let reloadError = $state<string | null>(null);
   let skuError = $state<string | null>(null);
   let badInputs = $state<string[]>([]);
   /** New form at each show: number inputs drop text that is not a number. */
@@ -151,6 +153,8 @@
     loading = true;
     loadError = null;
     saveError = null;
+    reloadError = null;
+    moveNotice = null;
     loaded = null;
     draft = null;
     const type = INVENTORY_TYPES.find((t) => t === rawType);
@@ -237,8 +241,10 @@
         badInputs.length > 0 ||
         snapshot(chosenType, draft) !== snapshot(chosenType, loaded.values)),
   );
+  // After a failed reload, form shows old stock: a save would write it back.
   const canSave = $derived(
     !saving &&
+      !reloadError &&
       dirty &&
       !skuError &&
       badInputs.length === 0 &&
@@ -321,6 +327,8 @@
   let moveQuantity = $state<number | null>(1);
   let moving = $state(false);
   let moveError = $state<string | null>(null);
+  /** Done message of last move, shown once screen has read new stock. */
+  let moveNotice: string | null = null;
 
   // Saved lines: Build and Unbuild are off while form has changes.
   const kitParts = $derived<KitPart[]>(
@@ -356,34 +364,57 @@
   }
 
   async function moveKits() {
-    if (!loaded || !kitMove || !canMove) return;
+    if (!loaded || !kitMove || !canMove || reloadError) return;
     const move = kitMove;
-    const { id } = loaded;
+    const count = kits;
     moving = true;
     moveError = null;
     try {
       await invoke<number>(
         move === "build" ? "build_assembly" : "unbuild_assembly",
-        { id, quantity: kits },
+        { id: loaded.id, quantity: count },
       );
     } catch (e) {
       moveError = message(e);
+      // Refused: stock changed since screen read it, so read it again.
+      await reloadStock();
       moving = false;
       return;
     }
-    const done = `${plural(kits, "kit")} ${move === "build" ? "built" : "unbuilt"}.`;
-    kitMove = null;
+    moveNotice = `${plural(count, "kit")} ${move === "build" ? "built" : "unbuilt"}.`;
+    await reloadStock();
+    moving = false;
+  }
+
+  /**
+   * Reads assembly and item stock again. Works: closes dialog of a done move
+   * and shows its message. Fails: Reload Banner, moves and Save stay off.
+   */
+  async function reloadStock() {
+    if (!loaded) return;
+    const { id } = loaded;
     try {
       const found = await read("assembly", id);
       if (!found) throw new Error("Assembly not found.");
       show(found);
-      notice = done;
-      saveError = null;
+      reloadError = null;
     } catch (e) {
-      saveError = message(e);
-    } finally {
-      moving = false;
+      reloadError = message(e);
+      return;
     }
+    if (moveNotice) {
+      kitMove = null;
+      notice = moveNotice;
+      moveNotice = null;
+      saveError = null;
+    }
+  }
+
+  async function retryReload() {
+    if (moving) return;
+    moving = true;
+    await reloadStock();
+    moving = false;
   }
 </script>
 
@@ -406,13 +437,13 @@
   <button
     type="button"
     class="btn btn-secondary"
-    disabled={dirty || saving}
+    disabled={dirty || saving || !!reloadError}
     onclick={() => openMove("build")}>Build</button
   >
   <button
     type="button"
     class="btn btn-secondary"
-    disabled={dirty || saving || kitStock <= 0}
+    disabled={dirty || saving || !!reloadError || kitStock <= 0}
     onclick={() => openMove("unbuild")}>Unbuild</button
   >
 {/snippet}
@@ -426,6 +457,11 @@
       {subtitle}
       {actions}
     />
+  {/if}
+  {#if reloadError && !kitMove}
+    <Banner tone="error" actionLabel="Reload" onaction={retryReload}
+      ><p>Could not read the stock again: {reloadError}</p></Banner
+    >
   {/if}
   {#if saveError}
     <Banner tone="error"><p>{saveError}</p></Banner>
@@ -491,7 +527,7 @@
   <Dialog
     title="{kitMove === 'build' ? 'Build' : 'Unbuild'} {loaded.name}"
     confirmLabel={kitMove === "build" ? "Build" : "Unbuild"}
-    confirmDisabled={!canMove}
+    confirmDisabled={!canMove || !!reloadError}
     busy={moving}
     onconfirm={moveKits}
     oncancel={() => (kitMove = null)}
@@ -556,6 +592,11 @@
       {/if}
       {#if moveError}
         <Banner tone="error"><p>{moveError}</p></Banner>
+      {/if}
+      {#if reloadError}
+        <Banner tone="error" actionLabel="Reload" onaction={retryReload}
+          ><p>Could not read the stock again: {reloadError}</p></Banner
+        >
       {/if}
     </div>
   </Dialog>

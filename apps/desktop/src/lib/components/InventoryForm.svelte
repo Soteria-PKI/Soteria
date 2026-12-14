@@ -238,6 +238,13 @@
     });
     if (taken) throw new Error(SKU_IN_USE);
   }
+
+  /**
+   * Error text of Rust when assembly lines change while a service order that
+   * holds stock uses assembly; edit screen shows it as info.
+   */
+  export const LINES_HELD =
+    "Finish or return the service orders that use this assembly to change its items.";
 </script>
 
 <script lang="ts">
@@ -261,6 +268,7 @@
     typeOptions = null,
     ontypechange,
     selfItemId = null,
+    linesLocked = false,
     items,
     vendors,
     taxClasses,
@@ -277,6 +285,8 @@
     ontypechange?: (type: InventoryType) => void;
     /** Item on edit: it can not be inside a box or on an assembly. */
     selfItemId?: number | null;
+    /** Assembly Contents read-only (see LINES_HELD). */
+    linesLocked?: boolean;
     items: Item[];
     vendors: Vendor[];
     taxClasses: TaxClass[];
@@ -607,58 +617,64 @@
             </tr>
           </thead>
           <tbody>
-            <tr class="add-row">
-              <td colspan="2" class="add-picker">
-                <Combobox
-                  ariaLabel="Item to add"
-                  placeholder="Add an item…"
-                  options={lineOptions}
-                  bind:value={newLine}
-                />
-              </td>
-              <td>
-                <input
-                  class="form-input qty-input qty-input-sm"
-                  type="number"
-                  min="1"
-                  step="1"
-                  aria-label="Quantity to add"
-                  aria-invalid={lineQuantityError(newQuantity) !== null}
-                  bind:value={newQuantity}
-                  onkeydown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      addLine();
-                    }
-                  }}
-                />
-              </td>
-              <td></td>
-              <td></td>
-              <td></td>
-              <td class="c-action">
-                <button
-                  type="button"
-                  class="btn btn-secondary btn-sm"
-                  disabled={!canAdd}
-                  onclick={addLine}>Add</button
-                >
-              </td>
-            </tr>
-            {#each values.lines as line (line.itemId)}
-              <tr>
-                <td><span class="cell-primary-text">{line.name}</span></td>
-                <td class="cell-sub-text">{line.sku?.trim() || "—"}</td>
+            {#if !linesLocked}
+              <tr class="add-row">
+                <td colspan="2" class="add-picker">
+                  <Combobox
+                    ariaLabel="Item to add"
+                    placeholder="Add an item…"
+                    options={lineOptions}
+                    bind:value={newLine}
+                  />
+                </td>
                 <td>
                   <input
                     class="form-input qty-input qty-input-sm"
                     type="number"
                     min="1"
                     step="1"
-                    aria-label="Quantity of {line.name}"
-                    aria-invalid={lineQuantityError(line.quantity) !== null}
-                    bind:value={line.quantity}
+                    aria-label="Quantity to add"
+                    aria-invalid={lineQuantityError(newQuantity) !== null}
+                    bind:value={newQuantity}
+                    onkeydown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        addLine();
+                      }
+                    }}
                   />
+                </td>
+                <td></td>
+                <td></td>
+                <td></td>
+                <td class="c-action">
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    disabled={!canAdd}
+                    onclick={addLine}>Add</button
+                  >
+                </td>
+              </tr>
+            {/if}
+            {#each values.lines as line (line.itemId)}
+              <tr>
+                <td><span class="cell-primary-text">{line.name}</span></td>
+                <td class="cell-sub-text">{line.sku?.trim() || "—"}</td>
+                <td class={{ "qty-text": linesLocked }}>
+                  {#if linesLocked}
+                    {line.quantity}
+                  {:else}
+                    <input
+                      class="form-input qty-input qty-input-sm"
+                      type="number"
+                      min="1"
+                      step="1"
+                      aria-label="Quantity of {line.name}"
+                      aria-invalid={lineQuantityError(line.quantity) !== null}
+                      bind:value={line.quantity}
+                    />
+                  {/if}
                 </td>
                 <td class="cell-money">{formatMoney(line.price ?? 0)}</td>
                 <td class="cell-money">{formatMoney(line.cost ?? 0)}</td>
@@ -666,14 +682,16 @@
                   {formatMoney((line.price ?? 0) * (num(line.quantity) ?? 0))}
                 </td>
                 <td class="c-action">
-                  <button
-                    type="button"
-                    class="icon-btn icon-btn-ghost icon-btn-xs"
-                    aria-label="Remove {line.name}"
-                    onclick={() => removeLine(line)}
-                  >
-                    <Icon name="close" size="sm" />
-                  </button>
+                  {#if !linesLocked}
+                    <button
+                      type="button"
+                      class="icon-btn icon-btn-ghost icon-btn-xs"
+                      aria-label="Remove {line.name}"
+                      onclick={() => removeLine(line)}
+                    >
+                      <Icon name="close" size="sm" />
+                    </button>
+                  {/if}
                 </td>
               </tr>
             {:else}
@@ -831,6 +849,10 @@
 
   .qty-input {
     text-align: right;
+  }
+  .qty-text {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
   }
   .qty-input-sm {
     width: var(--field-qty-width);

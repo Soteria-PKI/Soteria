@@ -3,6 +3,7 @@
 
 use super::complete_assembly::{self, CompleteAssemblyInput};
 use super::complete_service::{in_transaction, open, sql};
+use super::complete_service_order::orders_holding_assembly;
 use super::crud_tables::{Item, ItemBox};
 use crate::backend::db::service_migration::STATUS_VERSION;
 use rusqlite::{Connection, OptionalExtension};
@@ -50,6 +51,9 @@ pub struct InventoryUsage {
   /// Assemblies with a line of this item.
   assemblies: i64,
   sales: i64,
+  /// Service orders "En cours" with a line of this assembly: while there are
+  /// any, its item lines cannot change. Part of `service_orders`.
+  orders_holding_stock: i64,
 }
 
 /// Counts what uses record `id` of type `kind`. An unknown id gives 0 counts.
@@ -94,6 +98,9 @@ pub(crate) fn usage(
     usage.boxes = count("SELECT COUNT(*) FROM item_box WHERE contained_item_id = ?1")?;
     usage.assemblies =
       count("SELECT COUNT(DISTINCT assembly_id) FROM junc_assembly_item WHERE item_id = ?1")?;
+  }
+  if kind == InventoryType::Assembly {
+    usage.orders_holding_stock = orders_holding_assembly(connection, id)?;
   }
   usage.sales = count(&format!("SELECT COUNT(*) FROM sale WHERE {table}_id = ?1"))?;
   Ok(usage)
@@ -443,6 +450,21 @@ mod tests {
     assert_eq!(usage(&connection, Labour, 1).unwrap().service_orders, 1);
     assert_eq!(usage(&connection, Assembly, 1).unwrap().service_orders, 1);
     assert!(unused(&connection, ItemBox, 1));
+  }
+
+  #[test]
+  fn counts_orders_in_progress_that_hold_assembly_stock() {
+    let connection = database();
+    run(
+      &connection,
+      "INSERT INTO service_order (id, date_created, status_id)
+         VALUES (3, '2026-01-03', 2), (4, '2026-01-04', 3);
+       INSERT INTO junc_service_order_assembly (service_order_id, assembly_id)
+         VALUES (1, 1), (3, 1), (4, 1);",
+    );
+    let kit = usage(&connection, Assembly, 1).unwrap();
+    // Waiting order 1 and finished order 4 move no stock any more.
+    assert_eq!((kit.service_orders, kit.orders_holding_stock), (3, 1));
   }
 
   #[test]

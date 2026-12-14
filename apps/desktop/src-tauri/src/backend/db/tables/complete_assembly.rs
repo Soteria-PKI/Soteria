@@ -4,8 +4,12 @@
 //! `assembly.price` empty = calculated price (sum of current item price ×
 //! quantity); a value = manual price. `assembly.cost` = sum of item cost ×
 //! quantity, written at each save.
+//!
+//! Lines cannot change while an "En cours" service order uses an assembly:
+//! stock that order holds is calculated from current lines.
 
 use super::complete_service::{in_transaction, open, sql};
+use super::complete_service_order::orders_holding_assembly;
 use super::crud_tables::{Assembly, Item};
 use super::inventory::{InventoryType, check_sku_free};
 use rusqlite::{Connection, OptionalExtension, Row};
@@ -208,6 +212,11 @@ fn update(connection: &Connection, input: CompleteAssemblyInput) -> Result<(), S
     &input.assembly.sku,
     Some((InventoryType::Assembly, id)),
   )?;
+  if lines_change(connection, id, &input.items)?
+    && sql(orders_holding_assembly(connection, id))? > 0
+  {
+    return Err(LINES_HELD.into());
+  }
   let mut assembly = input.assembly;
   assembly.sku = assembly.sku.map(|sku| sku.trim().to_string());
   sql(assembly.update(connection))?;
@@ -217,6 +226,37 @@ fn update(connection: &Connection, input: CompleteAssemblyInput) -> Result<(), S
   ))?;
   write_lines(connection, id, &input.items)?;
   write_cost(connection, id)
+}
+
+/// Error of a line change while a service order holds stock of an assembly.
+pub(crate) const LINES_HELD: &str =
+  "Finish or return the service orders that use this assembly to change its items.";
+
+/// Whether `lines` differ from stored lines of assembly `id`. Order of lines
+/// does not count; a stored line without quantity counts once.
+fn lines_change(
+  connection: &Connection,
+  id: i64,
+  lines: &[AssemblyLineInput],
+) -> Result<bool, String> {
+  let mut stored: Vec<(i64, i64)> = sql(
+    connection
+      .prepare(
+        "SELECT item_id, COALESCE(quantity, 1) FROM junc_assembly_item WHERE assembly_id = ?1",
+      )
+      .and_then(|mut statement| {
+        statement
+          .query_map((id,), |row| Ok((row.get(0)?, row.get(1)?)))?
+          .collect()
+      }),
+  )?;
+  let mut sent: Vec<(i64, i64)> = lines
+    .iter()
+    .map(|line| (line.item_id, line.quantity))
+    .collect();
+  stored.sort();
+  sent.sort();
+  Ok(stored != sent)
 }
 
 /// Rejects an empty name or SKU, a manual price below 0, a line quantity below
@@ -401,6 +441,46 @@ mod tests {
     again.assembly.id = id;
     update(&connection, again).unwrap();
     assert!(close(one(&connection, id).assembly.cost.unwrap(), 3.0));
+  }
+
+  #[test]
+  fn refuses_line_change_while_an_order_holds_stock() {
+    let connection = database();
+    let id = create(&connection, input(vec![line(1, 2), line(2, 4)]), None).unwrap();
+    connection
+      .execute_batch(&format!(
+        "INSERT INTO service_order (id, date_created, status_id) VALUES (1, '2026-01-01', 2);
+         INSERT INTO junc_service_order_assembly (service_order_id, assembly_id, quantity)
+           VALUES (1, {id}, 1);"
+      ))
+      .unwrap();
+    let lines = |id: i64| -> Vec<(i64, i64)> {
+      one(&connection, id)
+        .items
+        .iter()
+        .map(|l| (l.item.id, l.quantity))
+        .collect()
+    };
+    let edit = |items: Vec<AssemblyLineInput>| {
+      let mut changed = input(items);
+      changed.assembly.id = id;
+      changed.assembly.name = "Renamed kit".into();
+      update(&connection, changed)
+    };
+
+    assert_eq!(edit(vec![line(1, 3), line(2, 4)]).unwrap_err(), LINES_HELD);
+    assert_eq!(edit(vec![line(1, 2)]).unwrap_err(), LINES_HELD);
+    assert_eq!(lines(id), vec![(2, 4), (1, 2)]);
+    // Same lines in another order: other fields save.
+    edit(vec![line(2, 4), line(1, 2)]).unwrap();
+    assert_eq!(one(&connection, id).assembly.name, "Renamed kit");
+
+    // Finished order keeps its stock for good, so lines can change.
+    connection
+      .execute("UPDATE service_order SET status_id = 3 WHERE id = 1", ())
+      .unwrap();
+    edit(vec![line(1, 1)]).unwrap();
+    assert_eq!(lines(id), vec![(1, 1)]);
   }
 
   #[test]

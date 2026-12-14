@@ -20,4 +20,9 @@ boxes: number,
 /**
  * Assemblies with a line of this item.
  */
-assemblies: number, sales: number, };
+assemblies: number, sales: number, 
+/**
+ * Service orders "En cours" with a line of this assembly: while there are
+ * any, its item lines cannot change. Part of `service_orders`.
+ */
+ordersHoldingStock: number, };

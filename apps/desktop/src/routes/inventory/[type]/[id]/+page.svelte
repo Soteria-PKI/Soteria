@@ -8,6 +8,7 @@
     checkSku,
     type InventoryValues,
     isValid,
+    LINES_HELD,
     SKU_IN_USE,
     snapshot,
     toAssemblyInput,
@@ -187,6 +188,12 @@
   const typeOptions = $derived(
     loaded && loaded.type !== "labour" && !inUse ? MOVABLE : null,
   );
+  // Stock that an "En cours" order holds comes from current assembly lines.
+  const linesLocked = $derived(
+    !!loaded &&
+      loaded.type === "assembly" &&
+      loaded.usage.ordersHoldingStock > 0,
+  );
 
   const plural = (count: number, word: string) =>
     `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -317,6 +324,9 @@
   {#if usedIn}
     <Banner tone="info"><p>{usedIn}</p></Banner>
   {/if}
+  {#if linesLocked}
+    <Banner tone="info"><p>{LINES_HELD}</p></Banner>
+  {/if}
 {/snippet}
 
 <section class="inventory-edit">
@@ -341,6 +351,7 @@
       {typeOptions}
       ontypechange={(next) => (chosenType = next)}
       selfItemId={loaded.type === "item" ? loaded.id : null}
+      {linesLocked}
       {items}
       {vendors}
       {taxClasses}

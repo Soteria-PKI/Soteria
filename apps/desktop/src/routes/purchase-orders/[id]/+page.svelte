@@ -1044,7 +1044,10 @@
                 options={vendorOptions}
                 value={draft.vendorId}
                 onchange={(v) => {
-                  if (draft) draft.vendorId = v === null ? null : Number(v);
+                  if (!draft) return;
+                  draft.vendorId = v === null ? null : Number(v);
+                  // Default cost of add row follows link to new vendor.
+                  pickLine(newLine);
                 }}
               />
             </dd>

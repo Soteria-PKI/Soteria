@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { page } from "$app/state";
   import { invoke } from "@tauri-apps/api/core";
   import AppointmentDetails from "$lib/components/AppointmentDetails.svelte";
   import AppointmentPopover from "$lib/components/AppointmentPopover.svelte";
@@ -12,16 +13,19 @@
     byDateTime,
     dayLabel,
     monthLabel,
+    orderHref,
     parseIso,
     toIso,
+    viewFromQuery,
     weekLabel,
+    type AppointmentsView,
   } from "$lib/appointments";
   import { fuzzyFilter } from "$lib/fuzzy";
+  import { rowClick, rowKey } from "$lib/rowLink";
   import type { AppointmentRow } from "$lib/types/AppointmentRow";
   import MonthView from "./MonthView.svelte";
   import WeekView from "./WeekView.svelte";
 
-  type View = "list" | "month" | "week";
   type Filter = "upcoming" | "past" | "all";
   type SortKey = "date" | "time";
 
@@ -38,13 +42,13 @@
     key: "date",
     ascending: true,
   });
-  let view = $state<View>("list");
+  let view = $state<AppointmentsView>("list");
   /** A date in shown month or week. */
   let anchor = $state(today);
   let selected = $state<{ row: AppointmentRow; box: DOMRect } | null>(null);
 
   // Last view is a convenience only: storage can be missing or blocked.
-  function setView(next: View) {
+  function setView(next: AppointmentsView) {
     view = next;
     selected = null;
     try {
@@ -61,6 +65,10 @@
     } catch {
       // Start in list view.
     }
+    // Back link of a service order opened here gives view and period.
+    const back = viewFromQuery(page.url.searchParams);
+    if (back.view) view = back.view;
+    if (back.date) anchor = back.date;
     try {
       rows = await invoke<AppointmentRow[]>("read_appointments");
     } catch (e) {
@@ -199,33 +207,7 @@
   <h1 class="visually-hidden">Appointments</h1>
 
   <div class="page-toolbar">
-    <div class="status-filter-bar" role="group" aria-label="View">
-      <button
-        type="button"
-        class={["filter-btn", { active: view === "list" }]}
-        onclick={() => setView("list")}>List</button
-      >
-      <button
-        type="button"
-        class={["filter-btn", { active: view !== "list" }]}
-        onclick={() => view === "list" && setView("month")}>Calendar</button
-      >
-    </div>
-
     {#if view !== "list"}
-      <div class="status-filter-bar" role="group" aria-label="Calendar view">
-        <button
-          type="button"
-          class={["filter-btn", { active: view === "month" }]}
-          onclick={() => setView("month")}>Month</button
-        >
-        <button
-          type="button"
-          class={["filter-btn", { active: view === "week" }]}
-          onclick={() => setView("week")}>Week</button
-        >
-      </div>
-
       <h2 class="period-label">
         {view === "week" ? weekLabel(anchor) : monthLabel(anchor)}
       </h2>
@@ -250,6 +232,34 @@
           class="btn btn-secondary btn-sm btn-icon-only"
           aria-label={view === "week" ? "Next week" : "Next month"}
           onclick={() => step(1)}><Icon name="chevron-right" /></button
+        >
+      </div>
+    {/if}
+
+    <div class="status-filter-bar" role="group" aria-label="View">
+      <button
+        type="button"
+        class={["filter-btn", { active: view === "list" }]}
+        onclick={() => setView("list")}>List</button
+      >
+      <button
+        type="button"
+        class={["filter-btn", { active: view !== "list" }]}
+        onclick={() => view === "list" && setView("month")}>Calendar</button
+      >
+    </div>
+
+    {#if view !== "list"}
+      <div class="status-filter-bar" role="group" aria-label="Calendar view">
+        <button
+          type="button"
+          class={["filter-btn", { active: view === "month" }]}
+          onclick={() => setView("month")}>Month</button
+        >
+        <button
+          type="button"
+          class={["filter-btn", { active: view === "week" }]}
+          onclick={() => setView("week")}>Week</button
         >
       </div>
     {:else}
@@ -314,7 +324,17 @@
 
           <tbody>
             {#each visible as r (r.appointment.id)}
-              <tr>
+              <!-- Appointment has no page of its own: row opens its order -->
+              {@const href =
+                r.appointment.serviceOrderId === null
+                  ? null
+                  : orderHref(r.appointment.serviceOrderId, "list", anchor)}
+              <tr
+                class={{ "row-clickable": href }}
+                tabindex={href ? 0 : undefined}
+                onclick={(e) => href && rowClick(e, href)}
+                onkeydown={(e) => href && rowKey(e, href)}
+              >
                 <td>{appointmentNumber(r)}</td>
                 <td>
                   <span class="cell-primary-text">
@@ -326,10 +346,8 @@
                 <td>{r.serviceName ?? "—"}</td>
                 <td>{r.appointment.dateTaken}</td>
                 <td>
-                  {#if r.appointment.serviceOrderId !== null}
-                    <a
-                      class="order-link"
-                      href="/ServiceOrder/Edit?id={r.appointment.serviceOrderId}"
+                  {#if href}
+                    <a class="order-link" {href}
                       >SO #{r.appointment.serviceOrderId}</a
                     >
                   {:else}
@@ -388,6 +406,8 @@
   <AppointmentPopover
     row={selected.row}
     anchor={selected.box}
+    {view}
+    date={anchor}
     onclose={() => (selected = null)}
   />
 {/if}

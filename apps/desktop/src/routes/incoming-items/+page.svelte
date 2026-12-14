@@ -4,6 +4,7 @@
   import Banner from "$lib/components/Banner.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import { fuzzyFilter } from "$lib/fuzzy";
+  import { rowClick, rowKey } from "$lib/rowLink";
   import { tabCounts } from "$lib/helper/listCounts";
   import {
     arrivalText,
@@ -151,7 +152,16 @@
         <tbody>
           {#each visible as incoming (incoming.key)}
             {@const variant = stateVariant[incoming.state]}
-            <tr class="row-status-{variant}">
+            {@const href =
+              incoming.orderId === null
+                ? null
+                : `/purchase-orders/${incoming.orderId}`}
+            <tr
+              class={[`row-status-${variant}`, { "row-clickable": href }]}
+              tabindex={href ? 0 : undefined}
+              onclick={(e) => href && rowClick(e, href)}
+              onkeydown={(e) => href && rowKey(e, href)}
+            >
               <td>
                 <span class="cell-primary-text">{incoming.productName}</span>
                 <span class="cell-sub-text">

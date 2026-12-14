@@ -6,6 +6,7 @@
   import Icon from "$lib/components/Icon.svelte";
   import PublishDialog from "$lib/components/PublishDialog.svelte";
   import { fuzzyFilter } from "$lib/fuzzy";
+  import { rowClick, rowKey } from "$lib/rowLink";
   import {
     finalPrice,
     formatDuration,
@@ -104,7 +105,8 @@
     }
   }
 
-  const open = (s: CompleteService) => goto(`/services/${s.service.id}`);
+  const serviceHref = (s: CompleteService) => `/services/${s.service.id}`;
+  const open = (s: CompleteService) => goto(serviceHref(s));
 </script>
 
 <section class="services-screen page-scroll">
@@ -177,8 +179,10 @@
           <tbody>
             {#each visible as { s, state } (s.service.id)}
               <tr
-                class={["service-row", { "row-muted": state === "archived" }]}
-                onclick={() => open(s)}
+                class={["row-clickable", { "row-muted": state === "archived" }]}
+                tabindex="0"
+                onclick={(e) => rowClick(e, serviceHref(s))}
+                onkeydown={(e) => rowKey(e, serviceHref(s))}
               >
                 <td><span class="cell-primary-text">{s.service.name}</span></td>
                 <td>{categoryName(s.service.categoryId)}</td>
@@ -294,10 +298,6 @@
   .col-action {
     width: var(--table-col-money-width);
     text-align: right;
-  }
-
-  .service-row {
-    cursor: pointer;
   }
 
   /* Empty state or load error alone in rows (G14) */

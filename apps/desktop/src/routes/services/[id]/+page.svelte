@@ -790,9 +790,9 @@
 {/if}
 
 <style>
-  /* Page shell detail-with-panel */
+  /* Page shell detail-with-panel at full page width, as list pages */
   .service-screen {
-    padding: var(--layout-page-padding);
+    padding: var(--layout-page-padding) var(--layout-page-gutter);
     display: flex;
     flex-direction: column;
     gap: var(--space-16);
@@ -823,10 +823,11 @@
     gap: var(--space-16);
     min-width: 0;
   }
-  /* Contents needs 6 fixed columns + name min (698) beside panel: sidebar
-     240 + padding 48 + scrollbar 12 + 698 + gap 16 + panel 280 = 1294.
-     Narrower window: Price panel goes under Contents, right-aligned. */
-  @media (max-width: 1299px) {
+  /* Contents beside panel: 6 fixed columns (608) + name of md column width
+     (160): sidebar 240 + gutters 32 + scrollbar 12 + 768 + gap 16 + panel
+     280 = 1348. Same breakpoint as assembly (1372). Narrower window: Price
+     panel goes under Contents, right-aligned. */
+  @media (max-width: 1379px) {
     .service-body {
       grid-template-columns: minmax(0, 1fr);
       grid-template-areas:

@@ -12,6 +12,7 @@
     statusVariantOf,
     takesStock,
   } from "$lib/serviceOrderStatus";
+  import { orderBackLink } from "$lib/appointments";
   import { soNotice } from "$lib/state/serviceOrderNotice.svelte";
   import Banner from "$lib/components/Banner.svelte";
   import Dialog from "$lib/components/Dialog.svelte";
@@ -166,6 +167,8 @@
 
   const idParam = $derived(page.url.searchParams.get("id"));
   const isNew = $derived(idParam === null);
+  // Opened from appointments: back link returns to that view and period.
+  const back = $derived(orderBackLink(page.url.searchParams));
 
   // Status of the saved order (not the one picked in the form). A finished
   // order is read-only.
@@ -663,22 +666,22 @@
   <div class="so-detail">
     {#if loading && !complete}
       <PageHeader
-        backHref="/ServiceOrder"
-        backLabel="Back to service orders"
+        backHref={back.href}
+        backLabel={back.label}
         showTitle={false}
       />
       <p class="empty-state">Loading…</p>
     {:else if error}
       <PageHeader
-        backHref="/ServiceOrder"
-        backLabel="Back to service orders"
+        backHref={back.href}
+        backLabel={back.label}
         showTitle={false}
       />
       <Banner tone="error">{error}</Banner>
     {:else if complete && order && draft}
       <PageHeader
-        backHref="/ServiceOrder"
-        backLabel="Back to service orders"
+        backHref={back.href}
+        backLabel={back.label}
         title={isNew ? "New service order" : `Service order #${order.id}`}
       >
         {#snippet status()}
@@ -1045,11 +1048,10 @@
   .so-screen {
     background: var(--bg-page);
   }
+  /* Page shell detail at full page width, as list pages */
   .so-detail {
     box-sizing: border-box;
     width: 100%;
-    max-width: var(--layout-detail-max-width);
-    margin: 0 auto;
     padding: var(--layout-page-padding) var(--layout-page-gutter);
     display: flex;
     flex-direction: column;
@@ -1066,13 +1068,23 @@
     min-width: 0;
   }
 
-  /* Form grid, inline layout: label column, then field */
+  /* Form grid, inline layout, 2 columns of label + field. Fields at least
+     field width (240): sidebar 240 + gutters 32 + scrollbar 12 + card
+     padding 32 + labels 240 + gaps 72 + fields 480 = 1108. Narrower
+     window: 1 column. */
   dl {
     display: grid;
-    grid-template-columns: var(--field-inline-label-width) 1fr;
+    grid-template-columns:
+      var(--field-inline-label-width) minmax(0, 1fr)
+      var(--field-inline-label-width) minmax(0, 1fr);
     align-items: center;
     gap: var(--space-12) var(--space-24);
     margin: 0;
+  }
+  @media (max-width: 1109px) {
+    dl {
+      grid-template-columns: var(--field-inline-label-width) minmax(0, 1fr);
+    }
   }
   dt,
   dd {

@@ -604,7 +604,7 @@
 
 <style>
   /* Page background, as SO edit and service detail; .page-scroll scrolls,
-     InventoryForm gives page shell padding and width. */
+     InventoryForm gives page shell padding (full page width). */
   .inventory-screen {
     background: var(--bg-page);
   }
@@ -613,8 +613,6 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-16);
-    max-width: var(--layout-detail-max-width);
-    margin: 0 auto;
     padding: var(--layout-page-padding) var(--layout-page-gutter);
   }
 

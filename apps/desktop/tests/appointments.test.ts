@@ -10,7 +10,10 @@ import {
   lanes,
   monthLabel,
   monthWeeks,
+  orderBackLink,
+  orderHref,
   timeRange,
+  viewFromQuery,
   weekDays,
   weekLabel,
 } from "../src/lib/appointments";
@@ -102,4 +105,36 @@ test("overlapping entries share width, others take full width", () => {
       { lane: 0, lanes: 1 },
     ],
   );
+});
+
+test("service order opened from a calendar goes back to that view", () => {
+  const href = orderHref(7, "week", "2026-12-14");
+  assert.equal(
+    href,
+    "/ServiceOrder/Edit?id=7&from=appointments&view=week&date=2026-12-14",
+  );
+  const params = new URL(href, "http://app").searchParams;
+  assert.deepEqual(orderBackLink(params), {
+    href: "/appointments?view=week&date=2026-12-14",
+    label: "Back to appointments",
+  });
+  assert.deepEqual(viewFromQuery(params), {
+    view: "week",
+    date: "2026-12-14",
+  });
+});
+
+test("service order without origin goes back to service orders", () => {
+  assert.deepEqual(orderBackLink(new URLSearchParams("id=7")), {
+    href: "/ServiceOrder",
+    label: "Back to service orders",
+  });
+});
+
+test("wrong view or date in URL is ignored", () => {
+  const params = new URLSearchParams(
+    "from=appointments&view=year&date=14-12-2026",
+  );
+  assert.deepEqual(viewFromQuery(params), { view: null, date: null });
+  assert.equal(orderBackLink(params).href, "/appointments?view=list");
 });

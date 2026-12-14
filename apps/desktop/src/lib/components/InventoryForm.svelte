@@ -840,16 +840,15 @@
 </div>
 
 <style>
-  /* Page shell detail, as SO edit; detail-with-panel for assembly, as service
-     detail. Page gives scroll container and page background. */
+  /* Page shell detail at full page width, as list pages; detail-with-panel
+     for assembly, as service detail. Page gives scroll container and page
+     background. */
   .inv-body {
     box-sizing: border-box;
     display: flex;
     flex-direction: column;
     gap: var(--space-16);
     width: 100%;
-    max-width: var(--layout-detail-max-width);
-    margin: 0 auto;
     padding: var(--layout-page-padding) var(--layout-page-gutter);
   }
   .inv-top,
@@ -859,7 +858,7 @@
     gap: var(--space-16);
     min-width: 0;
   }
-  /* Header and Banners over main column; Price panel top = first card top */
+  /* Header and Banners over main column; panel top = first card top */
   .with-panel {
     display: grid;
     grid-template-columns: minmax(0, 1fr) var(--layout-side-panel-width);
@@ -867,8 +866,6 @@
       "top ."
       "main panel";
     align-items: start;
-    max-width: none;
-    padding: var(--layout-page-padding);
   }
   .with-panel .inv-top {
     grid-area: top;
@@ -876,10 +873,11 @@
   .with-panel .inv-main {
     grid-area: main;
   }
-  /* Contents needs 6 fixed columns + name min (722) beside panel: sidebar
-     240 + padding 32 + scrollbar 12 + 722 + gap 16 + panel 280 = 1302.
-     Narrower window: Price panel goes under Contents, right-aligned. */
-  @media (max-width: 1309px) {
+  /* Contents beside panel: 6 fixed columns (632) + name of md column width
+     (160): sidebar 240 + gutters 32 + scrollbar 12 + 792 + gap 16 + panel
+     280 = 1372. Narrower window: Price panel goes under Contents,
+     right-aligned. */
+  @media (max-width: 1379px) {
     .with-panel {
       grid-template-columns: minmax(0, 1fr);
       grid-template-areas:
@@ -900,15 +898,19 @@
     align-items: flex-start;
     gap: var(--space-12);
   }
+  /* Fields grow up to 2 field widths (fill: 3), so a short row on a wide
+     page leaves space at its end instead of one very wide field */
   .field {
     display: flex;
     flex-direction: column;
     gap: var(--space-6);
     flex: 1 1 var(--table-col-md-width);
     min-width: 0;
+    max-width: calc(2 * var(--field-width));
   }
   .field-fill {
     flex: 2 1 var(--field-width);
+    max-width: calc(3 * var(--field-width));
   }
   .field-type {
     flex: 0 0 var(--table-col-md-width);
@@ -971,6 +973,9 @@
   }
   .price-panel .card-title {
     margin: 0;
+  }
+  .price-panel .field {
+    flex: none;
   }
   .price-rows {
     margin: 0;

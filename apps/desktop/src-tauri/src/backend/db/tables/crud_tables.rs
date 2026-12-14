@@ -54,32 +54,6 @@ define_table_crud! {
     title: Option<String>,
   }
 
-  pub struct Item {
-    pub(crate) sku: Option<String>,
-    pub(crate) name: String,
-    pub(crate) cost: Option<f64>,
-    pub(crate) price: Option<f64>,
-    pub(crate) quantity: Option<i64>,
-    pub(crate) discount_id: Option<i64>,
-    pub(crate) tax_class_id: Option<i64>,
-    /// Low-stock threshold; empty = none.
-    pub(crate) low_stock_at: Option<i64>,
-  }
-
-  pub struct ItemBox {
-    pub(crate) sku: Option<String>,
-    pub(crate) name: String,
-    pub(crate) cost: Option<f64>,
-    pub(crate) price: Option<f64>,
-    pub(crate) quantity: Option<i64>,
-    pub(crate) contained_item_id: Option<i64>,
-    pub(crate) contained_quantity: Option<i64>,
-    pub(crate) discount_id: Option<i64>,
-    pub(crate) tax_class_id: Option<i64>,
-    /// Low-stock threshold; empty = none.
-    pub(crate) low_stock_at: Option<i64>,
-  }
-
   pub struct Labour {
     pub(crate) sku: Option<String>,
     pub(crate) name: String,
@@ -155,10 +129,6 @@ define_table_crud! {
     amount: i64,
   }
 
-  pub struct Vendor {
-    name: String
-  }
-
   // Link tables (SS-253). A link with 2 ids is unique: a second row with the
   // same 2 ids is refused. Tag links can have a NULL id, and the UNIQUE rule
   // does not check a row with NULL, so those rows can repeat.
@@ -183,6 +153,51 @@ define_table_crud! {
     item_id: Option<i64>,
   }
 
+}
+
+pub use no_delete::{Item, ItemBox, Vendor};
+
+/// Tables that frontend can create, read and update but not delete: `lib.rs`
+/// registers no `delete_` command for them (SS-259). Other rows link to them
+/// (order and service lines, vendor links, box contents), so a plain delete
+/// fails with a foreign key error. Removal is a later story.
+pub mod no_delete {
+  // The macro also makes a delete command. No code uses it.
+  #![allow(dead_code)]
+
+  use crate::define_table_crud;
+
+  define_table_crud! {
+    pub struct Item {
+      pub(crate) sku: Option<String>,
+      pub(crate) name: String,
+      pub(crate) cost: Option<f64>,
+      pub(crate) price: Option<f64>,
+      pub(crate) quantity: Option<i64>,
+      pub(crate) discount_id: Option<i64>,
+      pub(crate) tax_class_id: Option<i64>,
+      /// Low-stock threshold; empty = none.
+      pub(crate) low_stock_at: Option<i64>,
+    }
+
+    pub struct ItemBox {
+      pub(crate) sku: Option<String>,
+      pub(crate) name: String,
+      pub(crate) cost: Option<f64>,
+      pub(crate) price: Option<f64>,
+      pub(crate) quantity: Option<i64>,
+      pub(crate) contained_item_id: Option<i64>,
+      pub(crate) contained_quantity: Option<i64>,
+      pub(crate) discount_id: Option<i64>,
+      pub(crate) tax_class_id: Option<i64>,
+      /// Low-stock threshold; empty = none.
+      pub(crate) low_stock_at: Option<i64>,
+    }
+
+    pub struct Vendor {
+      name: String
+    }
+  }
 }
 
 /// Tables that the frontend can only read: `lib.rs` registers only their

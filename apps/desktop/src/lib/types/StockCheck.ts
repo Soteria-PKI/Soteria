@@ -24,7 +24,12 @@ export type StockCheck = {
    */
   build: number;
   /**
-   * Missing kit: items short for `build` kits. Empty: "Build N" is possible.
+   * Missing kit: items short for `build` kits.
    */
   buildShort: Array<ShortItem>;
+  /**
+   * Missing kit: assembly has no items, so it can't be built. "Build N" is
+   * possible only when this is false and no item is short.
+   */
+  recipeEmpty: boolean;
 };

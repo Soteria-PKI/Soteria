@@ -390,8 +390,11 @@ pub struct StockCheck {
   kits: Vec<KitOption>,
   /// Missing kit: kits to build (= `missing`).
   build: i64,
-  /// Missing kit: items short for `build` kits. Empty: "Build N" is possible.
+  /// Missing kit: items short for `build` kits.
   build_short: Vec<ShortItem>,
+  /// Missing kit: assembly has no items, so it can't be built. "Build N" is
+  /// possible only when this is false and no item is short.
+  recipe_empty: bool,
 }
 
 /// Checks stock for a new line of `quantity` × item or assembly `id`, before
@@ -426,6 +429,7 @@ fn check_stock(
     kits: Vec::new(),
     build: 0,
     build_short: Vec::new(),
+    recipe_empty: false,
   };
   if missing == 0 {
     return Ok(check);
@@ -433,8 +437,10 @@ fn check_stock(
   match kind {
     StockKind::Item => check.kits = kits_with_item(connection, id, missing)?,
     StockKind::Assembly => {
+      let parts = parts(connection, id)?;
       check.build = missing;
-      check.build_short = short_parts(&parts(connection, id)?, missing)
+      check.recipe_empty = parts.is_empty();
+      check.build_short = short_parts(&parts, missing)
         .into_iter()
         .map(|(part, needed)| ShortItem {
           item_id: part.item_id,
@@ -1007,6 +1013,7 @@ mod tests {
     assert_eq!((short.stock, short.missing, short.build), (2, 3, 3));
     assert!(short.build_short.is_empty());
     assert!(short.kits.is_empty());
+    assert!(!short.recipe_empty);
 
     let connection = with_kits();
     connection
@@ -1030,5 +1037,21 @@ mod tests {
         stock: 10,
       }]
     );
+  }
+
+  #[test]
+  fn check_line_stock_flags_kit_with_no_items() {
+    // "Zero kit" (7) loses its only item: no "Build N" for it.
+    let connection = with_kits();
+    connection
+      .execute("DELETE FROM junc_assembly_item WHERE assembly_id = 7", ())
+      .unwrap();
+    let empty = check_stock(&connection, StockKind::Assembly, 7, 2).unwrap();
+    assert_eq!((empty.missing, empty.build), (2, 2));
+    assert!(empty.recipe_empty);
+    assert!(empty.build_short.is_empty());
+    // Enough stock: no check of recipe.
+    let enough = check_stock(&connection, StockKind::Assembly, 2, 1).unwrap();
+    assert!(!enough.recipe_empty);
   }
 }

@@ -859,16 +859,19 @@
     gap: var(--space-16);
     min-width: 0;
   }
-  /* Header and Banners over main column; Price panel top = first card top */
+  /* Main column at detail width with Price panel beside it, both centred.
+     Header and Banners over main column; panel top = first card top. */
   .with-panel {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) var(--layout-side-panel-width);
+    grid-template-columns:
+      minmax(0, var(--layout-detail-max-width))
+      var(--layout-side-panel-width);
     grid-template-areas:
       "top ."
       "main panel";
+    justify-content: center;
     align-items: start;
     max-width: none;
-    padding: var(--layout-page-padding);
   }
   .with-panel .inv-top {
     grid-area: top;
@@ -876,12 +879,12 @@
   .with-panel .inv-main {
     grid-area: main;
   }
-  /* Contents needs 6 fixed columns + name min (722) beside panel: sidebar
-     240 + padding 32 + scrollbar 12 + 722 + gap 16 + panel 280 = 1302.
-     Narrower window: Price panel goes under Contents, right-aligned. */
-  @media (max-width: 1309px) {
+  /* Sidebar 240 + gutters 32 + scrollbar 12 + main 720 + gap 16 + panel
+     280 = 1300. Narrower window: Price panel goes under Contents,
+     right-aligned. Contents: 6 fixed columns (632) + name (86) in 720. */
+  @media (max-width: 1299px) {
     .with-panel {
-      grid-template-columns: minmax(0, 1fr);
+      grid-template-columns: minmax(0, var(--layout-detail-max-width));
       grid-template-areas:
         "top"
         "main"

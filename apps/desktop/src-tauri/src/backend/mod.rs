@@ -38,6 +38,9 @@ pub mod db {
     /// Services with their lines, versions, and calculated prices.
     pub mod complete_service;
 
+    /// Assemblies with their item lines, calculated and effective prices.
+    pub mod complete_assembly;
+
     /// Approved appointments and their automatic service orders.
     pub mod complete_appointment;
 

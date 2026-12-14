@@ -62,7 +62,6 @@ define_table_crud! {
     pub(crate) quantity: Option<i64>,
     pub(crate) discount_id: Option<i64>,
     pub(crate) tax_class_id: Option<i64>,
-    pub(crate) vendor_id: Option<i64>,
     /// Low-stock threshold; empty = none.
     pub(crate) low_stock_at: Option<i64>,
   }
@@ -77,7 +76,6 @@ define_table_crud! {
     pub(crate) contained_quantity: Option<i64>,
     pub(crate) discount_id: Option<i64>,
     pub(crate) tax_class_id: Option<i64>,
-    pub(crate) vendor_id: Option<i64>,
     /// Low-stock threshold; empty = none.
     pub(crate) low_stock_at: Option<i64>,
   }
@@ -276,6 +274,28 @@ pub mod read_only {
       service_order_id: i64,
       assembly_id: i64,
       quantity: i64,
+    }
+
+    /// Vendor link of an item (SS-259). Only `set_vendor_links` writes it.
+    pub struct JuncItemVendor {
+      pub(crate) item_id: i64,
+      pub(crate) vendor_id: i64,
+      /// Cost of one unit from this vendor. Empty only on a link that migration
+      /// made from an item without cost.
+      pub(crate) cost: Option<f64>,
+      pub(crate) vendor_sku: Option<String>,
+      pub(crate) preferred: bool,
+    }
+
+    /// Vendor link of a box (SS-259). Only `set_vendor_links` writes it.
+    pub struct JuncItemBoxVendor {
+      pub(crate) item_box_id: i64,
+      pub(crate) vendor_id: i64,
+      /// Cost of one box from this vendor. Empty only on a link that migration
+      /// made from a box without cost.
+      pub(crate) cost: Option<f64>,
+      pub(crate) vendor_sku: Option<String>,
+      pub(crate) preferred: bool,
     }
   }
 

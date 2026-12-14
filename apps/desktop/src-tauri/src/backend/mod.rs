@@ -21,6 +21,9 @@ pub mod db {
   /// Migration of stock and low-stock threshold columns of the inventory.
   pub mod inventory_migration;
 
+  /// Vendor links from old `vendor_id` columns of items and boxes (SS-259).
+  pub mod vendor_migration;
+
   /// Table modules.
   pub mod tables {
     /// Table definitions.

@@ -59,18 +59,18 @@ VALUES
 (5, 'EMP-005', 'Marie Pelletier', '2026-02-20', 'marie@example.com', '514-555-0205', 'Service Advisor'); 
 
 --------------------------------------------------- -- ITEM --------------------------------------------------- 
-INSERT INTO item (id, sku, name, cost, price, quantity, discount_id, tax_class_id, vendor_id) 
+INSERT INTO item (id, sku, name, cost, price, quantity, discount_id, tax_class_id) 
 VALUES 
-(1, 'ITM-BRK-001', 'Ceramic Brake Pad Set', 55.00, 89.99, 24, 1, 2, 1),
-(2, 'ITM-OIL-001', 'Synthetic Motor Oil 5W30', 28.00, 49.99, 40, NULL, 2, 2),
-(3, 'ITM-FLT-001', 'Engine Air Filter', 18.00, 34.99, 18, NULL, 2, 3),
-(4, 'ITM-BAT-001', '12V Automotive Battery', 110.00, 179.99, 10, 3, 2, 4),
-(5, 'ITM-SPK-001', 'Iridium Spark Plug', 12.00, 24.99, 50, 2, 2, 5),
-(6, 'ITM-BRK-002', 'Front Brake Rotor', 48.00, 84.99, 12, NULL, 2, 1),
-(7, 'ITM-BRK-003', 'DOT 4 Brake Fluid 1L', 9.00, 17.99, 30, NULL, 2, 1),
-(8, 'ITM-OIL-002', 'Spin-On Oil Filter', 6.00, 12.99, 36, NULL, 2, 2),
-(9, 'ITM-BAT-002', 'Battery Terminal Kit', 7.50, 14.99, 15, NULL, 2, 4),
-(10, 'ITM-SPK-002', 'Ignition Coil Pack', 38.00, 69.99, 8, 2, 2, 5);
+(1, 'ITM-BRK-001', 'Ceramic Brake Pad Set', 55.00, 89.99, 24, 1, 2),
+(2, 'ITM-OIL-001', 'Synthetic Motor Oil 5W30', 28.00, 49.99, 40, NULL, 2),
+(3, 'ITM-FLT-001', 'Engine Air Filter', 18.00, 34.99, 18, NULL, 2),
+(4, 'ITM-BAT-001', '12V Automotive Battery', 110.00, 179.99, 10, 3, 2),
+(5, 'ITM-SPK-001', 'Iridium Spark Plug', 12.00, 24.99, 50, 2, 2),
+(6, 'ITM-BRK-002', 'Front Brake Rotor', 48.00, 84.99, 12, NULL, 2),
+(7, 'ITM-BRK-003', 'DOT 4 Brake Fluid 1L', 9.00, 17.99, 30, NULL, 2),
+(8, 'ITM-OIL-002', 'Spin-On Oil Filter', 6.00, 12.99, 36, NULL, 2),
+(9, 'ITM-BAT-002', 'Battery Terminal Kit', 7.50, 14.99, 15, NULL, 2),
+(10, 'ITM-SPK-002', 'Ignition Coil Pack', 38.00, 69.99, 8, 2, 2);
 
 --------------------------------------------------- -- LABOUR --------------------------------------------------- 
 INSERT INTO labour 
@@ -90,11 +90,11 @@ INSERT INTO assembly (id, sku, name, cost, price, discount_id, tax_class_id) VAL
 (5, 'ASM-ENG-002', 'Engine Tune-Up Kit', 90.00, 159.99, NULL, 1);
 
 --------------------------------------------------- -- BOX --------------------------------------------------- 
-INSERT INTO item_box (id, sku, name, cost, price, quantity, contained_item_id, contained_quantity, discount_id, tax_class_id, vendor_id) VALUES (1, 'BOX-BRK-001', 'Brake Pad 4-Pack', 200.00, 329.99, 5, 1, 4, 1, 1, 1),
-(2, 'BOX-OIL-001', 'Oil Change Bundle', 45.00, 79.99, 12, 2, 1, NULL, 1, 2),
-(3, 'BOX-FLT-001', 'Filter Maintenance Pack', 30.00, 59.99, 8, 3, 2, NULL, 1, 3),
-(4, 'BOX-BAT-001', 'Battery Service Pack', 125.00, 199.99, 4, 4, 1, 3, 1, 4),
-(5, 'BOX-SPK-001', 'Spark Plug 4-Pack', 45.00, 89.99, 10, 5, 4, 2, 1, 5);
+INSERT INTO item_box (id, sku, name, cost, price, quantity, contained_item_id, contained_quantity, discount_id, tax_class_id) VALUES (1, 'BOX-BRK-001', 'Brake Pad 4-Pack', 200.00, 329.99, 5, 1, 4, 1, 1),
+(2, 'BOX-OIL-001', 'Oil Change Bundle', 45.00, 79.99, 12, 2, 1, NULL, 1),
+(3, 'BOX-FLT-001', 'Filter Maintenance Pack', 30.00, 59.99, 8, 3, 2, NULL, 1),
+(4, 'BOX-BAT-001', 'Battery Service Pack', 125.00, 199.99, 4, 4, 1, 3, 1),
+(5, 'BOX-SPK-001', 'Spark Plug 4-Pack', 45.00, 89.99, 10, 5, 4, 2, 1);
 
 --------------------------------------------------- -- ASSEMBLY / TAG -- Many-to-many --------------------------------------------------- 
 INSERT INTO junc_assembly_tag (tag_id, assembly_id) VALUES 
@@ -318,16 +318,16 @@ INSERT INTO customer (id, date_created, name, email, phone_number) VALUES
 (8, '2026-07-21', 'Léa Dubois', 'lea.dubois@example.com', NULL);
 
 -- No discount, no tax class, no vendor; low stock (2) and no stock (0).
-INSERT INTO item (id, sku, name, cost, price, quantity, discount_id, tax_class_id, vendor_id) VALUES
-(11, 'ITM-WIP-001', 'Wiper Blade Pair', 9.00, 24.99, 2, NULL, NULL, NULL),
-(12, 'ITM-CAB-001', 'Cabin Air Filter', 11.00, 29.99, 0, NULL, 2, 3);
+INSERT INTO item (id, sku, name, cost, price, quantity, discount_id, tax_class_id) VALUES
+(11, 'ITM-WIP-001', 'Wiper Blade Pair', 9.00, 24.99, 2, NULL, NULL),
+(12, 'ITM-CAB-001', 'Cabin Air Filter', 11.00, 29.99, 0, NULL, 2);
 INSERT INTO labour (id, sku, name, cost, price, duration, discount_id, tax_class_id) VALUES
 (6, 'LAB-TIR-001', 'Tire Rotation', 20.00, 49.99, 45, NULL, NULL);
 INSERT INTO assembly (id, sku, name, cost, price, discount_id, tax_class_id) VALUES
 (6, 'ASM-WIP-001', 'Wiper Service Kit', 20.00, 44.99, NULL, NULL);
 INSERT INTO junc_assembly_item (assembly_id, item_id, quantity) VALUES (6, 11, 1);
-INSERT INTO item_box (id, sku, name, cost, price, quantity, contained_item_id, contained_quantity, discount_id, tax_class_id, vendor_id) VALUES
-(6, 'BOX-WIP-001', 'Wiper Blade 5-Pack', 40.00, 99.99, 1, 11, 5, NULL, NULL, NULL);
+INSERT INTO item_box (id, sku, name, cost, price, quantity, contained_item_id, contained_quantity, discount_id, tax_class_id) VALUES
+(6, 'BOX-WIP-001', 'Wiper Blade 5-Pack', 40.00, 99.99, 1, 11, 5, NULL, NULL);
 
 -- Services in each state:
 -- 11 draft, never published (can be deleted).
@@ -438,8 +438,8 @@ UPDATE assembly SET quantity = 0, low_stock_at = 1 WHERE id = 3;
 -- orders. Draft 19 gets one line of each case: calculated price 69.99 +
 -- 2 × 17.99 + 0 + 0 + 35.98 = 141.95. Order 12 is "En attente" (1), so it
 -- holds no stock.
-INSERT INTO item (id, sku, name, cost, price, quantity, discount_id, tax_class_id, vendor_id) VALUES
-(13, 'ITM-GRS-001', 'Brake Caliper Grease', 4.00, NULL, 20, NULL, 2, 1);
+INSERT INTO item (id, sku, name, cost, price, quantity, discount_id, tax_class_id) VALUES
+(13, 'ITM-GRS-001', 'Brake Caliper Grease', 4.00, NULL, 20, NULL, 2);
 INSERT INTO labour (id, sku, name, cost, price, duration, discount_id, tax_class_id) VALUES
 (8, 'LAB-CHK-001', 'Courtesy Brake Check', 10.00, NULL, 15, NULL, 3);
 INSERT INTO assembly (id, sku, name, cost, price, discount_id, tax_class_id) VALUES
@@ -460,3 +460,28 @@ INSERT INTO junc_service_order_labour (service_order_id, labour_id, quantity) VA
 (12, 8, 1);
 INSERT INTO junc_service_order_assembly (service_order_id, assembly_id, quantity) VALUES
 (12, 7, 1);
+
+--------------------------------------------------- -- VENDOR LINKS (SS-259) ---------------------------------------------------
+-- One preferred link for each item and box that had a vendor, with its cost.
+-- Item 1 and box 1 have a second vendor, with a vendor SKU.
+INSERT INTO junc_item_vendor (item_id, vendor_id, cost, vendor_sku, preferred) VALUES
+(1, 1, 55.00, NULL, 1),
+(1, 2, 52.50, 'CAS-88213', 0),
+(2, 2, 28.00, NULL, 1),
+(3, 3, 18.00, NULL, 1),
+(4, 4, 110.00, NULL, 1),
+(5, 5, 12.00, NULL, 1),
+(6, 1, 48.00, NULL, 1),
+(7, 1, 9.00, NULL, 1),
+(8, 2, 6.00, NULL, 1),
+(9, 4, 7.50, NULL, 1),
+(10, 5, 38.00, NULL, 1),
+(12, 3, 11.00, NULL, 1),
+(13, 1, 4.00, NULL, 1);
+INSERT INTO junc_item_box_vendor (item_box_id, vendor_id, cost, vendor_sku, preferred) VALUES
+(1, 1, 200.00, NULL, 1),
+(1, 3, 195.00, 'QMP-BP4', 0),
+(2, 2, 45.00, NULL, 1),
+(3, 3, 30.00, NULL, 1),
+(4, 4, 125.00, NULL, 1),
+(5, 5, 45.00, NULL, 1);

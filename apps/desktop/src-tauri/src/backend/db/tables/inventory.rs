@@ -120,9 +120,10 @@ impl InventoryUsage {
 }
 
 /// A record in its new type, with the values of the edit form: shared fields
-/// (name, SKU, price, cost, discount, tax class, vendor, stock, threshold) and
+/// (name, SKU, price, cost, discount, tax class, stock, threshold) and
 /// fields of the new type. `id` is ignored. An assembly has no vendor, and its
-/// cost is calculated from its lines (`complete_assembly`).
+/// cost is calculated from its lines (`complete_assembly`). Vendor links are
+/// not in the record: `change_type` moves them.
 #[derive(Debug, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
 #[ts(export)]
@@ -144,8 +145,8 @@ pub struct InventoryKey {
 
 /// Moves item, box or assembly `id` of type `kind` to the type of `record`,
 /// in one transaction: inserts `record` as a new row (new id in its table),
-/// moves tag links, then deletes the old row with its box contents or
-/// assembly lines. Refused for labour and for a record that something uses.
+/// moves tag links and vendor links (dropped for an assembly), then deletes
+/// the old row with its box contents or assembly lines. Refused for labour and for a record that something uses.
 /// Returns the new type and id.
 #[tauri::command]
 pub(crate) fn change_inventory_type(
@@ -227,6 +228,21 @@ pub(crate) fn change_type(
     &format!("DELETE FROM junc_{table}_tag WHERE {table}_id = ?1"),
     (id,),
   ))?;
+  if let Some(old_links) = vendor_links(kind) {
+    if let Some(new_links) = vendor_links(to) {
+      sql(connection.execute(
+        &format!(
+          "INSERT INTO {new_links} ({new_table}_id, vendor_id, cost, vendor_sku, preferred)
+             SELECT ?1, vendor_id, cost, vendor_sku, preferred FROM {old_links} WHERE {table}_id = ?2"
+        ),
+        (new_id, id),
+      ))?;
+    }
+    sql(connection.execute(
+      &format!("DELETE FROM {old_links} WHERE {table}_id = ?1"),
+      (id,),
+    ))?;
+  }
   if kind == InventoryType::Assembly {
     sql(connection.execute(
       "DELETE FROM junc_assembly_item WHERE assembly_id = ?1",
@@ -238,6 +254,15 @@ pub(crate) fn change_type(
     kind: to,
     id: new_id,
   })
+}
+
+/// Vendor link table of a type (SS-259). Labour and assemblies have none.
+fn vendor_links(kind: InventoryType) -> Option<&'static str> {
+  match kind {
+    InventoryType::Item => Some("junc_item_vendor"),
+    InventoryType::ItemBox => Some("junc_item_box_vendor"),
+    InventoryType::Labour | InventoryType::Assembly => None,
+  }
 }
 
 /// Rules of an item: a name and a SKU.
@@ -618,13 +643,16 @@ mod type_change_tests {
          INSERT INTO tax_class (id, class, amount) VALUES (1, 'GST', 5);
          INSERT INTO tag (id, name) VALUES (1, 'Brake'), (2, 'Kit');
          INSERT INTO item (id, sku, name, cost, price, quantity, discount_id, tax_class_id,
-                           vendor_id, low_stock_at)
-           VALUES (1, 'I1', 'Pad', 4.0, 10.0, 7, 1, 1, 1, 2),
-                  (2, 'I2', 'Clip', 1.0, 2.5, 50, NULL, NULL, NULL, NULL);
+                           low_stock_at)
+           VALUES (1, 'I1', 'Pad', 4.0, 10.0, 7, 1, 1, 2),
+                  (2, 'I2', 'Clip', 1.0, 2.5, 50, NULL, NULL, NULL);
          INSERT INTO item_box (id, sku, name, cost, price, quantity, contained_item_id,
-                               contained_quantity, discount_id, tax_class_id, vendor_id,
-                               low_stock_at)
-           VALUES (1, 'B1', 'Clip box', 8.0, 20.0, 3, 2, 10, 1, 1, 1, 1);
+                               contained_quantity, discount_id, tax_class_id, low_stock_at)
+           VALUES (1, 'B1', 'Clip box', 8.0, 20.0, 3, 2, 10, 1, 1, 1);
+         INSERT INTO junc_item_vendor (item_id, vendor_id, cost, vendor_sku, preferred)
+           VALUES (1, 1, 3.5, 'PI-1', 1);
+         INSERT INTO junc_item_box_vendor (item_box_id, vendor_id, cost, vendor_sku, preferred)
+           VALUES (1, 1, 7.0, NULL, 1);
          INSERT INTO assembly (id, sku, name, cost, price, discount_id, tax_class_id, quantity,
                                low_stock_at)
            VALUES (1, 'A1', 'Clip kit', 2.0, NULL, 1, 1, 5, 2);
@@ -682,7 +710,6 @@ mod type_change_tests {
       contained_quantity: contained,
       discount_id: old.discount_id,
       tax_class_id: old.tax_class_id,
-      vendor_id: old.vendor_id,
       low_stock_at: old.low_stock_at,
       ..Default::default()
     })
@@ -707,13 +734,8 @@ mod type_change_tests {
       (Some(4.0), Some(10.0), Some(7))
     );
     assert_eq!(
-      (
-        pad.discount_id,
-        pad.tax_class_id,
-        pad.vendor_id,
-        pad.low_stock_at
-      ),
-      (Some(1), Some(1), Some(1), Some(2))
+      (pad.discount_id, pad.tax_class_id, pad.low_stock_at),
+      (Some(1), Some(1), Some(2))
     );
     assert_eq!(
       (pad.contained_item_id, pad.contained_quantity),
@@ -736,6 +758,28 @@ mod type_change_tests {
         &connection,
         "SELECT COUNT(*) FROM junc_item_tag WHERE item_id = 1"
       ),
+      0
+    );
+    // Vendor link moves with its values.
+    let link: (i64, i64, Option<f64>, Option<String>, bool) = connection
+      .query_row(
+        "SELECT item_box_id, vendor_id, cost, vendor_sku, preferred
+         FROM junc_item_box_vendor WHERE item_box_id != 1",
+        (),
+        |row| {
+          Ok((
+            row.get(0)?,
+            row.get(1)?,
+            row.get(2)?,
+            row.get(3)?,
+            row.get(4)?,
+          ))
+        },
+      )
+      .unwrap();
+    assert_eq!(link, (key.id, 1, Some(3.5), Some("PI-1".into()), true));
+    assert_eq!(
+      count(&connection, "SELECT COUNT(*) FROM junc_item_vendor"),
       0
     );
   }
@@ -791,6 +835,10 @@ mod type_change_tests {
     );
     assert_eq!(
       count(&connection, "SELECT COUNT(*) FROM junc_item_box_tag"),
+      0
+    );
+    assert_eq!(
+      count(&connection, "SELECT COUNT(*) FROM junc_item_box_vendor"),
       0
     );
   }

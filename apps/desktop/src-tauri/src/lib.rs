@@ -47,6 +47,11 @@ pub fn run() {
       crud_tables::read_only::read_one_junc_service_order_labour,
       crud_tables::read_only::read_junc_service_order_assembly,
       crud_tables::read_only::read_one_junc_service_order_assembly,
+      // SS-259: vendor links, written by set_vendor_links only.
+      crud_tables::read_only::read_junc_item_vendor,
+      crud_tables::read_only::read_one_junc_item_vendor,
+      crud_tables::read_only::read_junc_item_box_vendor,
+      crud_tables::read_only::read_one_junc_item_box_vendor,
       complete_purchase_order::read_complete_purchase_order,
       complete_purchase_order::read_one_complete_purchase_order,
       complete_purchase_order::create_complete_purchase_order,

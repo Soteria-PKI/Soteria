@@ -253,6 +253,7 @@
       </div>
     {:else}
       <div class="search-input-wrapper">
+        <span class="table-search-icon"><Icon name="search" size="sm" /></span>
         <input
           class="table-search-input"
           type="search"

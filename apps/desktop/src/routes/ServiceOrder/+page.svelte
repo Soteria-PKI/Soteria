@@ -113,6 +113,8 @@
         tab === "All" ? searched.length : searched.filter((row) => row.status === tab).length;
 
     let actionError: string | null = $state(null);
+    // Shown alone in list rows (G14)
+    let loadError: string | null = $state(null);
 
     onMount(async () => {
         try {
@@ -123,7 +125,7 @@
             items = orders.map(toRow);
             statuses = s;
         } catch (error) {
-            actionError = `Couldn't load service orders: ${error}`;
+            loadError = `Couldn't load service orders: ${error}`;
         }
     });
 
@@ -240,6 +242,7 @@
             action: "var(--table-col-narrow-width)",
         }}
         {rowClass}
+        error={loadError}
     ></List>
 
     <!-- Status pill (same as the purchase order list) with steps to move it -->

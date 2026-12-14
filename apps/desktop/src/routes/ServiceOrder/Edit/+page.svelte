@@ -8,6 +8,7 @@
     STATUS_IN_PROGRESS,
     STATUS_WAITING,
     loadSoStatuses,
+    neededStock,
     statusName,
     statusVariantOf,
   } from "$lib/serviceOrderStatus";
@@ -413,16 +414,13 @@
     runChecks();
   }
 
-  /** Quantity of a line that saved order holds (En cours and Fini). */
-  function held(line: Line): number {
+  /** Lines that saved order holds (En cours and Fini). */
+  function heldLines(): Line[] {
     const saved = complete?.serviceOrder.statusId;
-    if (isNew || (saved !== STATUS_IN_PROGRESS && saved !== STATUS_FINISHED))
-      return 0;
-    return (
-      (complete ? toLines(complete) : []).find(
-        (l) => l.kind === line.kind && l.id === line.id,
-      )?.quantity ?? 0
-    );
+    if (isNew || !complete) return [];
+    return saved === STATUS_IN_PROGRESS || saved === STATUS_FINISHED
+      ? toLines(complete)
+      : [];
   }
 
   /**
@@ -437,7 +435,8 @@
     if (!kind || !draft) return null;
     // A line removed while it waited needs no check.
     if (cause.kind !== "add" && !draft.lines.includes(line)) return null;
-    const needed = (line.quantity ?? 0) - held(line);
+    const lines = cause.kind === "add" ? [...draft.lines, line] : draft.lines;
+    const needed = neededStock(lines, heldLines(), line.kind, line.id);
     if (needed < 1) return null;
     try {
       const check = await invoke<StockCheck>("check_line_stock", {

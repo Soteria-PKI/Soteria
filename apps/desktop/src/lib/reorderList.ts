@@ -132,3 +132,10 @@ export const belowZeroText = (count: number) =>
   count === 1
     ? "1 item has stock below zero."
     : `${count} items have stock below zero.`;
+
+// Keys of "Needed for SO's" rows. Banner counts them, and a service order
+// line shows "Reorder" for them, so both follow reorder list.
+export const neededForOrdersKeys = (rows: ReorderRow[]) =>
+  new Set(
+    rows.filter((r) => r.reason === "neededForOrders").map((r) => rowKey(r)),
+  );

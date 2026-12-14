@@ -22,10 +22,8 @@
         statusVariantOf,
     } from "$lib/serviceOrderStatus";
     import { goto } from "$app/navigation";
-    import { belowZeroText } from "$lib/reorderList";
-    import type { Assembly } from "$lib/types/Assembly";
-    import type { Item } from "$lib/types/Item";
-    import type { ItemBox } from "$lib/types/ItemBox";
+    import { belowZeroText, neededForOrdersKeys } from "$lib/reorderList";
+    import type { ReorderRow } from "$lib/types/ReorderRow";
 
     // One list row: the order's own fields, its status, and the names of
     // everything on it, placed before the notes so the column order reads
@@ -123,18 +121,15 @@
     // Shown alone in list rows (G14)
     let loadError: string | null = $state(null);
 
-    // Items, boxes and kits with stock below zero (SS-260). Banner shows while
-    // count is 1 or more; a status move changes stock, so it reads again.
+    // "Needed for SO's" rows of reorder list (SS-260), so banner and list
+    // agree. Banner shows while count is 1 or more; a status move changes
+    // stock, so it reads again.
     let belowZero = $state(0);
 
     async function countBelowZero() {
         try {
-            const records = await Promise.all([
-                invoke<Item[]>("read_item"),
-                invoke<ItemBox[]>("read_item_box"),
-                invoke<Assembly[]>("read_assembly"),
-            ]);
-            belowZero = records.flat().filter((r) => (r.quantity ?? 0) < 0).length;
+            const rows = await invoke<ReorderRow[]>("read_reorder_list");
+            belowZero = neededForOrdersKeys(rows).size;
         } catch (error) {
             console.error(error);
         }

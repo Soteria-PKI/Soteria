@@ -7,6 +7,7 @@ import {
   canCreatePurchaseOrder,
   groupByVendor,
   initialRowState,
+  neededForOrdersKeys,
   reasonText,
   reorderPurchaseOrder,
   rowKey,
@@ -173,4 +174,12 @@ test("reason text", () => {
 test("banner text has singular for 1", () => {
   assert.equal(belowZeroText(1), "1 item has stock below zero.");
   assert.equal(belowZeroText(3), "3 items have stock below zero.");
+});
+
+test("needed for orders keys skip low stock rows", () => {
+  const low: ReorderRow = { ...row("item", 4, []), stock: 2, reason: "lowStock" };
+  assert.deepEqual(
+    [...neededForOrdersKeys([pad, padBox, low])],
+    ["item:1", "itemBox:1"],
+  );
 });

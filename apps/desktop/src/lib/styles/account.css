@@ -13,15 +13,19 @@
   z-index: var(--z-modal);
   display: grid;
   grid-template-columns: 60fr 40fr;
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
   font-family: var(--font-sans);
   color: var(--text-body);
   background: var(--surface-main);
 }
 
 /* margin: auto centers the content and still lets the side scroll when the
-   window is too small */
+   window is too small. Only this side scrolls, only vertically. */
 .account-side {
   display: flex;
+  min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   padding: var(--space-32) var(--space-24);
 }
@@ -132,6 +136,7 @@
   align-items: center;
   justify-content: center;
   gap: var(--space-8);
+  overflow: hidden;
   color: var(--text-on-accent);
   background: var(--accent-primary);
 }

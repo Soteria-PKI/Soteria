@@ -195,7 +195,7 @@
   <Banner tone="error"><p>{message}</p></Banner>
 {/snippet}
 
-<section class="appointments-screen">
+<section class="appointments-screen page-scroll">
   <h1 class="visually-hidden">Appointments</h1>
 
   <div class="page-toolbar">
@@ -409,12 +409,6 @@
 <style>
   /* List page preset: toolbar on top, table or calendar at full width. */
   .appointments-screen {
-    width: 100%;
-    height: 100vh;
-    height: 100dvh;
-    overflow-x: hidden;
-    overflow-y: auto;
-    box-sizing: border-box;
     display: flex;
     flex-direction: column;
     background: var(--bg-page);
@@ -449,18 +443,6 @@
     flex: none;
     margin: var(--layout-page-padding) var(--layout-page-gutter);
     box-sizing: border-box;
-  }
-  .appointments-results :global(.table-scroll-wrap) {
-    overflow-x: hidden;
-  }
-  .appointments-results :global(.data-table) {
-    table-layout: fixed;
-  }
-  .appointments-results :global(.data-table th),
-  .appointments-results :global(.data-table td) {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   /* Banner and empty text wrap; padding keeps Banner off row edges */

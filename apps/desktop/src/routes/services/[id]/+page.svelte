@@ -473,7 +473,7 @@
   {/if}
 {/snippet}
 
-<section class="service-screen">
+<section class="service-screen page-scroll">
   {#if loading}
     <PageHeader
       backHref="/services"
@@ -792,12 +792,6 @@
 <style>
   /* Page shell detail-with-panel */
   .service-screen {
-    width: 100%;
-    height: 100vh;
-    height: 100dvh;
-    overflow-x: hidden;
-    overflow-y: auto;
-    box-sizing: border-box;
     padding: var(--layout-page-padding);
     display: flex;
     flex-direction: column;

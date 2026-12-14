@@ -86,7 +86,7 @@
   });
 </script>
 
-<section class="inventory-screen">
+<section class="inventory-screen page-scroll">
   <div class="page-toolbar">
     <div class="search-input-wrapper">
       <span class="table-search-icon"><Icon name="search" size="sm" /></span>
@@ -230,30 +230,12 @@
 <style>
   /* List page preset: page-top toolbar, then full-width table */
   .inventory-screen {
-    width: 100%;
-    height: 100vh;
-    height: 100dvh;
-    overflow-x: hidden;
-    overflow-y: auto;
-    box-sizing: border-box;
     background: var(--bg-page);
   }
 
   .inventory-results {
     margin: var(--layout-page-padding) var(--layout-page-gutter);
     box-sizing: border-box;
-  }
-  .inventory-results :global(.table-scroll-wrap) {
-    overflow-x: hidden;
-  }
-  .inventory-results :global(.data-table) {
-    table-layout: fixed;
-  }
-  .inventory-results :global(.data-table th),
-  .inventory-results :global(.data-table td) {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   /* Token widths; Name and Details share free width */

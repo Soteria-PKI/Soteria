@@ -163,7 +163,7 @@
   {/if}
 {/snippet}
 
-<section class="inventory-screen">
+<section class="inventory-screen page-scroll">
   {#if loading || loadError}
     <div class="inventory-state">
       <PageHeader
@@ -196,15 +196,9 @@
 </section>
 
 <style>
-  /* Own scroll container and page background, as SO edit and service detail;
+  /* Page background, as SO edit and service detail; .page-scroll scrolls,
      InventoryForm gives page shell padding and width. */
   .inventory-screen {
-    width: 100%;
-    height: 100vh;
-    height: 100dvh;
-    overflow-x: hidden;
-    overflow-y: auto;
-    box-sizing: border-box;
     background: var(--bg-page);
   }
   .inventory-state {

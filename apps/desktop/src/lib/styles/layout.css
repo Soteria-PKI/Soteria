@@ -5,6 +5,32 @@
    Page header (C5) is lib/components/PageHeader.svelte.
    ========================================================================== */
 
+/* App shell: window, html and body never scroll (no scrollbar, no page
+   bounce). Only .page-scroll of a route scrolls, and only vertically. */
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* One scroll container per page, a flex child of <main> (column). Sticky
+   page toolbar stays at its top. */
+.page-scroll {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  box-sizing: border-box;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+/* In a page that is a flex column, content scrolls instead of shrinking */
+.page-scroll > * {
+  flex-shrink: 0;
+}
+
 /* heading/page (D7): one title look for every app page h1 */
 h1 {
   font-size: var(--text-xl);

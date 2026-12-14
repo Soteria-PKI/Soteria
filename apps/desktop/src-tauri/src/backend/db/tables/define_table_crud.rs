@@ -55,7 +55,7 @@ macro_rules! define_table_crud {
     )+
   ) => {
     use ::{
-      rusqlite::{Connection, Error, OptionalExtension, Row},
+      rusqlite::{Connection, Error, OptionalExtension, Row, ToSql, params_from_iter},
       serde::{Serialize, Deserialize},
       pastey::paste,
       ts_rs::TS
@@ -109,12 +109,16 @@ macro_rules! define_table_crud {
           }
 
           /// Updates the row with this `id`. Returns the number of rows changed.
+          /// Columns in `KEPT_ON_UPDATE` keep their stored value.
           pub(crate) fn update(&self, connection: &Connection) -> Result<usize, Error> {
-            let fields: Vec<String> = Self::COLUMNS
+            let values: Vec<&dyn ToSql> = vec![$(&self.$k),+];
+            let (fields, params): (Vec<String>, Vec<&dyn ToSql>) = Self::COLUMNS
               .iter()
+              .zip(values)
+              .filter(|(column, _)| !KEPT_ON_UPDATE.contains(column))
               .enumerate()
-              .map(|(i, column)| format!("{column} = ?{}", i + 1))
-              .collect();
+              .map(|(i, (column, value))| (format!("{column} = ?{}", i + 1), value))
+              .unzip();
             let command = format!(
               "UPDATE {} SET {} WHERE id = {}",
               Self::TABLE,
@@ -122,7 +126,7 @@ macro_rules! define_table_crud {
               self.id
             );
 
-            connection.execute(&command, ($(&self.$k,)+))
+            connection.execute(&command, params_from_iter(params))
           }
         }
 
@@ -191,6 +195,11 @@ macro_rules! define_table_crud {
         }
       }
     )+
+
+    /// Columns that only their own commands write (SS-264: `archived`, see
+    /// `archive.rs`). A form that sends a record without them changes nothing.
+    #[allow(dead_code)]
+    const KEPT_ON_UPDATE: &[&str] = &["archived"];
 
     fn err_wrap<T, F>(cb: F) -> Result<T, String>
     where

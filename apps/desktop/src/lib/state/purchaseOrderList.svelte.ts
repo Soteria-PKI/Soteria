@@ -8,4 +8,7 @@ export const poList = $state({
   activeFilter: "All" as "All" | number,
   purchaseOrders: [] as CompletePurchaseOrder[],
   statuses: [] as PoStatus[],
+  // Counts of view switch "Orders | To reorder"; null until read.
+  orderCount: null as number | null,
+  reorderCount: null as number | null,
 });

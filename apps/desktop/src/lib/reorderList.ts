@@ -30,7 +30,7 @@ export const initialRowState = (row: ReorderRow): RowState => ({
   quantity: row.suggestedQuantity,
 });
 
-const stateOf = (row: ReorderRow, states: Map<string, RowState>) =>
+export const stateOf = (row: ReorderRow, states: Map<string, RowState>) =>
   states.get(rowKey(row)) ?? initialRowState(row);
 
 // An emptied number input gives undefined, so == null covers both.

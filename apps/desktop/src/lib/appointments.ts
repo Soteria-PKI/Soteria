@@ -140,3 +140,45 @@ export function lanes(spans: { start: number; end: number }[]): Lane[] {
   close();
   return result;
 }
+
+/** Appointments page layout: table or calendar grid. */
+export type AppointmentsView = "list" | "month" | "week";
+
+const VIEWS: AppointmentsView[] = ["list", "month", "week"];
+
+/**
+ * Service order page opened from appointments. `from`, view and date go
+ * along, so its back link returns to same view and period.
+ */
+export const orderHref = (
+  orderId: number,
+  view: AppointmentsView,
+  date: string,
+) =>
+  `/ServiceOrder/Edit?id=${orderId}&from=appointments&view=${view}&date=${date}`;
+
+/** View and date in an appointments URL; null parts are missing or wrong. */
+export function viewFromQuery(params: URLSearchParams): {
+  view: AppointmentsView | null;
+  date: string | null;
+} {
+  const date = params.get("date") ?? "";
+  return {
+    view: VIEWS.find((view) => view === params.get("view")) ?? null,
+    date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null,
+  };
+}
+
+/** Back link of a service order page: appointments view it came from, or list. */
+export function orderBackLink(params: URLSearchParams): {
+  href: string;
+  label: string;
+} {
+  if (params.get("from") !== "appointments")
+    return { href: "/ServiceOrder", label: "Back to service orders" };
+  const { view, date } = viewFromQuery(params);
+  return {
+    href: `/appointments?view=${view ?? "list"}${date ? `&date=${date}` : ""}`,
+    label: "Back to appointments",
+  };
+}

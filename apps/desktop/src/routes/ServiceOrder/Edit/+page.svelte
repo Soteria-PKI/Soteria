@@ -12,6 +12,7 @@
     statusVariantOf,
     takesStock,
   } from "$lib/serviceOrderStatus";
+  import { orderBackLink } from "$lib/appointments";
   import { soNotice } from "$lib/state/serviceOrderNotice.svelte";
   import Banner from "$lib/components/Banner.svelte";
   import Dialog from "$lib/components/Dialog.svelte";
@@ -166,6 +167,8 @@
 
   const idParam = $derived(page.url.searchParams.get("id"));
   const isNew = $derived(idParam === null);
+  // Opened from appointments: back link returns to that view and period.
+  const back = $derived(orderBackLink(page.url.searchParams));
 
   // Status of the saved order (not the one picked in the form). A finished
   // order is read-only.
@@ -663,22 +666,22 @@
   <div class="so-detail">
     {#if loading && !complete}
       <PageHeader
-        backHref="/ServiceOrder"
-        backLabel="Back to service orders"
+        backHref={back.href}
+        backLabel={back.label}
         showTitle={false}
       />
       <p class="empty-state">Loading…</p>
     {:else if error}
       <PageHeader
-        backHref="/ServiceOrder"
-        backLabel="Back to service orders"
+        backHref={back.href}
+        backLabel={back.label}
         showTitle={false}
       />
       <Banner tone="error">{error}</Banner>
     {:else if complete && order && draft}
       <PageHeader
-        backHref="/ServiceOrder"
-        backLabel="Back to service orders"
+        backHref={back.href}
+        backLabel={back.label}
         title={isNew ? "New service order" : `Service order #${order.id}`}
       >
         {#snippet status()}

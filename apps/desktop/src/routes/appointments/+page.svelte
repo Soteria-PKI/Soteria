@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { page } from "$app/state";
   import { invoke } from "@tauri-apps/api/core";
   import AppointmentDetails from "$lib/components/AppointmentDetails.svelte";
   import AppointmentPopover from "$lib/components/AppointmentPopover.svelte";
@@ -12,16 +13,18 @@
     byDateTime,
     dayLabel,
     monthLabel,
+    orderHref,
     parseIso,
     toIso,
+    viewFromQuery,
     weekLabel,
+    type AppointmentsView,
   } from "$lib/appointments";
   import { fuzzyFilter } from "$lib/fuzzy";
   import type { AppointmentRow } from "$lib/types/AppointmentRow";
   import MonthView from "./MonthView.svelte";
   import WeekView from "./WeekView.svelte";
 
-  type View = "list" | "month" | "week";
   type Filter = "upcoming" | "past" | "all";
   type SortKey = "date" | "time";
 
@@ -38,13 +41,13 @@
     key: "date",
     ascending: true,
   });
-  let view = $state<View>("list");
+  let view = $state<AppointmentsView>("list");
   /** A date in shown month or week. */
   let anchor = $state(today);
   let selected = $state<{ row: AppointmentRow; box: DOMRect } | null>(null);
 
   // Last view is a convenience only: storage can be missing or blocked.
-  function setView(next: View) {
+  function setView(next: AppointmentsView) {
     view = next;
     selected = null;
     try {
@@ -61,6 +64,10 @@
     } catch {
       // Start in list view.
     }
+    // Back link of a service order opened here gives view and period.
+    const back = viewFromQuery(page.url.searchParams);
+    if (back.view) view = back.view;
+    if (back.date) anchor = back.date;
     try {
       rows = await invoke<AppointmentRow[]>("read_appointments");
     } catch (e) {
@@ -329,7 +336,11 @@
                   {#if r.appointment.serviceOrderId !== null}
                     <a
                       class="order-link"
-                      href="/ServiceOrder/Edit?id={r.appointment.serviceOrderId}"
+                      href={orderHref(
+                        r.appointment.serviceOrderId,
+                        "list",
+                        anchor,
+                      )}
                       >SO #{r.appointment.serviceOrderId}</a
                     >
                   {:else}
@@ -388,6 +399,8 @@
   <AppointmentPopover
     row={selected.row}
     anchor={selected.box}
+    {view}
+    date={anchor}
     onclose={() => (selected = null)}
   />
 {/if}

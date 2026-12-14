@@ -1,7 +1,11 @@
 <script lang="ts">
   // Details of one appointment next to its calendar entry (month and week
   // views, SS-246). Close button, Escape or a click outside closes it.
-  import { appointmentNumber } from "$lib/appointments";
+  import {
+    appointmentNumber,
+    orderHref,
+    type AppointmentsView,
+  } from "$lib/appointments";
   import type { AppointmentRow } from "$lib/types/AppointmentRow";
   import AppointmentDetails from "./AppointmentDetails.svelte";
   import Icon from "./Icon.svelte";
@@ -9,11 +13,16 @@
   let {
     row,
     anchor,
+    view,
+    date,
     onclose,
   }: {
     row: AppointmentRow;
     /** Screen box of clicked entry. */
     anchor: DOMRect;
+    /** View and shown date, for back link of service order page. */
+    view: AppointmentsView;
+    date: string;
     onclose: () => void;
   } = $props();
 
@@ -81,7 +90,7 @@
     <div class="popover-foot">
       <a
         class="order-link popover-link"
-        href="/ServiceOrder/Edit?id={row.appointment.serviceOrderId}"
+        href={orderHref(row.appointment.serviceOrderId, view, date)}
         >Open service order <Icon name="arrow-right" size="sm" /></a
       >
     </div>

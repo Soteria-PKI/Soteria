@@ -261,6 +261,10 @@
 
   /** Error text of Rust when assembly lines change while kits are in stock. */
   export const KITS_IN_STOCK = "Unbuild all kits to change the items.";
+
+  /** Error text of Rust when a record with stock changes type (SS-258). */
+  export const STOCK_NOT_ZERO =
+    "Set the stock to 0 before you change the type.";
 </script>
 
 <script lang="ts">
@@ -287,6 +291,7 @@
     values = $bindable(),
     mode,
     typeOptions = null,
+    typeLocked = null,
     ontypechange,
     selfItemId = null,
     linesLocked = false,
@@ -306,6 +311,8 @@
     mode: FormMode;
     /** Choices of Type Select; null shows read-only Type field with pill. */
     typeOptions?: InventoryType[] | null;
+    /** Reason Type Select is disabled; shown as help text under it. */
+    typeLocked?: string | null;
     ontypechange?: (type: InventoryType) => void;
     /** Item on edit: it can not be inside a box or on an assembly. */
     selfItemId?: number | null;
@@ -552,8 +559,12 @@
               id="inv-type"
               options={typeSelectOptions}
               value={type}
+              disabled={!!typeLocked}
               onchange={(t) => ontypechange?.(t as InventoryType)}
             />
+            {#if typeLocked}
+              <span class="help-text">{typeLocked}</span>
+            {/if}
           {:else}
             <span class="input-label" id="inv-type-label">Type</span>
             <div class="read-only-field" aria-labelledby="inv-type-label">

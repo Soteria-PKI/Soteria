@@ -13,6 +13,7 @@
     LINES_HELD,
     SKU_IN_USE,
     snapshot,
+    STOCK_NOT_ZERO,
     toAssemblyInput,
     toBox,
     toItem,
@@ -194,6 +195,10 @@
   );
   const typeOptions = $derived(
     loaded && loaded.type !== "labour" && !inUse ? MOVABLE : null,
+  );
+  // A type change needs saved stock 0 (Rust refuses it otherwise).
+  const typeLocked = $derived(
+    typeOptions && (loaded?.values.quantity ?? 0) !== 0 ? STOCK_NOT_ZERO : null,
   );
   // Saved kit stock; a typed "In stock" counts only after Save.
   const kitStock = $derived(
@@ -460,6 +465,7 @@
         bind:values={draft}
         mode="edit"
         {typeOptions}
+        {typeLocked}
         ontypechange={(next) => (chosenType = next)}
         selfItemId={loaded.type === "item" ? loaded.id : null}
         {linesLocked}

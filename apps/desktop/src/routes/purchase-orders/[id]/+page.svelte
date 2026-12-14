@@ -16,6 +16,7 @@
     statusVariantOf,
   } from "$lib/purchaseOrderStatus";
   import { formatMoney } from "$lib/services";
+  import { isMoney, NUMBER_ERROR } from "$lib/inventory";
   import {
     differences,
     differencesFileName,
@@ -262,15 +263,47 @@
   const quantityValid = (q: number | null) =>
     q !== null && Number.isInteger(q) && q >= 1;
 
-  // An emptied number input gives undefined, so == null covers both.
-  const costValid = (c: number | null | undefined) =>
-    c == null || (Number.isFinite(c) && c >= 0);
+  // An emptied number input gives undefined, so == null covers both. At
+  // most 2 decimals, same rule as inventory prices.
+  const costValid = (c: number | null | undefined) => c == null || isMoney(c);
 
   const snapshot = (d: Draft) =>
     JSON.stringify({
       ...d,
       lines: d.lines.map((l) => ({ ...l, cost: l.cost ?? null })),
     });
+
+  // WebKitGTK takes "12,50" in a number input, but its value reads as
+  // empty. So ask cost inputs themselves; key "new" is add row.
+  let form = $state<HTMLFormElement | null>(null);
+  let badCosts = $state<string[]>([]);
+  function recheckCosts() {
+    if (!form) return;
+    const bad: string[] = [];
+    form
+      .querySelectorAll<HTMLInputElement>("input[data-cost]")
+      .forEach((input) => {
+        if (input.validity.badInput) bad.push(input.dataset.cost ?? "");
+      });
+    if (bad.join() !== badCosts.join()) badCosts = bad;
+  }
+  // Saved costs by line key. A migrated cost with more decimals stays
+  // valid while unchanged.
+  const savedCosts = $derived(
+    new Map<string, number | null>(
+      (complete ? toLines(complete) : []).map((l) => [
+        lineKey(l.kind, l.id),
+        l.cost,
+      ]),
+    ),
+  );
+  function lineCostValid(line: Line) {
+    const key = lineKey(line.kind, line.id);
+    return (
+      !badCosts.includes(key) &&
+      (costValid(line.cost) || line.cost === savedCosts.get(key))
+    );
+  }
 
   const dirty = $derived(
     !!complete && !!draft && snapshot(draft) !== snapshot(toDraft(complete)),
@@ -279,7 +312,7 @@
     !!draft &&
       draft.name.trim() !== "" &&
       draft.orderDate.trim() !== "" &&
-      draft.lines.every((l) => quantityValid(l.quantity) && costValid(l.cost)),
+      draft.lines.every((l) => quantityValid(l.quantity) && lineCostValid(l)),
   );
 
   // ---- Adding and removing lines ----------------------------------------
@@ -288,6 +321,17 @@
   let newLine = $state<number | string | null>(null);
   let newLineQuantity = $state<number | null>(1);
   let newLineCost = $state<number | null>(null);
+  const newCostValid = $derived(
+    !badCosts.includes("new") && costValid(newLineCost),
+  );
+
+  // Cost inputs come, go and change value without an input event.
+  const costInputs = $derived(
+    `${editable} ${draft ? snapshot(draft) : ""} ${newLineCost}`,
+  );
+  $effect(() => {
+    if (costInputs) recheckCosts();
+  });
 
   // Items and boxes already on the order can't be added a second time.
   const onOrder = $derived(
@@ -373,7 +417,7 @@
       !draft ||
       newLine === null ||
       !quantityValid(newLineQuantity) ||
-      !costValid(newLineCost)
+      !newCostValid
     )
       return;
     const key = String(newLine);
@@ -660,15 +704,21 @@
                 <span class="money-prefix">$</span>
                 <input
                   class="form-input cost-input-sm"
-                  aria-invalid={!costValid(newLineCost)}
+                  aria-invalid={!newCostValid}
                   type="number"
                   min="0"
                   step="0.01"
                   aria-label="Cost to add"
+                  data-cost="new"
                   bind:value={newLineCost}
                   onkeydown={addOnEnter}
                 />
               </div>
+              {#if !newCostValid}
+                <span class="help-text help-text-error cost-error">
+                  {NUMBER_ERROR.cost}
+                </span>
+              {/if}
             </td>
             <td class="col-action">
               <button
@@ -676,7 +726,7 @@
                 class="btn btn-secondary btn-sm"
                 disabled={newLine === null ||
                   !quantityValid(newLineQuantity) ||
-                  !costValid(newLineCost)}
+                  !newCostValid}
                 onclick={addLine}
               >
                 Add
@@ -719,14 +769,20 @@
                   <span class="money-prefix">$</span>
                   <input
                     class="form-input cost-input-sm"
-                    aria-invalid={!costValid(line.cost)}
+                    aria-invalid={!lineCostValid(line)}
                     type="number"
                     min="0"
                     step="0.01"
                     aria-label="Cost of {line.name}"
+                    data-cost={lineKey(line.kind, line.id)}
                     bind:value={draft.lines[index].cost}
                   />
                 </div>
+                {#if !lineCostValid(line)}
+                  <span class="help-text help-text-error cost-error">
+                    {NUMBER_ERROR.cost}
+                  </span>
+                {/if}
               {:else}
                 {line.cost === null ? "—" : formatMoney(line.cost)}
               {/if}
@@ -959,6 +1015,9 @@
     <form
       id="po-form"
       class="po-form"
+      novalidate
+      bind:this={form}
+      oninput={recheckCosts}
       onsubmit={(e) => {
         e.preventDefault();
         save();
@@ -1215,6 +1274,12 @@
   }
   .line-note {
     margin-left: var(--space-8);
+  }
+
+  /* Help text (F10) under a cost input of a table cell */
+  .cost-error {
+    display: block;
+    margin-top: var(--space-4);
   }
 
   .cost-input-sm {

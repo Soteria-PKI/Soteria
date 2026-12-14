@@ -3,7 +3,7 @@ pub use backend::db::{
   database_connection::connect_database,
   tables::{
     complete_appointment, complete_assembly, complete_purchase_order, complete_service,
-    complete_service_order, crud_tables, inventory, vendor_links,
+    complete_service_order, crud_tables, inventory, reorder_list, vendor_links,
   },
 };
 use std::fs;
@@ -96,6 +96,8 @@ pub fn run() {
       // SS-259: vendors and receiving.
       vendor_links::set_vendor_links,
       complete_purchase_order::receive_purchase_order,
+      // SS-260: reorder list.
+      reorder_list::read_reorder_list,
       backend::save_file::save_text_file,
       backend::print::print_window,
       backend::account::read_password_requirements,

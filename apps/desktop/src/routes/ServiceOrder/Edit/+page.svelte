@@ -34,8 +34,9 @@
   // /ServiceOrder/Edit?id=<id> edits an existing order;
   // /ServiceOrder/Edit (no id) creates a new one.
 
-  // One item, labour or assembly on the order. `name` and `sku` are only for
-  // display.
+  // One item, labour or assembly on the order. `name`, `sku` and `stock` are
+  // only for display. `stock`: item or kit stock when page read it (empty =
+  // 0), null for labour; below zero shows "Reorder" (SS-260).
   type LineKind = "item" | "labour" | "assembly";
   type Line = {
     kind: LineKind;
@@ -43,6 +44,7 @@
     name: string;
     sku: string | null;
     quantity: number | null; // also null while the quantity input is empty
+    stock: number | null;
   };
 
   const KIND_LABEL: Record<LineKind, string> = {
@@ -97,6 +99,7 @@
       name: item.name,
       sku: item.sku,
       quantity,
+      stock: item.quantity ?? 0,
     })),
     ...c.labours.map(({ labour, quantity }) => ({
       kind: "labour" as const,
@@ -104,6 +107,7 @@
       name: labour.name,
       sku: labour.sku,
       quantity,
+      stock: null,
     })),
     ...c.assemblies.map(({ assembly, quantity }) => ({
       kind: "assembly" as const,
@@ -111,6 +115,7 @@
       name: assembly.name,
       sku: assembly.sku,
       quantity,
+      stock: assembly.quantity ?? 0,
     })),
   ];
 
@@ -347,6 +352,7 @@
       name: source.name,
       sku: source.sku,
       quantity: newLineQuantity,
+      stock: "quantity" in source ? (source.quantity ?? 0) : null,
     };
     enqueue([{ line, cause: { kind: "add" } }]);
   }
@@ -880,7 +886,16 @@
                 {#each draft.lines as line, index (lineKey(line.kind, line.id))}
                   <tr>
                     <td class="cell-sub-text">{KIND_LABEL[line.kind]}</td>
-                    <td><span class="cell-primary-text">{line.name}</span></td>
+                    <td>
+                      <span class="line-name">
+                        <span class="cell-primary-text">{line.name}</span>
+                        {#if line.stock !== null && line.stock < 0}
+                          <span class="status-text status-text-awaiting"
+                            >Reorder</span
+                          >
+                        {/if}
+                      </span>
+                    </td>
                     <td class="cell-sub-text">{line.sku?.trim() || "—"}</td>
                     <td class="col-qty">
                       {#if locked}
@@ -1084,6 +1099,17 @@
   }
   dd > .form-input {
     width: 100%;
+  }
+
+  /* Name, then line status "Reorder" at right end of Name column */
+  .line-name {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-8);
+  }
+  .line-name .status-text {
+    flex-shrink: 0;
   }
 
   /* Shortage dialog body */

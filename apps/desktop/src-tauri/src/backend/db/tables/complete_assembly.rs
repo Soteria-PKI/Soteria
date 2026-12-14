@@ -320,6 +320,136 @@ fn write_cost(connection: &Connection, id: i64) -> Result<(), String> {
   Ok(())
 }
 
+// ---- Kit stock (SS-258) -----------------------------------------------------
+
+/// Builds `quantity` kits of assembly `id`: takes their items from stock and
+/// adds kits to `assembly.quantity`. Refused when an item is short, with one
+/// `"<item>: <needed> needed, <stock> in stock"` per short item. Returns new
+/// kit stock.
+#[tauri::command]
+pub(crate) fn build_assembly(id: i64, quantity: i64) -> Result<i64, String> {
+  in_transaction(|connection| build(connection, id, quantity))
+}
+
+/// Unbuilds `quantity` kits of assembly `id`: takes kits from
+/// `assembly.quantity` and gives their items back to stock. Refused above
+/// kit stock. Returns new kit stock.
+#[tauri::command]
+pub(crate) fn unbuild_assembly(id: i64, quantity: i64) -> Result<i64, String> {
+  in_transaction(|connection| unbuild(connection, id, quantity))
+}
+
+/// One item of an assembly recipe, with its stock. Empty line quantity counts
+/// as 1, empty stock as 0.
+#[derive(Debug)]
+pub(crate) struct Part {
+  pub(crate) item_id: i64,
+  pub(crate) name: String,
+  pub(crate) per_kit: i64,
+  pub(crate) stock: i64,
+}
+
+/// Recipe of assembly `id` with item names and stock, sorted by item name.
+pub(crate) fn parts(connection: &Connection, id: i64) -> Result<Vec<Part>, String> {
+  sql(
+    connection
+      .prepare(
+        "SELECT item.id, item.name, COALESCE(line.quantity, 1), COALESCE(item.quantity, 0)
+         FROM junc_assembly_item AS line JOIN item ON item.id = line.item_id
+         WHERE line.assembly_id = ?1 ORDER BY item.name",
+      )
+      .and_then(|mut statement| {
+        statement
+          .query_map((id,), |row| {
+            Ok(Part {
+              item_id: row.get(0)?,
+              name: row.get(1)?,
+              per_kit: row.get(2)?,
+              stock: row.get(3)?,
+            })
+          })?
+          .collect()
+      }),
+  )
+}
+
+/// Parts that are short for `kits` kits, as `(part, needed)`.
+pub(crate) fn short_parts(parts: &[Part], kits: i64) -> Vec<(&Part, i64)> {
+  parts
+    .iter()
+    .map(|part| (part, part.per_kit * kits))
+    .filter(|(part, needed)| part.stock < *needed)
+    .collect()
+}
+
+/// Name and kit stock of assembly `id`. Empty stock counts as 0.
+pub(crate) fn kit_stock(connection: &Connection, id: i64) -> Result<(String, i64), String> {
+  sql(
+    connection
+      .query_row(
+        "SELECT name, COALESCE(quantity, 0) FROM assembly WHERE id = ?1",
+        (id,),
+        |row| Ok((row.get(0)?, row.get(1)?)),
+      )
+      .optional(),
+  )?
+  .ok_or_else(|| not_found(id))
+}
+
+fn build(connection: &Connection, id: i64, quantity: i64) -> Result<i64, String> {
+  check_move_quantity(quantity)?;
+  let (_, stock) = kit_stock(connection, id)?;
+  let parts = parts(connection, id)?;
+  if parts.is_empty() {
+    return Err(NO_ITEMS.into());
+  }
+  let short: Vec<String> = short_parts(&parts, quantity)
+    .into_iter()
+    .map(|(part, needed)| format!("{}: {needed} needed, {} in stock", part.name, part.stock))
+    .collect();
+  if !short.is_empty() {
+    return Err(short.join("; "));
+  }
+  move_kits(connection, id, &parts, quantity)?;
+  Ok(stock + quantity)
+}
+
+fn unbuild(connection: &Connection, id: i64, quantity: i64) -> Result<i64, String> {
+  check_move_quantity(quantity)?;
+  let (name, stock) = kit_stock(connection, id)?;
+  if quantity > stock {
+    return Err(format!("{name}: {quantity} to unbuild, {stock} in stock"));
+  }
+  move_kits(connection, id, &parts(connection, id)?, -quantity)?;
+  Ok(stock - quantity)
+}
+
+/// Error of a build of an assembly without items.
+pub(crate) const NO_ITEMS: &str = "Add items to this assembly before you build it.";
+
+fn check_move_quantity(quantity: i64) -> Result<(), String> {
+  if quantity < 1 {
+    return Err("The quantity must be 1 or more".into());
+  }
+  Ok(())
+}
+
+/// Adds `kits` kits (below 0: takes them) and moves their items in opposite
+/// direction.
+fn move_kits(connection: &Connection, id: i64, parts: &[Part], kits: i64) -> Result<(), String> {
+  for part in parts {
+    sql(connection.execute(
+      "UPDATE item SET quantity = COALESCE(quantity, 0) - ?1 WHERE id = ?2",
+      (part.per_kit * kits, part.item_id),
+    ))?;
+  }
+  sql(connection.execute(
+    "UPDATE assembly SET quantity = COALESCE(quantity, 0) + ?1 WHERE id = ?2",
+    (kits, id),
+  ))?;
+  Ok(())
+}
+
 fn not_found(id: i64) -> String {
   format!("Assembly {id} not found")
 }
@@ -562,5 +692,146 @@ mod tests {
       .unwrap();
     assert!(close(price, one(&connection, id).effective_price));
     assert!(close(price, 15.0));
+  }
+
+  // ---- Build and unbuild (SS-258) ----
+
+  /// "Brake kit" of 2 × Pad and 1 × Clip, with given kit, Pad and Clip stock.
+  fn kit(connection: &Connection, kits: Option<i64>, pad: Option<i64>, clip: Option<i64>) -> i64 {
+    let mut kit = input(vec![line(1, 2), line(2, 1)]);
+    kit.assembly.quantity = kits;
+    let id = create(connection, kit, None).unwrap();
+    for (item_id, stock) in [(1, pad), (2, clip)] {
+      connection
+        .execute(
+          "UPDATE item SET quantity = ?1 WHERE id = ?2",
+          (stock, item_id),
+        )
+        .unwrap();
+    }
+    id
+  }
+
+  /// Kit, Pad and Clip stock.
+  fn stocks(connection: &Connection, id: i64) -> (Option<i64>, Option<i64>, Option<i64>) {
+    let read = |sql: &str, id: i64| connection.query_row(sql, (id,), |row| row.get(0)).unwrap();
+    let item = "SELECT quantity FROM item WHERE id = ?1";
+    (
+      read("SELECT quantity FROM assembly WHERE id = ?1", id),
+      read(item, 1),
+      read(item, 2),
+    )
+  }
+
+  #[test]
+  fn build_takes_items_and_adds_kits() {
+    let connection = database();
+    let id = kit(&connection, Some(3), Some(10), Some(5));
+    assert_eq!(build(&connection, id, 2), Ok(5));
+    assert_eq!(stocks(&connection, id), (Some(5), Some(6), Some(3)));
+  }
+
+  #[test]
+  fn short_item_stops_build_and_moves_nothing() {
+    let connection = database();
+    let id = kit(&connection, Some(3), Some(3), Some(5));
+    assert_eq!(
+      build(&connection, id, 2).unwrap_err(),
+      "Pad: 4 needed, 3 in stock"
+    );
+    assert_eq!(stocks(&connection, id), (Some(3), Some(3), Some(5)));
+
+    connection
+      .execute("UPDATE item SET quantity = 1 WHERE id = 2", ())
+      .unwrap();
+    assert_eq!(
+      build(&connection, id, 2).unwrap_err(),
+      "Clip: 2 needed, 1 in stock; Pad: 4 needed, 3 in stock"
+    );
+    assert_eq!(stocks(&connection, id), (Some(3), Some(3), Some(1)));
+  }
+
+  #[test]
+  fn empty_part_quantity_counts_1_and_empty_stock_counts_0() {
+    let connection = database();
+    let id = kit(&connection, None, Some(10), None);
+    assert_eq!(
+      build(&connection, id, 1).unwrap_err(),
+      "Clip: 1 needed, 0 in stock"
+    );
+
+    connection
+      .execute(
+        "UPDATE junc_assembly_item SET quantity = NULL WHERE item_id = 1",
+        (),
+      )
+      .unwrap();
+    connection
+      .execute("DELETE FROM junc_assembly_item WHERE item_id = 2", ())
+      .unwrap();
+    assert_eq!(build(&connection, id, 3), Ok(3));
+    assert_eq!(stocks(&connection, id), (Some(3), Some(7), None));
+    assert_eq!(unbuild(&connection, id, 1), Ok(2));
+    assert_eq!(stocks(&connection, id), (Some(2), Some(8), None));
+  }
+
+  #[test]
+  fn build_refuses_quantity_below_1_and_empty_recipe() {
+    let connection = database();
+    let id = kit(&connection, Some(3), Some(10), Some(5));
+    assert!(build(&connection, id, 0).is_err());
+    assert!(build(&connection, id, -1).is_err());
+    assert!(unbuild(&connection, id, 0).is_err());
+    assert_eq!(stocks(&connection, id), (Some(3), Some(10), Some(5)));
+
+    let mut empty = input(vec![]);
+    empty.assembly.sku = Some("ASM-2".into());
+    let empty = create(&connection, empty, None).unwrap();
+    assert_eq!(build(&connection, empty, 1).unwrap_err(), NO_ITEMS);
+    assert_eq!(build(&connection, 42, 1).unwrap_err(), not_found(42));
+  }
+
+  #[test]
+  fn unbuild_adds_items_and_takes_kits() {
+    let connection = database();
+    let id = kit(&connection, Some(3), Some(0), None);
+    assert_eq!(unbuild(&connection, id, 2), Ok(1));
+    assert_eq!(stocks(&connection, id), (Some(1), Some(4), Some(2)));
+  }
+
+  #[test]
+  fn unbuild_refuses_quantity_above_kit_stock() {
+    let connection = database();
+    let id = kit(&connection, Some(3), Some(0), Some(0));
+    assert_eq!(
+      unbuild(&connection, id, 4).unwrap_err(),
+      "Brake kit: 4 to unbuild, 3 in stock"
+    );
+    assert_eq!(stocks(&connection, id), (Some(3), Some(0), Some(0)));
+
+    connection
+      .execute("UPDATE assembly SET quantity = NULL WHERE id = ?1", (id,))
+      .unwrap();
+    assert_eq!(
+      unbuild(&connection, id, 1).unwrap_err(),
+      "Brake kit: 1 to unbuild, 0 in stock"
+    );
+  }
+
+  #[test]
+  fn unbuild_of_all_kits_gives_0() {
+    let connection = database();
+    let id = kit(&connection, Some(3), Some(0), Some(0));
+    assert_eq!(unbuild(&connection, id, 3), Ok(0));
+    assert_eq!(stocks(&connection, id), (Some(0), Some(6), Some(3)));
+  }
+
+  #[test]
+  fn build_then_unbuild_gives_start_stock() {
+    let connection = database();
+    let id = kit(&connection, Some(2), Some(10), Some(5));
+    build(&connection, id, 3).unwrap();
+    unbuild(&connection, id, 3).unwrap();
+    assert_eq!(stocks(&connection, id), (Some(2), Some(10), Some(5)));
   }
 }

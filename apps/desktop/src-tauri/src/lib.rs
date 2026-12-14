@@ -73,6 +73,9 @@ pub fn run() {
       complete_assembly::read_one_complete_assembly,
       complete_assembly::create_complete_assembly,
       complete_assembly::update_complete_assembly,
+      // SS-258 kits.
+      complete_assembly::build_assembly,
+      complete_assembly::unbuild_assembly,
       inventory::read_inventory_usage,
       inventory::change_inventory_type,
       inventory::sku_in_use,

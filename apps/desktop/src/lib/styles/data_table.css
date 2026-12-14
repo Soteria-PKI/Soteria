@@ -16,7 +16,7 @@
 }
 
 /* Page-top toolbar (C11) of a list page: full width, pinned to top of its
-   scroll container. Order: view filter, calendar filter, period, period nav,
+   scroll container. Order: period, period nav, view filter, calendar filter,
    search (fills), filter bar, switch, action. */
 .page-toolbar {
   position: sticky;

@@ -207,33 +207,7 @@
   <h1 class="visually-hidden">Appointments</h1>
 
   <div class="page-toolbar">
-    <div class="status-filter-bar" role="group" aria-label="View">
-      <button
-        type="button"
-        class={["filter-btn", { active: view === "list" }]}
-        onclick={() => setView("list")}>List</button
-      >
-      <button
-        type="button"
-        class={["filter-btn", { active: view !== "list" }]}
-        onclick={() => view === "list" && setView("month")}>Calendar</button
-      >
-    </div>
-
     {#if view !== "list"}
-      <div class="status-filter-bar" role="group" aria-label="Calendar view">
-        <button
-          type="button"
-          class={["filter-btn", { active: view === "month" }]}
-          onclick={() => setView("month")}>Month</button
-        >
-        <button
-          type="button"
-          class={["filter-btn", { active: view === "week" }]}
-          onclick={() => setView("week")}>Week</button
-        >
-      </div>
-
       <h2 class="period-label">
         {view === "week" ? weekLabel(anchor) : monthLabel(anchor)}
       </h2>
@@ -258,6 +232,34 @@
           class="btn btn-secondary btn-sm btn-icon-only"
           aria-label={view === "week" ? "Next week" : "Next month"}
           onclick={() => step(1)}><Icon name="chevron-right" /></button
+        >
+      </div>
+    {/if}
+
+    <div class="status-filter-bar" role="group" aria-label="View">
+      <button
+        type="button"
+        class={["filter-btn", { active: view === "list" }]}
+        onclick={() => setView("list")}>List</button
+      >
+      <button
+        type="button"
+        class={["filter-btn", { active: view !== "list" }]}
+        onclick={() => view === "list" && setView("month")}>Calendar</button
+      >
+    </div>
+
+    {#if view !== "list"}
+      <div class="status-filter-bar" role="group" aria-label="Calendar view">
+        <button
+          type="button"
+          class={["filter-btn", { active: view === "month" }]}
+          onclick={() => setView("month")}>Month</button
+        >
+        <button
+          type="button"
+          class={["filter-btn", { active: view === "week" }]}
+          onclick={() => setView("week")}>Week</button
         >
       </div>
     {:else}

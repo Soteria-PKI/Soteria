@@ -27,9 +27,9 @@ pub fn run() {
     })
     .invoke_handler(tauri_handler! {
       appointment, category, customer, discount, employee,
-      labour, po_status, service_order, so_status, sale, service, service_status,
+      po_status, service_order, so_status, sale, service, service_status,
       tax_class;
-      // SS-259, SS-258: no delete, see crud_tables::no_delete.
+      // SS-259, SS-258, SS-262: no delete, see crud_tables::no_delete.
       crud_tables::no_delete::create_assembly,
       crud_tables::no_delete::read_assembly,
       crud_tables::no_delete::read_one_assembly,
@@ -42,6 +42,10 @@ pub fn run() {
       crud_tables::no_delete::read_item_box,
       crud_tables::no_delete::read_one_item_box,
       crud_tables::no_delete::update_item_box,
+      crud_tables::no_delete::create_labour,
+      crud_tables::no_delete::read_labour,
+      crud_tables::no_delete::read_one_labour,
+      crud_tables::no_delete::update_labour,
       crud_tables::no_delete::create_vendor,
       crud_tables::no_delete::read_vendor,
       crud_tables::no_delete::read_one_vendor,

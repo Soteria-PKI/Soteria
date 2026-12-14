@@ -40,16 +40,6 @@ define_table_crud! {
     title: Option<String>,
   }
 
-  pub struct Labour {
-    pub(crate) sku: Option<String>,
-    pub(crate) name: String,
-    pub(crate) cost: Option<f64>,
-    pub(crate) price: Option<f64>,
-    pub(crate) duration: Option<i64>,
-    pub(crate) discount_id: Option<i64>,
-    pub(crate) tax_class_id: Option<i64>,
-  }
-
   /// A valid purchase order status (for example "Pending").
   pub struct PoStatus {
     name: String,
@@ -112,13 +102,13 @@ define_table_crud! {
   }
 }
 
-pub use no_delete::{Assembly, Item, ItemBox, Vendor};
+pub use no_delete::{Assembly, Item, ItemBox, Labour, Vendor};
 
 /// Tables that frontend can create, read and update but not delete: `lib.rs`
-/// registers no `delete_` command for them (SS-259, SS-258). Other rows link to
-/// them (order and service lines, vendor links, box contents, assembly lines),
-/// so a plain delete fails with a foreign key error, or leaves lines behind on
-/// a connection without foreign keys. Removal is a later story.
+/// registers no `delete_` command for them (SS-259, SS-258, SS-262). Other rows
+/// link to them (order and service lines, vendor links, box contents, assembly
+/// lines, tags), so a plain delete fails with a foreign key error, or leaves
+/// lines behind on a connection without foreign keys. Removal is a later story.
 pub mod no_delete {
   // The macro also makes a delete command. No code uses it.
   #![allow(dead_code)]
@@ -164,6 +154,16 @@ pub mod no_delete {
       pub(crate) tax_class_id: Option<i64>,
       /// Low-stock threshold; empty = none.
       pub(crate) low_stock_at: Option<i64>,
+    }
+
+    pub struct Labour {
+      pub(crate) sku: Option<String>,
+      pub(crate) name: String,
+      pub(crate) cost: Option<f64>,
+      pub(crate) price: Option<f64>,
+      pub(crate) duration: Option<i64>,
+      pub(crate) discount_id: Option<i64>,
+      pub(crate) tax_class_id: Option<i64>,
     }
 
     pub struct Vendor {

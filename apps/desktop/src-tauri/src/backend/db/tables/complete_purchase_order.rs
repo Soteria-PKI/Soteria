@@ -204,8 +204,8 @@ fn saved_status(connection: &Connection, id: i64) -> Result<Option<i64>, String>
 /// quantity on its line, adds it to stock of its item or box (a box line adds
 /// boxes, not items in a box), then sets status Finished and `arrival_date`
 /// to today. Changes no cost and no vendor link. Refused when order is not In
-/// Transit, when a line of order is missing or comes twice, when a line is
-/// not on order, or when a quantity is below 0.
+/// Transit, when order has no lines, when a line of order is missing or comes
+/// twice, when a line is not on order, or when a quantity is below 0.
 #[tauri::command]
 pub(crate) fn receive_purchase_order(receipt: ReceiptInput) -> Result<(), String> {
   let mut connection = err_wrap(open)?;
@@ -222,16 +222,16 @@ fn receive(connection: &Connection, receipt: &ReceiptInput) -> Result<(), String
     Some(_) => return Err(format!("Purchase order {id} is not In Transit")),
   }
 
-  for (table, label, lines) in [
-    ("item", "item", &receipt.items),
-    ("item_box", "item box", &receipt.item_boxes),
+  let item_ids = ordered_ids(connection, id, "item")?;
+  let item_box_ids = ordered_ids(connection, id, "item_box")?;
+  if item_ids.is_empty() && item_box_ids.is_empty() {
+    return Err(format!("Purchase order {id} has no lines to receive"));
+  }
+
+  for (table, label, lines, ordered) in [
+    ("item", "item", &receipt.items, item_ids),
+    ("item_box", "item box", &receipt.item_boxes, item_box_ids),
   ] {
-    let ordered: HashSet<i64> = err_wrap(|| {
-      let mut statement = connection.prepare(&format!(
-        "SELECT {table}_id FROM junc_purchase_order_{table} WHERE purchase_order_id = ?1"
-      ))?;
-      statement.query_map((id,), |row| row.get(0))?.collect()
-    })?;
     let mut seen = HashSet::new();
     for line in lines.iter() {
       if line.received_quantity < 0 {
@@ -282,6 +282,16 @@ fn receive(connection: &Connection, receipt: &ReceiptInput) -> Result<(), String
     )
   })?;
   Ok(())
+}
+
+/// Ids of `table` ("item" or "item_box") on lines of order `id`.
+fn ordered_ids(connection: &Connection, id: i64, table: &str) -> Result<HashSet<i64>, String> {
+  err_wrap(|| {
+    let mut statement = connection.prepare(&format!(
+      "SELECT {table}_id FROM junc_purchase_order_{table} WHERE purchase_order_id = ?1"
+    ))?;
+    statement.query_map((id,), |row| row.get(0))?.collect()
+  })
 }
 
 fn refuse_finished(order: &CompletePurchaseOrderInput) -> Result<(), String> {
@@ -740,6 +750,27 @@ mod tests {
       };
       assert!(run(&connection, &input).is_err());
     }
+
+    // In Transit order with no lines.
+    connection
+      .execute(
+        "INSERT INTO purchase_order (order_id, name, order_date, status_id)
+         VALUES ('PO-EMPTY', 'Empty', '2026-12-14', ?1)",
+        (STATUS_IN_TRANSIT,),
+      )
+      .unwrap();
+    let empty = ReceiptInput {
+      purchase_order_id: connection.last_insert_rowid(),
+      items: vec![],
+      item_boxes: vec![],
+    };
+    assert!(run(&connection, &empty).is_err());
+    assert_eq!(
+      read(&connection, empty.purchase_order_id)
+        .purchase_order
+        .status_id,
+      STATUS_IN_TRANSIT
+    );
 
     assert_eq!(snapshot(&connection), before);
     let order = read(&connection, 4);

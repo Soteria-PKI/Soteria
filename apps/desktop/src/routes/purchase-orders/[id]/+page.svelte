@@ -558,11 +558,13 @@
     return "";
   }
 
+  // An order with no lines has nothing to receive.
   const allCounted = $derived(
-    savedLines.every((l) => {
-      const count = countOf(l);
-      return !!count && count.counted && receivedValid(count.received);
-    }),
+    savedLines.length > 0 &&
+      savedLines.every((l) => {
+        const count = countOf(l);
+        return !!count && count.counted && receivedValid(count.received);
+      }),
   );
 
   function startReceipt() {

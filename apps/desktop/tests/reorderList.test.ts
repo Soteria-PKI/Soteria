@@ -64,6 +64,7 @@ const row = (
   needs: [],
   openOrders: [],
   onOrder: 0,
+  shortage: 0,
   covered: false,
 });
 
@@ -287,21 +288,37 @@ test("open order text and status: counts, too late, no arrival date", () => {
   assert.equal(orderStatus(undated), null);
 });
 
-test("calculation line of mockup adds up to suggested quantity", () => {
+test("calculation line adds up to suggested quantity", () => {
+  // PO 7 (Dec 30) arrives after SO 15 (Dec 20): SO 15 misses 1.
   const filter: ReorderRow = {
-    ...row("item", 10, [], 5),
+    ...row("item", 10, [], 3),
     stock: -4,
     threshold: 4,
     needs: [
       soNeed(13, "2026-12-18", "appointment", 4),
       soNeed(15, "2026-12-20", "dueDate", 2),
     ],
-    openOrders: [poLine("2026-12-16", 3, 3)],
-    onOrder: 3,
+    openOrders: [poLine("2026-12-16", 3, 3), poLine("2026-12-30", 2, 0)],
+    onOrder: 5,
+    shortage: 1,
   };
   assert.equal(
     calculationText(filter),
-    "Stock 2 − needs 6 + on order 3 = −1 → suggested 5 (threshold 4)",
+    "Stock 2 − needs 6 + on order 5 = 1, 1 not covered in time → suggested 3 (threshold 4)",
+  );
+  // Shortage wins: needs 4 today, PO 20 arrives tomorrow.
+  const late: ReorderRow = {
+    ...row("item", 10, [], 4),
+    stock: -4,
+    threshold: 4,
+    needs: [soNeed(13, "2026-12-14", "noDate", 4)],
+    openOrders: [poLine("2026-12-15", 20, 0)],
+    onOrder: 20,
+    shortage: 4,
+  };
+  assert.equal(
+    calculationText(late),
+    "Stock 0 − needs 4 + on order 20 = 16, 4 not covered in time → suggested 4 (threshold 4)",
   );
 });
 
@@ -318,10 +335,15 @@ test("calculation line without needs, covered, kit need, no threshold", () => {
     calculationText(plug),
     "Stock 3 + on order 2 = 5 → covered (threshold 4)",
   );
-  // Kit need not explained by an order lowers stock.
-  const clamp: ReorderRow = { ...row("item", 12, [], 2), stock: 0, kitNeed: 2 };
+  // Kit need not explained by an order lowers stock; it is needed today.
+  const clamp: ReorderRow = {
+    ...row("item", 12, [], 2),
+    stock: 0,
+    kitNeed: 2,
+    shortage: 2,
+  };
   assert.equal(
     calculationText(clamp),
-    "Stock −2 + on order 0 = −2 → suggested 2",
+    "Stock −2 + on order 0 = −2, 2 not covered in time → suggested 2",
   );
 });

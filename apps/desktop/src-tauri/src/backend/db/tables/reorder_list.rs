@@ -81,10 +81,9 @@ pub struct ReorderOnOrder {
   /// Expected arrival (YYYY-MM-DD); empty never counts.
   arrival_date: Option<String>,
   quantity: i64,
-  /// Part of `quantity` that counts: all of it, or only what needs in time
-  /// take while a need stays short.
+  /// Part of `quantity` that needs take: it arrives in time for them.
   counted_quantity: i64,
-  /// `counted_quantity > 0`; false = too late or no arrival date.
+  /// `counted_quantity > 0`; false = needs take none of it.
   counts: bool,
 }
 
@@ -105,7 +104,8 @@ pub struct ReorderRow {
   kit_need: i64,
   threshold: Option<i64>,
   reason: ReorderReason,
-  /// Threshold minus (stock - kit need + on order); 1 or more.
+  /// Larger of `shortage` and threshold minus (stock - kit need + on
+  /// order); 1 or more.
   suggested_quantity: i64,
   preferred_vendor_id: Option<i64>,
   /// Preferred link first, then by vendor name.
@@ -115,9 +115,13 @@ pub struct ReorderRow {
   needs: Vec<ReorderNeed>,
   /// By arrival date (none last), then purchase order.
   open_orders: Vec<ReorderOnOrder>,
-  /// Sum of `counted_quantity` of `open_orders`.
+  /// Sum of `quantity` of `open_orders` with an arrival date.
   on_order: i64,
-  /// On order brings row out of its reason: nothing left to order.
+  /// What needs (and stock below zero that no need explains, needed
+  /// today) still miss after open orders that arrive in time.
+  shortage: i64,
+  /// No shortage, and on order brings row out of its reason: nothing left
+  /// to order.
   covered: bool,
 }
 
@@ -166,14 +170,7 @@ fn reorder_rows(connection: &Connection, today: &str) -> rusqlite::Result<Vec<Re
           ReorderKind::ItemBox => Vec::new(),
         };
         let mut open_orders = orders.remove(&id).unwrap_or_default();
-        let before_needs = row_needs
-          .iter()
-          .fold(left, |sum, need| sum.saturating_add(need.quantity));
-        count_on_order(before_needs, today, &row_needs, &mut open_orders);
-        let on_order = open_orders.iter().fold(0, |sum: i64, order| {
-          sum.saturating_add(order.counted_quantity)
-        });
-        let expected = left.saturating_add(on_order);
+        let prediction = predict(left, threshold, today, &row_needs, &mut open_orders);
         rows.push(ReorderRow {
           kind,
           id,
@@ -183,13 +180,14 @@ fn reorder_rows(connection: &Connection, today: &str) -> rusqlite::Result<Vec<Re
           kit_need: need,
           threshold,
           reason,
-          suggested_quantity: suggested_quantity(expected, threshold),
+          suggested_quantity: prediction.suggested_quantity,
           preferred_vendor_id,
           vendors,
           needs: row_needs,
           open_orders,
-          on_order,
-          covered: reorder_reason(expected, threshold).is_none(),
+          on_order: prediction.on_order,
+          shortage: prediction.shortage,
+          covered: prediction.covered,
         });
       }
     }
@@ -382,14 +380,54 @@ fn cover(stock: i64, short: &mut [i64]) {
   }
 }
 
-/// Sets what counts of each open order line. `stock` = stock before
-/// `needs` took it (sorted earliest first); `orders` are in arrival order.
-/// Stock below zero is a need dated `today`, as for an order with no date.
-/// Stock covers earliest needs, then each dated order covers needs whose
-/// date is on or after its arrival, earliest need first. While a need stays
-/// short, only those parts count (rest arrives too late). With no need
-/// short, every dated order counts in full, as on a low stock row.
-fn count_on_order(stock: i64, today: &str, needs: &[ReorderNeed], orders: &mut [ReorderOnOrder]) {
+/// Predicted numbers of a row.
+struct Prediction {
+  on_order: i64,
+  shortage: i64,
+  suggested_quantity: i64,
+  covered: bool,
+}
+
+/// `left` = stock - kit need, after `needs` took it. Shortage = what needs
+/// still miss after open orders in time; threshold part = threshold -
+/// (`left` + every dated open order). Suggested = larger of both, 1 or more.
+fn predict(
+  left: i64,
+  threshold: Option<i64>,
+  today: &str,
+  needs: &[ReorderNeed],
+  orders: &mut [ReorderOnOrder],
+) -> Prediction {
+  let before_needs = needs
+    .iter()
+    .fold(left, |sum, need| sum.saturating_add(need.quantity));
+  let shortage = count_on_order(before_needs, today, needs, orders);
+  let on_order = orders
+    .iter()
+    .filter(|order| order.arrival_date.is_some())
+    .fold(0, |sum: i64, order| sum.saturating_add(order.quantity));
+  let expected = left.saturating_add(on_order);
+  Prediction {
+    on_order,
+    shortage,
+    suggested_quantity: suggested_quantity(expected, threshold).max(shortage),
+    // At threshold is still low stock, as in `reorder_reason`.
+    covered: shortage <= 0 && reorder_reason(expected, threshold).is_none(),
+  }
+}
+
+/// Sets what needs take of each open order line and returns what they still
+/// miss. `stock` = stock before `needs` took it (sorted earliest first);
+/// `orders` are in arrival order. Stock below zero is a need dated `today`,
+/// as for an order with no date. Stock covers earliest needs, then each
+/// dated order covers needs whose date is on or after its arrival, earliest
+/// need first.
+fn count_on_order(
+  stock: i64,
+  today: &str,
+  needs: &[ReorderNeed],
+  orders: &mut [ReorderOnOrder],
+) -> i64 {
   let mut dates: Vec<&str> = needs.iter().map(|need| need.needed_by.as_str()).collect();
   let mut short: Vec<i64> = needs.iter().map(|need| need.quantity).collect();
   if stock < 0 {
@@ -413,16 +451,12 @@ fn count_on_order(stock: i64, today: &str, needs: &[ReorderNeed], orders: &mut [
       order.counted_quantity = order.quantity - left;
     }
   }
-  if short.iter().all(|quantity| *quantity == 0) {
-    for order in orders.iter_mut() {
-      if order.arrival_date.is_some() {
-        order.counted_quantity = order.quantity;
-      }
-    }
-  }
   for order in orders.iter_mut() {
     order.counts = order.counted_quantity > 0;
   }
+  short
+    .iter()
+    .fold(0, |sum: i64, quantity| sum.saturating_add(*quantity))
 }
 
 /// Vendor links of a record, preferred first, and its preferred vendor id.
@@ -741,15 +775,14 @@ mod tests {
   #[test]
   fn earliest_need_is_covered_first() {
     // Stock 2 covers half of SO 13. PO 6 gives 2 to SO 13 and 1 to SO 15;
-    // PO 7 gives last 1 to SO 15. Then no need is short: dated orders count
-    // in full, PO 8 without date never.
+    // PO 7 gives last 1 to SO 15. PO 8 without date never counts.
     let needs = [need(13, "2026-12-18", 4), need(15, "2026-12-20", 2)];
     let orders = vec![
       order(6, Some("2026-12-16"), 3),
       order(7, Some("2026-12-19"), 2),
       order(8, None, 5),
     ];
-    assert_eq!(counted(2, &needs, orders), [3, 2, 0]);
+    assert_eq!(counted(2, &needs, orders), [3, 1, 0]);
   }
 
   #[test]
@@ -765,12 +798,53 @@ mod tests {
   }
 
   #[test]
-  fn low_stock_counts_every_dated_order() {
+  fn needs_take_nothing_when_stock_covers_them() {
     let orders = vec![order(6, Some("2027-03-01"), 3), order(7, None, 2)];
-    assert_eq!(counted(3, &[], orders), [3, 0]);
-    // Stock covers all needs: same rule.
+    assert_eq!(counted(3, &[], orders), [0, 0]);
     let orders = vec![order(6, Some("2027-03-01"), 3)];
-    assert_eq!(counted(10, &[need(13, TODAY, 4)], orders), [3]);
+    assert_eq!(counted(10, &[need(13, TODAY, 4)], orders), [0]);
+  }
+
+  /// (on order, shortage, suggested quantity, covered) of `predict`.
+  fn predicted(
+    left: i64,
+    threshold: Option<i64>,
+    needs: &[ReorderNeed],
+    mut orders: Vec<ReorderOnOrder>,
+  ) -> (i64, i64, i64, bool) {
+    let p = predict(left, threshold, TODAY, needs, &mut orders);
+    (p.on_order, p.shortage, p.suggested_quantity, p.covered)
+  }
+
+  #[test]
+  fn low_stock_counts_every_dated_order() {
+    // Stock 3, threshold 4: dated PO 6 brings it to 6; PO 7 has no date.
+    let orders = vec![order(6, Some("2027-03-01"), 3), order(7, None, 2)];
+    assert_eq!(predicted(3, Some(4), &[], orders), (3, 0, 1, true));
+    // At threshold is not covered.
+    let orders = vec![order(6, Some("2027-03-01"), 1)];
+    assert_eq!(predicted(3, Some(4), &[], orders), (1, 0, 1, false));
+  }
+
+  #[test]
+  fn shortage_wins_over_surplus_of_late_order() {
+    // Scenario A: needs 4 today, threshold 4, PO 20 tomorrow. Threshold
+    // part 4 - (-4 + 20) is below 0; 4 still miss today.
+    let needs = [need(13, TODAY, 4)];
+    let orders = vec![order(6, Some("2026-12-15"), 20)];
+    assert_eq!(predicted(-4, Some(4), &needs, orders), (20, 4, 4, false));
+  }
+
+  #[test]
+  fn surplus_of_order_counts_for_threshold_while_a_need_stays_short() {
+    // Scenario B: need 4 by Dec 10 (past), need 2 by Dec 30, PO 10 Dec 16.
+    // PO gives 2 to SO 15; SO 13 misses 4. Threshold part 4 - (-6 + 10) = 0.
+    let needs = [need(13, "2026-12-10", 4), need(15, "2026-12-30", 2)];
+    let orders = || vec![order(6, Some("2026-12-16"), 10)];
+    assert_eq!(counted(0, &needs, orders()), [2]);
+    assert_eq!(predicted(-6, Some(4), &needs, orders()), (10, 4, 4, false));
+    // Threshold 9: threshold part 5 is larger than shortage 4.
+    assert_eq!(predicted(-6, Some(9), &needs, orders()), (10, 4, 5, false));
   }
 
   #[test]
@@ -798,8 +872,8 @@ mod tests {
       .unwrap();
     let pad = row(&reorder_rows(&connection, TODAY).unwrap(), Item, 1);
     assert_eq!(
-      (pad.on_order, pad.suggested_quantity, pad.covered),
-      (0, 3, false)
+      (pad.shortage, pad.suggested_quantity, pad.covered),
+      (3, 3, false)
     );
     connection
       .execute("UPDATE purchase_order SET arrival_date = ?1", (TODAY,))
@@ -891,7 +965,8 @@ mod tests {
   fn row_counts_open_orders_that_arrive_in_time() {
     let rows = reorder_rows(&on_order_database(), TODAY).unwrap();
     let filter = row(&rows, Item, 10);
-    // Mockup 256:7362: Stock 2 - needs 6 + on order 3 = -1 -> suggested 5.
+    // Stock 2 - needs 6 + on order 5 = 1, SO 15 misses 1 (PO 7 is late for
+    // it) -> suggested 3 (threshold 4).
     let summary: Vec<(i64, Option<&str>, i64, bool)> = filter
       .open_orders
       .iter()
@@ -913,8 +988,8 @@ mod tests {
       ]
     );
     assert_eq!(filter.open_orders[0].order_id, "PO-2026-006");
-    assert_eq!(filter.on_order, 3);
-    assert_eq!(filter.suggested_quantity, 5);
+    assert_eq!((filter.on_order, filter.shortage), (5, 1));
+    assert_eq!(filter.suggested_quantity, 3);
     assert!(!filter.covered);
   }
 
@@ -970,7 +1045,8 @@ mod tests {
     assert_eq!(json["needs"][0]["neededBy"], "2026-12-18");
     assert_eq!(json["openOrders"][0]["orderId"], "PO-2026-006");
     assert_eq!(json["openOrders"][0]["countedQuantity"], 3);
-    assert_eq!(json["onOrder"], 3);
+    assert_eq!(json["onOrder"], 5);
+    assert_eq!(json["shortage"], 1);
     assert_eq!(json["covered"], false);
   }
 }

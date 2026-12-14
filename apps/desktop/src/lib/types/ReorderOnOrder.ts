@@ -13,11 +13,10 @@ orderId: string,
  */
 arrivalDate: string | null, quantity: number, 
 /**
- * Part of `quantity` that counts: all of it, or only what needs in time
- * take while a need stays short.
+ * Part of `quantity` that needs take: it arrives in time for them.
  */
 countedQuantity: number, 
 /**
- * `counted_quantity > 0`; false = too late or no arrival date.
+ * `counted_quantity > 0`; false = needs take none of it.
  */
 counts: boolean, };

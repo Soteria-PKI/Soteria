@@ -23,7 +23,8 @@ stock: number,
  */
 kitNeed: number, threshold: number | null, reason: ReorderReason, 
 /**
- * Threshold minus (stock - kit need + on order); 1 or more.
+ * Larger of `shortage` and threshold minus (stock - kit need + on
+ * order); 1 or more.
  */
 suggestedQuantity: number, preferredVendorId: number | null, 
 /**
@@ -40,10 +41,16 @@ needs: Array<ReorderNeed>,
  */
 openOrders: Array<ReorderOnOrder>, 
 /**
- * Sum of `counted_quantity` of `open_orders`.
+ * Sum of `quantity` of `open_orders` with an arrival date.
  */
 onOrder: number, 
 /**
- * On order brings row out of its reason: nothing left to order.
+ * What needs (and stock below zero that no need explains, needed
+ * today) still miss after open orders that arrive in time.
+ */
+shortage: number, 
+/**
+ * No shortage, and on order brings row out of its reason: nothing left
+ * to order.
  */
 covered: boolean, };

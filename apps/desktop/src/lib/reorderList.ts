@@ -226,16 +226,20 @@ export function orderStatus(order: ReorderOnOrder): SourceStatus | null {
   return { text, tone: "completed" };
 }
 
-// "Stock 2 − needs 6 + on order 3 = −1 → suggested 5 (threshold 4)". Stock
-// here is stock before needs took it, so line adds up to stock - kit need +
-// on order.
+// "Stock 2 − needs 6 + on order 5 = 1, 1 not covered in time → suggested 3
+// (threshold 4)". Stock here is stock before needs took it, so line adds up
+// to stock - kit need + on order. Suggested is larger of threshold minus
+// that sum and what needs miss in time (shortage).
 export function calculationText(row: ReorderRow): string {
   const needs = sum(row.needs.map((n) => n.quantity));
   const stock = row.stock - row.kitNeed + needs;
   const parts = [`Stock ${signed(stock)}`];
   if (row.needs.length > 0) parts.push(`− needs ${needs}`);
   parts.push(`+ on order ${row.onOrder}`);
-  parts.push(`= ${signed(stock - needs + row.onOrder)}`);
+  const total = `= ${signed(stock - needs + row.onOrder)}`;
+  parts.push(
+    row.shortage > 0 ? `${total}, ${row.shortage} not covered in time` : total,
+  );
   parts.push(
     row.covered ? "→ covered" : `→ suggested ${row.suggestedQuantity}`,
   );

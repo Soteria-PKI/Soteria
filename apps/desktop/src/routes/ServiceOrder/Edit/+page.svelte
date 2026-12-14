@@ -573,8 +573,9 @@
   }
 
   /**
-   * Builds or unbuilds kits, then keeps line. Stock move stays without Save.
-   * After a refusal, dialog shows stock as it is now.
+   * Builds or unbuilds kits, then keeps line. Stock move stays without Save,
+   * so "Reorder" of lines reads reorder list again. After a refusal, dialog
+   * shows stock as it is now.
    */
   async function moveKits(
     command: "build_assembly" | "unbuild_assembly",
@@ -592,6 +593,7 @@
       await refreshShortage(token);
     } finally {
       shortBusy = false;
+      loadReorder();
     }
   }
 

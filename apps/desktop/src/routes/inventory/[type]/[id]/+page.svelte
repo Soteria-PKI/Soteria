@@ -3,11 +3,13 @@
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import Banner from "$lib/components/Banner.svelte";
+  import Dialog from "$lib/components/Dialog.svelte";
   import InventoryForm, {
     type AssemblyLine,
     checkSku,
     type InventoryValues,
     isValid,
+    KITS_IN_STOCK,
     LINES_HELD,
     SKU_IN_USE,
     snapshot,
@@ -193,12 +195,18 @@
   const typeOptions = $derived(
     loaded && loaded.type !== "labour" && !inUse ? MOVABLE : null,
   );
-  // Stock that an "En cours" order holds comes from current assembly lines.
-  const linesLocked = $derived(
+  // Saved kit stock; a typed "In stock" counts only after Save.
+  const kitStock = $derived(
+    loaded?.type === "assembly" ? (loaded.values.quantity ?? 0) : 0,
+  );
+  const ordersHold = $derived(
     !!loaded &&
       loaded.type === "assembly" &&
       loaded.usage.ordersHoldingStock > 0,
   );
+  // Kits in stock and kits that "En cours" orders hold were built from
+  // current lines, so lines can not change.
+  const linesLocked = $derived(kitStock > 0 || ordersHold);
 
   const plural = (count: number, word: string) =>
     `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -297,6 +305,81 @@
       goto("/inventory");
     }
   }
+
+  // ---- Build and Unbuild of kits (SS-258) ----
+
+  type KitMove = "build" | "unbuild";
+  /** One recipe item: `perKit` for each kit, `stock` now. */
+  type KitPart = { itemId: number; name: string; perKit: number; stock: number };
+
+  let kitMove = $state<KitMove | null>(null);
+  let moveQuantity = $state<number | null>(1);
+  let moving = $state(false);
+  let moveError = $state<string | null>(null);
+
+  // Saved lines: Build and Unbuild are off while form has changes.
+  const kitParts = $derived<KitPart[]>(
+    loaded?.type === "assembly"
+      ? loaded.values.lines.map((line) => ({
+          itemId: line.itemId,
+          name: line.name,
+          perKit: line.quantity ?? 1,
+          stock: items.find((i) => i.id === line.itemId)?.quantity ?? 0,
+        }))
+      : [],
+  );
+  const moveValid = $derived(
+    moveQuantity !== null && Number.isInteger(moveQuantity) && moveQuantity >= 1,
+  );
+  const kits = $derived(moveValid ? (moveQuantity ?? 0) : 0);
+  const shortParts = $derived(
+    kitMove === "build" ? kitParts.filter((p) => p.perKit * kits > p.stock) : [],
+  );
+  const aboveStock = $derived(kitMove === "unbuild" && kits > kitStock);
+  const canMove = $derived(
+    !moving &&
+      moveValid &&
+      (kitMove === "unbuild"
+        ? !aboveStock
+        : kitParts.length > 0 && shortParts.length === 0),
+  );
+
+  function openMove(move: KitMove) {
+    kitMove = move;
+    moveQuantity = 1;
+    moveError = null;
+  }
+
+  async function moveKits() {
+    if (!loaded || !kitMove || !canMove) return;
+    const move = kitMove;
+    const { id } = loaded;
+    moving = true;
+    moveError = null;
+    try {
+      await invoke<number>(
+        move === "build" ? "build_assembly" : "unbuild_assembly",
+        { id, quantity: kits },
+      );
+    } catch (e) {
+      moveError = message(e);
+      moving = false;
+      return;
+    }
+    const done = `${plural(kits, "kit")} ${move === "build" ? "built" : "unbuilt"}.`;
+    kitMove = null;
+    try {
+      const found = await read("assembly", id);
+      if (!found) throw new Error("Assembly not found.");
+      show(found);
+      notice = done;
+      saveError = null;
+    } catch (e) {
+      saveError = message(e);
+    } finally {
+      moving = false;
+    }
+  }
 </script>
 
 {#snippet actions()}
@@ -311,6 +394,21 @@
     class="btn btn-success"
     disabled={!canSave}
     onclick={save}>{saving ? "Saving…" : "Save"}</button
+  >
+{/snippet}
+
+{#snippet kitButtons()}
+  <button
+    type="button"
+    class="btn btn-secondary"
+    disabled={dirty || saving}
+    onclick={() => openMove("build")}>Build</button
+  >
+  <button
+    type="button"
+    class="btn btn-secondary"
+    disabled={dirty || saving || kitStock <= 0}
+    onclick={() => openMove("unbuild")}>Unbuild</button
   >
 {/snippet}
 
@@ -334,7 +432,9 @@
   {#if usedIn}
     <Banner tone="info"><p>{usedIn}</p></Banner>
   {/if}
-  {#if linesLocked}
+  {#if kitStock > 0}
+    <Banner tone="info"><p>{KITS_IN_STOCK}</p></Banner>
+  {:else if ordersHold}
     <Banner tone="info"><p>{LINES_HELD}</p></Banner>
   {/if}
 {/snippet}
@@ -370,10 +470,85 @@
         bind:skuError
         bind:badInputs
         {header}
+        stockActions={loaded.type === "assembly" && chosenType === "assembly"
+          ? kitButtons
+          : undefined}
+        stockHelp={dirty && loaded.type === "assembly"
+          ? "Save your changes first."
+          : null}
       />
     {/key}
   {/if}
 </section>
+
+{#if kitMove && loaded}
+  <Dialog
+    title="{kitMove === 'build' ? 'Build' : 'Unbuild'} {loaded.name}"
+    confirmLabel={kitMove === "build" ? "Build" : "Unbuild"}
+    confirmDisabled={!canMove}
+    busy={moving}
+    onconfirm={moveKits}
+    oncancel={() => (kitMove = null)}
+  >
+    <div class="kit-move">
+      <div class="kit-field">
+        <label class="input-label" for="kit-quantity"
+          >{kitMove === "build" ? "Kits to build" : "Kits to unbuild"}</label
+        >
+        <input
+          id="kit-quantity"
+          class="form-input kit-quantity"
+          type="number"
+          min="1"
+          step="1"
+          aria-invalid={!moveValid || aboveStock}
+          bind:value={moveQuantity}
+          onkeydown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              moveKits();
+            }
+          }}
+        />
+        {#if aboveStock}
+          <span class="help-text help-text-error"
+            >Only {plural(kitStock, "kit")} in stock.</span
+          >
+        {/if}
+      </div>
+      {#if kitParts.length === 0}
+        <p>Add items to this assembly before you build it.</p>
+      {:else}
+        <!-- Per item: qty per kit × kits = total · stock now -->
+        <dl class="kv-rows kv-rows-boxed">
+          {#each kitParts as part (part.itemId)}
+            <div>
+              <dt>{part.name}</dt>
+              <dd class={{ "kit-short": shortParts.includes(part) }}>
+                {part.perKit} × {kits} = {part.perKit * kits} · {part.stock} in
+                stock
+              </dd>
+            </div>
+          {/each}
+        </dl>
+      {/if}
+      {#each shortParts as part (part.itemId)}
+        <p class="help-text help-text-error">
+          Not enough {part.name}: {part.stock} in stock, {part.perKit * kits} needed.
+        </p>
+      {/each}
+      {#if kitParts.length > 0 && !aboveStock && shortParts.length === 0}
+        <p class="kv-note">
+          Kits in stock after {kitMove}:
+          {kitStock + (kitMove === "build" ? kits : -kits)}
+        </p>
+      {/if}
+      {#if moveError}
+        <Banner tone="error"><p>{moveError}</p></Banner>
+      {/if}
+    </div>
+  </Dialog>
+{/if}
 
 <style>
   /* Own scroll container and page background, as SO edit and service detail;
@@ -395,5 +570,27 @@
     max-width: var(--layout-detail-max-width);
     margin: 0 auto;
     padding: var(--layout-page-padding) var(--layout-page-gutter);
+  }
+
+  /* Build and Unbuild dialog body */
+  .kit-move {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-16);
+  }
+  .kit-move p {
+    margin: 0;
+  }
+  .kit-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+  }
+  .kit-quantity {
+    width: var(--field-qty-width);
+    text-align: right;
+  }
+  .kv-rows dd.kit-short {
+    color: var(--status-critical);
   }
 </style>

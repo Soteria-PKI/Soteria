@@ -258,6 +258,9 @@
    */
   export const LINES_HELD =
     "Finish or return the service orders that use this assembly to change its items.";
+
+  /** Error text of Rust when assembly lines change while kits are in stock. */
+  export const KITS_IN_STOCK = "Unbuild all kits to change the items.";
 </script>
 
 <script lang="ts">
@@ -294,6 +297,8 @@
     skuError = $bindable(null),
     badInputs = $bindable([]),
     header,
+    stockActions,
+    stockHelp = null,
   }: {
     /** Type whose fields show. */
     type: InventoryType;
@@ -304,7 +309,7 @@
     ontypechange?: (type: InventoryType) => void;
     /** Item on edit: it can not be inside a box or on an assembly. */
     selfItemId?: number | null;
-    /** Assembly Contents read-only (see LINES_HELD). */
+    /** Assembly Contents read-only (see LINES_HELD, KITS_IN_STOCK). */
     linesLocked?: boolean;
     items: Item[];
     vendors: Vendor[];
@@ -319,6 +324,10 @@
     badInputs?: string[];
     /** Page header and Banners, over main column. */
     header: Snippet;
+    /** Buttons after stock fields of Inventory card (assembly Build, Unbuild). */
+    stockActions?: Snippet;
+    /** Help text under stockActions. */
+    stockHelp?: string | null;
   } = $props();
 
   const withPanel = $derived(type === "assembly");
@@ -629,6 +638,16 @@
             mode === "create" ? 0 : undefined,
           )}
           {@render wholeField("lowStockAt", "Low stock at (optional)", 0)}
+          {#if stockActions}
+            <div class="field field-hug">
+              <!-- Empty label keeps buttons in line with inputs -->
+              <span class="input-label" aria-hidden="true">&nbsp;</span>
+              <div class="stock-actions">{@render stockActions()}</div>
+              {#if stockHelp}
+                <span class="help-text">{stockHelp}</span>
+              {/if}
+            </div>
+          {/if}
           {#if hasVendor}
             <div class="field">
               <label class="input-label" for="inv-vendor"
@@ -909,6 +928,11 @@
 
   .qty-input {
     text-align: right;
+  }
+
+  .stock-actions {
+    display: flex;
+    gap: var(--space-8);
   }
 
   /* Price panel (C18) */

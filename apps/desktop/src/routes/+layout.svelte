@@ -1,4 +1,5 @@
 <script lang="ts">
+import "$lib/styles/fonts.css";
 import "$lib/styles/tokens.css";
 import "$lib/styles/badges_pills.css";
 import "$lib/styles/buttons_inputs.css";
@@ -21,6 +22,15 @@ let { children } = $props();
   :global(body) {
     margin: 0;
     padding: 0;
+    font-family: var(--font-sans);
+    line-height: var(--line-height-normal);
+    color: var(--text-body);
+  }
+  :global(button),
+  :global(input),
+  :global(select),
+  :global(textarea) {
+    font: inherit;
   }
   .container {
     display: flex;

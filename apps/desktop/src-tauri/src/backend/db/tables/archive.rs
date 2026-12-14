@@ -95,7 +95,31 @@ pub(crate) fn restore(connection: &Connection, kind: InventoryType, id: i64) -> 
   if !is_archived(connection, kind, id)? {
     return Err(NOT_ARCHIVED.into());
   }
+  // An active assembly has active items only, as archive of an item says.
+  let blocking = match kind {
+    InventoryType::Assembly => archived_item_on(connection, id)?,
+    InventoryType::Item | InventoryType::ItemBox | InventoryType::Labour => None,
+  };
+  if let Some(item) = blocking {
+    return Err(format!("Restore or remove {item} first."));
+  }
   set_archived(connection, kind, id, false)
+}
+
+/// Name of first archived item (by name) on assembly `id`.
+fn archived_item_on(connection: &Connection, id: i64) -> Result<Option<String>, String> {
+  sql(
+    connection
+      .query_row(
+        "SELECT item.name
+         FROM junc_assembly_item AS line JOIN item ON item.id = line.item_id
+         WHERE line.assembly_id = ?1 AND item.archived = 1
+         ORDER BY item.name LIMIT 1",
+        (id,),
+        |row| row.get(0),
+      )
+      .optional(),
+  )
 }
 
 pub(crate) fn delete(
@@ -407,6 +431,22 @@ mod tests {
     // Item 3 is only on archived assembly 2.
     run(&connection, |c| archive(c, ItemType, 3, None)).unwrap();
     assert!(archived(&connection, ItemType, 3));
+  }
+
+  #[test]
+  fn assembly_with_archived_item_is_not_restored() {
+    let connection = database();
+    // Item 3 Nut is only on archived assembly 2.
+    run(&connection, |c| archive(c, ItemType, 3, None)).unwrap();
+    assert_eq!(
+      run(&connection, |c| restore(c, AssemblyType, 2)).unwrap_err(),
+      "Restore or remove Nut first."
+    );
+    assert!(archived(&connection, AssemblyType, 2));
+
+    run(&connection, |c| restore(c, ItemType, 3)).unwrap();
+    run(&connection, |c| restore(c, AssemblyType, 2)).unwrap();
+    assert!(!archived(&connection, AssemblyType, 2));
   }
 
   #[test]

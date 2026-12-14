@@ -25,7 +25,11 @@ pub(crate) fn prepare(conn: &Connection) -> rusqlite::Result<()> {
   super::service_migration::migrate_services(conn)?;
   super::appointment_migration::migrate_appointments(conn)?;
   super::junction_migration::migrate_junctions(conn)?;
-  super::inventory_migration::migrate_inventory(conn)
+  super::inventory_migration::migrate_inventory(conn)?;
+
+  // SS-259: vendors and receiving.
+  super::po_migration::rename_received_status(conn)?;
+  Ok(())
 }
 
 /// Service orders used to hold a single `item_id`, `labour_id` and

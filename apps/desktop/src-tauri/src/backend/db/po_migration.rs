@@ -70,6 +70,16 @@ pub(crate) fn migrate_purchase_orders(conn: &Connection) -> Result<()> {
   })
 }
 
+/// Status 3 was "Received" before SS-259. Id stays, so each order keeps its
+/// status. Does nothing after first run.
+pub(crate) fn rename_received_status(conn: &Connection) -> Result<()> {
+  conn.execute(
+    "UPDATE po_status SET name = 'Finished' WHERE id = 3 AND name = 'Received'",
+    (),
+  )?;
+  Ok(())
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -234,5 +244,64 @@ mod tests {
     let after: String = conn.query_row(statuses, (), |row| row.get(0)).unwrap();
     assert_eq!(after, before);
     assert_eq!(count(&conn, "SELECT COUNT(*) FROM purchase_order"), orders);
+  }
+}
+
+#[cfg(test)]
+mod status_tests {
+  use super::*;
+  use crate::backend::db::database_connection::prepare;
+
+  fn name(conn: &Connection, id: i64) -> String {
+    conn
+      .query_row("SELECT name FROM po_status WHERE id = ?1", (id,), |row| {
+        row.get(0)
+      })
+      .unwrap()
+  }
+
+  /// Database from before SS-259: status 3 is "Received", order 1 has it.
+  #[test]
+  fn renames_received_and_keeps_order_status() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn
+      .execute_batch(
+        "CREATE TABLE po_status (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+         INSERT INTO po_status VALUES (1, 'Pending'), (2, 'In Transit'), (3, 'Received');",
+      )
+      .unwrap();
+    prepare(&conn).unwrap();
+    conn
+      .execute_batch(
+        "INSERT INTO purchase_order (id, order_id, name, order_date, status_id)
+           VALUES (1, 'PO-1', 'Old', '2026-09-01', 3);",
+      )
+      .unwrap();
+    // Second app start.
+    prepare(&conn).unwrap();
+
+    assert_eq!(name(&conn, 3), "Finished");
+    let rows: i64 = conn
+      .query_row("SELECT COUNT(*) FROM po_status", (), |row| row.get(0))
+      .unwrap();
+    assert_eq!(rows, 3);
+    let status: i64 = conn
+      .query_row(
+        "SELECT status_id FROM purchase_order WHERE id = 1",
+        (),
+        |row| row.get(0),
+      )
+      .unwrap();
+    assert_eq!(status, 3);
+  }
+
+  #[test]
+  fn new_database_has_finished() {
+    let conn = Connection::open_in_memory().unwrap();
+    prepare(&conn).unwrap();
+    assert_eq!(
+      (name(&conn, 1), name(&conn, 2), name(&conn, 3)),
+      ("Pending".into(), "In Transit".into(), "Finished".into())
+    );
   }
 }

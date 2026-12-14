@@ -416,7 +416,7 @@
   }
 </script>
 
-<section class="so-screen">
+<section class="so-screen page-scroll">
   <div class="so-detail">
     {#if loading && !complete}
       <PageHeader
@@ -737,11 +737,6 @@
 <style>
   /* Own scroll container, as on the list pages */
   .so-screen {
-    width: 100%;
-    height: 100vh;
-    height: 100dvh;
-    overflow-y: auto;
-    box-sizing: border-box;
     background: var(--bg-page);
   }
   .so-detail {

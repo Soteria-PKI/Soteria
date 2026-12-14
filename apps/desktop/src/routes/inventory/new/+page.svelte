@@ -163,7 +163,7 @@
   {/if}
 {/snippet}
 
-<section class="inventory-new">
+<section class="inventory-new page-scroll">
   {#if loading || loadError}
     <div class="inventory-state">
       <PageHeader
@@ -197,8 +197,6 @@
 
 <style>
   .inventory-new {
-    box-sizing: border-box;
-    width: 100%;
     padding: var(--layout-page-padding) var(--layout-page-gutter);
   }
   .inventory-state {

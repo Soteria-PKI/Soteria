@@ -103,7 +103,7 @@
   );
 </script>
 
-<section class="incoming-screen">
+<section class="incoming-screen page-scroll">
   <div class="page-toolbar">
     <div class="search-input-wrapper">
       <span class="table-search-icon"><Icon name="search" size="sm" /></span>
@@ -203,12 +203,6 @@
 <style>
   /* Same screen layout as the purchase orders list */
   .incoming-screen {
-    width: 100%;
-    height: 100vh;
-    height: 100dvh;
-    overflow-x: hidden;
-    overflow-y: auto;
-    box-sizing: border-box;
     background: var(--bg-page);
   }
 
@@ -216,18 +210,6 @@
   .incoming-results {
     margin: var(--layout-page-padding) var(--layout-page-gutter);
     box-sizing: border-box;
-  }
-  .incoming-results :global(.table-scroll-wrap) {
-    overflow-x: hidden;
-  }
-  .incoming-results :global(.data-table) {
-    table-layout: fixed;
-  }
-  .incoming-results :global(.data-table th),
-  .incoming-results :global(.data-table td) {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   /* Token widths (decision 5); Item takes free width */

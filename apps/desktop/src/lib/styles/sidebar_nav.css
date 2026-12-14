@@ -7,7 +7,8 @@
 .sidebar {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  flex-shrink: 0;
+  height: 100%;
   background-color: var(--surface-sidebar);
   border-right: var(--border-width) solid var(--border-color);
   font-family: var(--font-sans);

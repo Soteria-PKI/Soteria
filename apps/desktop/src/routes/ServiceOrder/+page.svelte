@@ -125,11 +125,14 @@
     // agree. Banner shows while count is 1 or more; a status move changes
     // stock, so it reads again.
     let belowZero = $state(0);
+    // Reads can overlap; only latest one sets count.
+    let countToken = 0;
 
     async function countBelowZero() {
+        const token = ++countToken;
         try {
             const rows = await invoke<ReorderRow[]>("read_reorder_list");
-            belowZero = neededForOrdersKeys(rows).size;
+            if (token === countToken) belowZero = neededForOrdersKeys(rows).size;
         } catch (error) {
             console.error(error);
         }
@@ -170,7 +173,7 @@
                 statusId,
             });
             row.status = statusId;
-            countBelowZero();
+            await countBelowZero();
         } catch (error) {
             actionError = `Couldn't change service order #${row.id}: ${error}`;
         } finally {

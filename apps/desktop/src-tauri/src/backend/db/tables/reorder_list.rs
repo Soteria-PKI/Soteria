@@ -169,7 +169,7 @@ fn reorder_rows(connection: &Connection, today: &str) -> rusqlite::Result<Vec<Re
         let before_needs = row_needs
           .iter()
           .fold(left, |sum, need| sum.saturating_add(need.quantity));
-        count_on_order(before_needs, &row_needs, &mut open_orders);
+        count_on_order(before_needs, today, &row_needs, &mut open_orders);
         let on_order = open_orders.iter().fold(0, |sum: i64, order| {
           sum.saturating_add(order.counted_quantity)
         });
@@ -384,19 +384,27 @@ fn cover(stock: i64, short: &mut [i64]) {
 
 /// Sets what counts of each open order line. `stock` = stock before
 /// `needs` took it (sorted earliest first); `orders` are in arrival order.
+/// Stock below zero is a need dated `today`, as for an order with no date.
 /// Stock covers earliest needs, then each dated order covers needs whose
 /// date is on or after its arrival, earliest need first. While a need stays
 /// short, only those parts count (rest arrives too late). With no need
 /// short, every dated order counts in full, as on a low stock row.
-fn count_on_order(stock: i64, needs: &[ReorderNeed], orders: &mut [ReorderOnOrder]) {
+fn count_on_order(stock: i64, today: &str, needs: &[ReorderNeed], orders: &mut [ReorderOnOrder]) {
+  let mut dates: Vec<&str> = needs.iter().map(|need| need.needed_by.as_str()).collect();
   let mut short: Vec<i64> = needs.iter().map(|need| need.quantity).collect();
+  if stock < 0 {
+    // No "En cours" line explains it: hand edit, Fini order, box, kit.
+    let at = dates.partition_point(|date| *date <= today);
+    dates.insert(at, today);
+    short.insert(at, stock.saturating_neg());
+  }
   cover(stock, &mut short);
   for order in orders.iter_mut() {
     order.counted_quantity = 0;
     if let Some(arrival) = &order.arrival_date {
       let mut left = order.quantity;
-      for (need, quantity) in needs.iter().zip(short.iter_mut()) {
-        if need.needed_by >= *arrival {
+      for (date, quantity) in dates.iter().zip(short.iter_mut()) {
+        if *date >= arrival.as_str() {
           let used = left.min(*quantity);
           *quantity -= used;
           left -= used;
@@ -681,7 +689,7 @@ mod tests {
 
   /// Counted quantity of each order after `count_on_order`.
   fn counted(stock: i64, needs: &[ReorderNeed], mut orders: Vec<ReorderOnOrder>) -> Vec<i64> {
-    count_on_order(stock, needs, &mut orders);
+    count_on_order(stock, TODAY, needs, &mut orders);
     for order in &orders {
       assert_eq!(order.counts, order.counted_quantity > 0);
     }
@@ -763,6 +771,41 @@ mod tests {
     // Stock covers all needs: same rule.
     let orders = vec![order(6, Some("2027-03-01"), 3)];
     assert_eq!(counted(10, &[need(13, TODAY, 4)], orders), [3]);
+  }
+
+  #[test]
+  fn shortage_no_need_explains_is_needed_today() {
+    // Stock -3 with no need: only an order arriving today counts.
+    let orders = vec![order(6, Some(TODAY), 2), order(7, Some("2026-12-15"), 5)];
+    assert_eq!(counted(-3, &[], orders), [2, 0]);
+    // Need of SO 13 takes PO 6; 3 needed today stay short.
+    let needs = [need(13, "2026-12-20", 2)];
+    let orders = vec![order(6, Some("2026-12-16"), 4)];
+    assert_eq!(counted(-3, &needs, orders), [2]);
+  }
+
+  #[test]
+  fn hand_edited_stock_below_zero_is_not_covered_by_later_order() {
+    // Pad: stock -3 from a hand edit, no "En cours" line.
+    let connection = database();
+    connection
+      .execute_batch(
+        "INSERT INTO purchase_order (id, order_id, name, order_date, arrival_date, status_id)
+           VALUES (6, 'PO-2026-006', 'A', '2026-12-10', '2026-12-15', 1);
+         INSERT INTO junc_purchase_order_item (purchase_order_id, item_id, quantity)
+           VALUES (6, 1, 5);",
+      )
+      .unwrap();
+    let pad = row(&reorder_rows(&connection, TODAY).unwrap(), Item, 1);
+    assert_eq!(
+      (pad.on_order, pad.suggested_quantity, pad.covered),
+      (0, 3, false)
+    );
+    connection
+      .execute("UPDATE purchase_order SET arrival_date = ?1", (TODAY,))
+      .unwrap();
+    let pad = row(&reorder_rows(&connection, TODAY).unwrap(), Item, 1);
+    assert_eq!((pad.on_order, pad.covered), (5, true));
   }
 
   /// Schema with service orders and purchase orders for on order tests.

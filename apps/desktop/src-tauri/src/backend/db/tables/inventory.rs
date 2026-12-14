@@ -5,7 +5,7 @@ use super::complete_assembly::{self, CompleteAssemblyInput};
 use super::complete_service::{in_transaction, open, sql};
 use super::crud_tables::{Item, ItemBox};
 use crate::backend::db::service_migration::STATUS_VERSION;
-use rusqlite::Connection;
+use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -268,8 +268,9 @@ pub(crate) const SKU_IN_USE: &str = "This SKU is already in use.";
 
 /// Whether an item, box, labour or assembly other than record
 /// `except_id` of type `except_type` has SKU `sku`. Case and white space at
-/// ends do not count (see [`sku_key`]). An empty SKU is never in use. Forms
-/// call this before a generic save.
+/// ends do not count (see [`sku_key`]). An empty SKU, and SKU that record
+/// `except_id` has now, are never in use. Forms call this before a generic
+/// save.
 #[tauri::command]
 pub(crate) fn sku_in_use(
   sku: String,
@@ -317,6 +318,20 @@ pub(crate) fn sku_taken(
   let key = sku_key(sku);
   if key.is_empty() {
     return Ok(false);
+  }
+  // A duplicate that exists already must not block a save of other fields.
+  if let Some((kind, id)) = except {
+    let stored: Option<String> = connection
+      .query_row(
+        &format!("SELECT sku FROM {} WHERE id = ?1", kind.table()),
+        (id,),
+        |row| row.get(0),
+      )
+      .optional()?
+      .flatten();
+    if stored.is_some_and(|stored| sku_key(&stored) == key) {
+      return Ok(false);
+    }
   }
   for kind in [
     InventoryType::Item,
@@ -486,6 +501,22 @@ mod tests {
     assert!(sku_taken(&connection, "TAB-1\t", Some((Item, 3))).unwrap());
     assert!(!sku_taken(&connection, "ecrou-1", None).unwrap());
     assert!(!sku_taken(&connection, "\t", None).unwrap());
+  }
+
+  #[test]
+  fn unchanged_sku_is_free_even_with_old_duplicate() {
+    let connection = database();
+    run(
+      &connection,
+      "INSERT INTO item (id, sku, name) VALUES (3, 'I1', 'Pad copy');",
+    );
+    // Items 1 and 3 had same SKU before uniqueness: each can save it again.
+    assert!(!sku_taken(&connection, "I1", Some((Item, 1))).unwrap());
+    assert!(!sku_taken(&connection, " i1", Some((Item, 3))).unwrap());
+    // A change to it, or a new record, is still refused.
+    assert!(sku_taken(&connection, "I1", Some((Item, 2))).unwrap());
+    assert!(sku_taken(&connection, "I1", Some((Labour, 1))).unwrap());
+    assert!(sku_taken(&connection, "I1", None).unwrap());
   }
 
   #[test]

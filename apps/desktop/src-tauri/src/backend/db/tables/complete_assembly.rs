@@ -451,6 +451,18 @@ mod tests {
     other.assembly.id = id;
     other.assembly.sku = Some("I2".into());
     assert_eq!(update(&connection, other).unwrap_err(), SKU_IN_USE);
+
+    // An old duplicate of an unchanged SKU does not block a save.
+    connection
+      .execute(
+        "INSERT INTO item (id, sku, name) VALUES (3, 'asm-1', 'Copy')",
+        (),
+      )
+      .unwrap();
+    let mut renamed = input(vec![]);
+    renamed.assembly.id = id;
+    renamed.assembly.name = "Renamed kit".into();
+    assert!(update(&connection, renamed).is_ok());
   }
 
   /// Shared SQL gives the same price as a read.

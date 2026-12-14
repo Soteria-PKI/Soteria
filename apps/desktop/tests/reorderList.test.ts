@@ -4,12 +4,18 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   belowZeroText,
+  calculationText,
   canCreatePurchaseOrder,
   groupByVendor,
   initialRowState,
   kitPartsOf,
   lineNeedsReorder,
+  needDateText,
+  needLabel,
   neededForOrdersKeys,
+  orderDateText,
+  orderLabel,
+  orderStatus,
   reasonText,
   reorderCount,
   reorderPurchaseOrder,
@@ -18,7 +24,10 @@ import {
   selectedVendorId,
   visibleRows,
 } from "../src/lib/reorderList";
+import type { NeedDateSource } from "../src/lib/types/NeedDateSource";
 import type { ReorderKind } from "../src/lib/types/ReorderKind";
+import type { ReorderNeed } from "../src/lib/types/ReorderNeed";
+import type { ReorderOnOrder } from "../src/lib/types/ReorderOnOrder";
 import type { ReorderRow } from "../src/lib/types/ReorderRow";
 import type { ReorderVendor } from "../src/lib/types/ReorderVendor";
 
@@ -224,4 +233,95 @@ test("covered rows hide, start unchecked and do not count", () => {
   assert.equal(initialRowState(plug).checked, false);
   assert.equal(initialRowState(pad).checked, true);
   assert.equal(reorderCount(all), 1);
+});
+
+const soNeed = (
+  serviceOrderId: number,
+  neededBy: string,
+  dateSource: NeedDateSource,
+  quantity: number,
+): ReorderNeed => ({ serviceOrderId, neededBy, dateSource, quantity });
+
+const poLine = (
+  arrivalDate: string | null,
+  quantity: number,
+  countedQuantity: number,
+): ReorderOnOrder => ({
+  purchaseOrderId: 6,
+  orderId: "PO-2026-006",
+  arrivalDate,
+  quantity,
+  countedQuantity,
+  counts: countedQuantity > 0,
+});
+
+test("need text names order, quantity, date and its source", () => {
+  const need = soNeed(13, "2026-12-18", "appointment", 4);
+  assert.equal(needLabel(need), "SO #13 · 4");
+  assert.equal(needDateText(need), "needed by Dec 18 (appointment)");
+  assert.equal(
+    needDateText(soNeed(15, "2026-12-20", "dueDate", 2)),
+    "needed by Dec 20 (due date − 2 days)",
+  );
+  assert.equal(
+    needDateText(soNeed(16, "2026-12-14", "noDate", 1)),
+    "needed by Dec 14 (no date)",
+  );
+});
+
+test("open order text and status: counts, too late, no arrival date", () => {
+  const inTime = poLine("2026-12-16", 3, 3);
+  assert.equal(orderLabel(inTime), "PO-2026-006 · 3");
+  assert.equal(orderDateText(inTime), "arrives Dec 16");
+  assert.deepEqual(orderStatus(inTime), { text: "counts", tone: "completed" });
+  assert.deepEqual(orderStatus(poLine("2026-12-30", 2, 0)), {
+    text: "too late",
+    tone: "awaiting",
+  });
+  assert.deepEqual(orderStatus(poLine("2026-12-20", 10, 2)), {
+    text: "counts 2",
+    tone: "completed",
+  });
+  const undated = poLine(null, 5, 0);
+  assert.equal(orderDateText(undated), "no arrival date");
+  assert.equal(orderStatus(undated), null);
+});
+
+test("calculation line of mockup adds up to suggested quantity", () => {
+  const filter: ReorderRow = {
+    ...row("item", 10, [], 5),
+    stock: -4,
+    threshold: 4,
+    needs: [
+      soNeed(13, "2026-12-18", "appointment", 4),
+      soNeed(15, "2026-12-20", "dueDate", 2),
+    ],
+    openOrders: [poLine("2026-12-16", 3, 3)],
+    onOrder: 3,
+  };
+  assert.equal(
+    calculationText(filter),
+    "Stock 2 − needs 6 + on order 3 = −1 → suggested 5 (threshold 4)",
+  );
+});
+
+test("calculation line without needs, covered, kit need, no threshold", () => {
+  const plug: ReorderRow = {
+    ...row("item", 11, []),
+    stock: 3,
+    threshold: 4,
+    reason: "lowStock",
+    onOrder: 2,
+    covered: true,
+  };
+  assert.equal(
+    calculationText(plug),
+    "Stock 3 + on order 2 = 5 → covered (threshold 4)",
+  );
+  // Kit need not explained by an order lowers stock.
+  const clamp: ReorderRow = { ...row("item", 12, [], 2), stock: 0, kitNeed: 2 };
+  assert.equal(
+    calculationText(clamp),
+    "Stock −2 + on order 0 = −2 → suggested 2",
+  );
 });

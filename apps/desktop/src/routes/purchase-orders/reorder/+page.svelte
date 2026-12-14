@@ -8,7 +8,9 @@
   import Banner from "$lib/components/Banner.svelte";
   import Checkbox from "$lib/components/Checkbox.svelte";
   import Dialog from "$lib/components/Dialog.svelte";
+  import Icon from "$lib/components/Icon.svelte";
   import PurchaseOrderViews from "$lib/components/PurchaseOrderViews.svelte";
+  import ReorderSourcesPopover from "$lib/components/ReorderSourcesPopover.svelte";
   import Select, { type SelectOption } from "$lib/components/Select.svelte";
   import { TYPE_LABEL, TYPE_TONE } from "$lib/inventory";
   import { nextOrderId } from "$lib/purchaseOrders";
@@ -94,6 +96,19 @@
   };
 
   const typeOf = (row: ReorderRow) => (row.kind === "item" ? "item" : "box");
+
+  // Sources popover (SS-263): row and box of its info button.
+  let sources = $state<{ key: string; row: ReorderRow; box: DOMRect } | null>(
+    null,
+  );
+
+  function toggleSources(row: ReorderRow, button: HTMLElement) {
+    const key = rowKey(row);
+    sources =
+      sources?.key === key
+        ? null
+        : { key, row, box: button.getBoundingClientRect() };
+  }
 
   // ---- Create PO ------------------------------------------------------------
 
@@ -196,13 +211,14 @@
         <th class="col-md">Reason</th>
         <th class="col-narrow">Qty</th>
         <th>Vendor</th>
+        <th class="col-narrow"><span class="visually-hidden">Sources</span></th>
       </tr>
     </thead>
 
     {#each groups as group (group.vendorId)}
       <tbody>
         <tr class="group-row">
-          <td colspan="9">
+          <td colspan="10">
             <div class="group-header">
               <span class="group-vendor">{group.vendorName}</span>
               <span class="group-summary">{summary(group.rows)}</span>
@@ -305,13 +321,25 @@
                 />
               {/if}
             </td>
+            <td class="col-sources">
+              <button
+                type="button"
+                class="icon-btn icon-btn-ghost icon-btn-sm"
+                aria-label="Sources of {row.name}"
+                aria-expanded={sources?.key === rowKey(row)}
+                onclick={(e) => {
+                  e.stopPropagation();
+                  toggleSources(row, e.currentTarget);
+                }}><Icon name="info" /></button
+              >
+            </td>
           </tr>
         {/each}
       </tbody>
     {:else}
       <tbody>
         <tr class="state-row">
-          <td colspan="9">
+          <td colspan="10">
             {#if error}
               <Banner tone="error">{error}</Banner>
             {:else}
@@ -325,6 +353,14 @@
     {/each}
   </table>
 </div>
+
+{#if sources}
+  <ReorderSourcesPopover
+    row={sources.row}
+    anchor={sources.box}
+    onclose={() => (sources = null)}
+  />
+{/if}
 
 {#if vendorless}
   <Dialog
@@ -405,7 +441,8 @@
     width: var(--table-col-md-width);
   }
 
-  .reorder-table td.col-check {
+  .reorder-table td.col-check,
+  .reorder-table td.col-sources {
     line-height: 0;
   }
 

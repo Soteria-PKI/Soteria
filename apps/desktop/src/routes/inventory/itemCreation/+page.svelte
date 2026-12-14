@@ -3,52 +3,41 @@
   import { invoke } from "@tauri-apps/api/core";
   import type { Item } from "$lib/types/Item";
   import type { ItemBox } from "$lib/types/ItemBox";
-  import type { Assembly } from "$lib/types/Assembly";
-  import type { Service } from "$lib/types/Service";
   import type { TaxClass } from "$lib/types/TaxClass";
   import type { Discount } from "$lib/types/Discount";
   import type { Vendor } from "$lib/types/Vendor";
-  import type { Category } from "$lib/types/Category";
-  import type { Employee } from "$lib/types/Employee";
-  import type { Labour } from "$lib/types/Labour";
 
-  //  What can be created 
-  // A "union type": `kind` can only ever be one of these three(should be 4) words.
-  type Kind = "single" | "box" | "service";
+  //  What can be created
+  // A "union type": `kind` can only ever be one of these words.
+  type Kind = "single" | "box";
 
   const KINDS: { value: Kind; label: string }[] = [
     { value: "single", label: "Single item" },
     { value: "box", label: "Box" },
-    { value: "service", label: "Service" },
   ];
 
   // Used in the title, the button and the success message.
   const NOUN: Record<Kind, string> = {
     single: "item",
     box: "box",
-    service: "service",
   };
   const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-  // "Name (SKU)" for dropdown labels; just the name when there is no SKU(for service specifically).
+  // "Name (SKU)" for dropdown labels; just the name when there is no SKU.
   const describe = (name: string, sku: string | null) => (sku ? `${name} (${sku})` : name);
 
-  //Form state 
+  //Form state
   // $state makes a variable reactive: when it changes, the screen updates.
   // <number | null> = "a number, or nothing while the box is empty".
   let kind = $state<Kind>("single");
 
-  // Shared by single items, boxes and services
-  let name = $state("");
-
   // Single items and boxes
+  let name = $state("");
   let sku = $state("");
   let price = $state<number | null>(null);
   let cost = $state<number | null>(null);
   let discountId = $state<number | null>(null);
   let taxClassId = $state<number | null>(null);
-
-  // Single items and boxes
   let quantity = $state<number | null>(null);
   let vendorId = $state<number | null>(null);
 
@@ -56,29 +45,11 @@
   let containedItemId = $state<number | null>(null);
   let containedQuantity = $state<number | null>(null);
 
-  // Services only
-  let description = $state("");
-  let categoryId = $state<number | null>(null);
-  let employeeId = $state<number | null>(null);
-  let serviceItemId = $state<number | null>(null);
-  let serviceAssemblyId = $state<number | null>(null);
-  let serviceLabourId = $state<number | null>(null);
-
-  //  What the current type shows 
-  // $derived recalculates automatically whenever `kind` changes.
-  const hasSku = $derived(kind !== "service");
-  const hasPricing = $derived(kind !== "service");
-  const hasStock = $derived(kind === "single" || kind === "box");
-
-  //  Dropdown options (things from rust) 
+  //  Dropdown options (things from rust)
   let vendors = $state<Vendor[]>([]);
   let taxClasses = $state<TaxClass[]>([]);
   let discounts = $state<Discount[]>([]);
   let items = $state<Item[]>([]);
-  let assemblies = $state<Assembly[]>([]);
-  let labours = $state<Labour[]>([]);
-  let categories = $state<Category[]>([]);
-  let employees = $state<Employee[]>([]);
 
   //  Page status 
   let loading = $state(true);
@@ -107,24 +78,16 @@
       return;
     }
     try {
-      const [v, t, d, i, a, l, c, e] = await Promise.all([
+      const [v, t, d, i] = await Promise.all([
         invoke<Vendor[]>("read_vendor"),
         invoke<TaxClass[]>("read_tax_class"),
         invoke<Discount[]>("read_discount"),
         invoke<Item[]>("read_item"),
-        invoke<Assembly[]>("read_assembly"),
-        invoke<Labour[]>("read_labour"),
-        invoke<Category[]>("read_category"),
-        invoke<Employee[]>("read_employee"),
       ]);
       vendors = v;
       taxClasses = t;
       discounts = d;
       items = i;
-      assemblies = a;
-      labours = l;
-      categories = c;
-      employees = e;
     } catch (err) {
       error = "Could not load the dropdown lists: " + String(err);
     } finally {
@@ -145,12 +108,6 @@
     vendorId = null;
     containedItemId = null;
     containedQuantity = null;
-    description = "";
-    categoryId = null;
-    employeeId = null;
-    serviceItemId = null;
-    serviceAssemblyId = null;
-    serviceLabourId = null;
     attempted = false;
   }
 
@@ -193,7 +150,7 @@
     }
 
     const trimmedSku = sku.trim();
-    if (hasSku && trimmedSku === "") {
+    if (trimmedSku === "") {
       attempted = true;
       error = "SKU is required.";
       return;
@@ -201,14 +158,14 @@
 
     const priceValue = toNumberOrNull(price);
     const costValue = toNumberOrNull(cost);
-    if (hasPricing && ((priceValue ?? 0) < 0 || (costValue ?? 0) < 0)) {
+    if ((priceValue ?? 0) < 0 || (costValue ?? 0) < 0) {
       error = "Price and cost cannot be negative.";
       return;
     }
 
     // An empty quantity means it starts with 0 in stock.
     const quantityValue = toNumberOrNull(quantity) ?? 0;
-    if (hasStock && (!Number.isInteger(quantityValue) || quantityValue < 0)) {
+    if (!Number.isInteger(quantityValue) || quantityValue < 0) {
       error = "Quantity must be a whole number, 0 or more.";
       return;
     }
@@ -247,7 +204,7 @@
           vendorId: toNumberOrNull(vendorId),
         };
         await invoke("create_item", { item });
-      } else if (kind === "box") {
+      } else {
         const itembox: ItemBox = {
           id: 0,
           sku: trimmedSku,
@@ -262,18 +219,6 @@
           vendorId: toNumberOrNull(vendorId),
         };
         await invoke("create_item_box", { itembox });
-      } else {
-        const service: Service = {
-          id: 0,
-          name: trimmedName,
-          description: description.trim() || null,
-          categoryId: toNumberOrNull(categoryId),
-          employeeId: toNumberOrNull(employeeId),
-          itemId: toNumberOrNull(serviceItemId),
-          assemblyId: toNumberOrNull(serviceAssemblyId),
-          labourId: toNumberOrNull(serviceLabourId),
-        };
-        await invoke("create_service", { service });
       }
 
       message = `${capitalize(NOUN[kind])} "${trimmedName}" was created successfully.`;
@@ -330,91 +275,75 @@
             />
           </dd>
 
-          {#if hasSku}
-            <dt><label class="input-label" for="record-sku">SKU *</label></dt>
-            <dd>
-              <input
-                id="record-sku"
-                class="form-input"
-                class:field-missing={attempted && sku.trim() === ""}
-                placeholder="Required"
-                required
-                bind:value={sku}
-              />
-            </dd>
-          {/if}
-
-          {#if kind === "service"}
-            <dt><label class="input-label" for="service-description">Description</label></dt>
-            <dd>
-              <input
-                id="service-description"
-                class="form-input"
-                placeholder="Optional"
-                bind:value={description}
-              />
-            </dd>
-          {/if}
+          <dt><label class="input-label" for="record-sku">SKU *</label></dt>
+          <dd>
+            <input
+              id="record-sku"
+              class="form-input"
+              class:field-missing={attempted && sku.trim() === ""}
+              placeholder="Required"
+              required
+              bind:value={sku}
+            />
+          </dd>
         </dl>
       </div>
 
       <!--  Pricing (single items and boxes)  -->
-      {#if hasPricing}
-        <div class="data-table-container item-detail__card">
-          <h2 class="input-label item-detail__title">Pricing</h2>
-          <dl>
-            <dt><label class="input-label" for="record-price">Selling price</label></dt>
-            <dd class="money-field">
-              <span>$</span>
-              <input
-                id="record-price"
-                class="form-input"
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder="0.00"
-                bind:value={price}
-              />
-            </dd>
+      <div class="data-table-container item-detail__card">
+        <h2 class="input-label item-detail__title">Pricing</h2>
+        <dl>
+          <dt><label class="input-label" for="record-price">Selling price</label></dt>
+          <dd class="money-field">
+            <span>$</span>
+            <input
+              id="record-price"
+              class="form-input"
+              type="number"
+              min="0"
+              step="0.01"
+              placeholder="0.00"
+              bind:value={price}
+            />
+          </dd>
 
-            <dt><label class="input-label" for="record-cost">Cost</label></dt>
-            <dd class="money-field">
-              <span>$</span>
-              <input
-                id="record-cost"
-                class="form-input"
-                type="number"
-                min="0"
-                step="0.01"
-                placeholder="0.00"
-                bind:value={cost}
-              />
-            </dd>
+          <dt><label class="input-label" for="record-cost">Cost</label></dt>
+          <dd class="money-field">
+            <span>$</span>
+            <input
+              id="record-cost"
+              class="form-input"
+              type="number"
+              min="0"
+              step="0.01"
+              placeholder="0.00"
+              bind:value={cost}
+            />
+          </dd>
 
-            <dt><label class="input-label" for="record-discount">Discount</label></dt>
-            <dd>
-              <select id="record-discount" class="form-input" bind:value={discountId}>
-                <option value={null}>—</option>
-                {#each discounts as d (d.id)}
-                  <option value={d.id}>
-                    {d.discountType ?? "Discount"} ({d.amount ?? "—"})
-                  </option>
-                {/each}
-              </select>
-            </dd>
+          <dt><label class="input-label" for="record-discount">Discount</label></dt>
+          <dd>
+            <select id="record-discount" class="form-input" bind:value={discountId}>
+              <option value={null}>—</option>
+              {#each discounts as d (d.id)}
+                <option value={d.id}>
+                  {d.discountType ?? "Discount"} ({d.amount ?? "—"})
+                </option>
+              {/each}
+            </select>
+          </dd>
 
-            <dt><label class="input-label" for="record-tax">Tax class</label></dt>
-            <dd>
-              <select id="record-tax" class="form-input" bind:value={taxClassId}>
-                <option value={null}>—</option>
-                {#each taxClasses as t (t.id)}
-                  <option value={t.id}>{t.class}</option>
-                {/each}
-              </select>
-            </dd>
-          </dl>
-        </div>
-      {/if}
+          <dt><label class="input-label" for="record-tax">Tax class</label></dt>
+          <dd>
+            <select id="record-tax" class="form-input" bind:value={taxClassId}>
+              <option value={null}>—</option>
+              {#each taxClasses as t (t.id)}
+                <option value={t.id}>{t.class}</option>
+              {/each}
+            </select>
+          </dd>
+        </dl>
+      </div>
 
       <!--  What goes in the box (boxes only)  -->
       {#if kind === "box"}
@@ -455,93 +384,33 @@
       {/if}
 
       <!--  Inventory (single items and boxes)  -->
-      {#if hasStock}
-        <div class="data-table-container item-detail__card">
-          <h2 class="input-label item-detail__title">Inventory</h2>
-          <dl>
-            <dt><label class="input-label" for="record-qty">Starting quantity</label></dt>
-            <dd>
-              <input
-                id="record-qty"
-                class="form-input"
-                type="number"
-                min="0"
-                step="1"
-                placeholder="0"
-                bind:value={quantity}
-              />
-            </dd>
+      <div class="data-table-container item-detail__card">
+        <h2 class="input-label item-detail__title">Inventory</h2>
+        <dl>
+          <dt><label class="input-label" for="record-qty">Starting quantity</label></dt>
+          <dd>
+            <input
+              id="record-qty"
+              class="form-input"
+              type="number"
+              min="0"
+              step="1"
+              placeholder="0"
+              bind:value={quantity}
+            />
+          </dd>
 
-            <dt><label class="input-label" for="record-vendor">Vendor</label></dt>
-            <dd>
-              <select id="record-vendor" class="form-input" bind:value={vendorId}>
-                <option value={null}>—</option>
-                {#each vendors as v (v.id)}
-                  <option value={v.id}>{v.name}</option>
-                {/each}
-              </select>
-            </dd>
-          </dl>
-        </div>
-      {/if}
-
-      <!--  What the service uses (services only)  -->
-      {#if kind === "service"}
-        <div class="data-table-container item-detail__card">
-          <h2 class="input-label item-detail__title">Details</h2>
-          <dl>
-            <dt><label class="input-label" for="service-category">Category</label></dt>
-            <dd>
-              <select id="service-category" class="form-input" bind:value={categoryId}>
-                <option value={null}>—</option>
-                {#each categories as c (c.id)}
-                  <option value={c.id}>{c.name}</option>
-                {/each}
-              </select>
-            </dd>
-
-            <dt><label class="input-label" for="service-employee">Employee</label></dt>
-            <dd>
-              <select id="service-employee" class="form-input" bind:value={employeeId}>
-                <option value={null}>—</option>
-                {#each employees as e (e.id)}
-                  <option value={e.id}>{e.name} ({e.employeeNumber})</option>
-                {/each}
-              </select>
-            </dd>
-
-            <dt><label class="input-label" for="service-item">Item</label></dt>
-            <dd>
-              <select id="service-item" class="form-input" bind:value={serviceItemId}>
-                <option value={null}>—</option>
-                {#each items as i (i.id)}
-                  <option value={i.id}>{describe(i.name, i.sku)}</option>
-                {/each}
-              </select>
-            </dd>
-
-            <dt><label class="input-label" for="service-assembly">Assembly</label></dt>
-            <dd>
-              <select id="service-assembly" class="form-input" bind:value={serviceAssemblyId}>
-                <option value={null}>—</option>
-                {#each assemblies as a (a.id)}
-                  <option value={a.id}>{describe(a.name, a.sku)}</option>
-                {/each}
-              </select>
-            </dd>
-
-            <dt><label class="input-label" for="service-labour">Labour</label></dt>
-            <dd>
-              <select id="service-labour" class="form-input" bind:value={serviceLabourId}>
-                <option value={null}>—</option>
-                {#each labours as l (l.id)}
-                  <option value={l.id}>{describe(l.name, l.sku)}</option>
-                {/each}
-              </select>
-            </dd>
-          </dl>
-        </div>
-      {/if}
+          <dt><label class="input-label" for="record-vendor">Vendor</label></dt>
+          <dd>
+            <select id="record-vendor" class="form-input" bind:value={vendorId}>
+              <option value={null}>—</option>
+              {#each vendors as v (v.id)}
+                <option value={v.id}>{v.name}</option>
+              {/each}
+            </select>
+          </dd>
+        </dl>
+      </div>
 
       <!--  Status messages  -->
       {#if error}

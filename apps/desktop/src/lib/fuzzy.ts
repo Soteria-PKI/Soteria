@@ -3,6 +3,7 @@
 // order, in any field: as part of text, or, for a word of 4 or more letters
 // without digits, as start of a text word with 1 typo (2 from 8 letters).
 // A typo is one letter added, removed, changed or two letters swapped.
+// A hyphen counts as a space ("brake-pads" = "brake pads").
 
 export type SearchField = string | number | null | undefined;
 
@@ -36,6 +37,15 @@ export function editDistance(a: string, b: string): number {
   return rows[a.length][b.length];
 }
 
+// Text words end at white space or punctuation only, so ß, ø and
+// non-Latin letters stay inside a word.
+const WORD_BREAK = /[\s!"#$%&'()*+,./:;<=>?@[\\\]^_`{|}~«»‘’“”…–—]+/;
+
+/** Normalized text with a space for each hyphen. */
+function searchText(text: string): string {
+  return normalize(text).replace(/-/g, " ");
+}
+
 function allowedTypos(word: string): number {
   if (word.length < 4 || /[0-9]/.test(word)) return 0;
   return word.length >= 8 ? 2 : 1;
@@ -58,15 +68,15 @@ function wordMatches(word: string, text: string, textWords: string[]): boolean {
 
 /** True when every word of query matches one of fields. Empty query matches. */
 export function fuzzyMatch(query: string, fields: SearchField[]): boolean {
-  const words = normalize(query).split(/\s+/).filter((w) => w !== "");
+  const words = searchText(query).split(/\s+/).filter((w) => w !== "");
   if (words.length === 0) return true;
-  const text = normalize(
+  const text = searchText(
     fields
       .filter((f) => f !== null && f !== undefined)
       .map((f) => String(f))
       .join(" "),
   );
-  const textWords = text.split(/[^a-z0-9]+/).filter((w) => w !== "");
+  const textWords = text.split(WORD_BREAK).filter((w) => w !== "");
   return words.every((word) => wordMatches(word, text, textWords));
 }
 

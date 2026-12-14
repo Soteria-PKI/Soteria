@@ -471,10 +471,6 @@
     align-items: center;
     gap: 4px;
   }
-  .sort-btn:focus-visible {
-    outline: 2px solid var(--accent-primary);
-    outline-offset: 2px;
-  }
   .sort-btn.active {
     color: var(--accent-primary);
   }

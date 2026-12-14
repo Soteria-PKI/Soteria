@@ -83,7 +83,6 @@
           <input
             id="username"
             class="form-input"
-            class:field-missing={usernameMissing}
             placeholder="Input username"
             autocomplete="username"
             aria-invalid={usernameMissing}
@@ -100,7 +99,6 @@
           <input
             id="password"
             class="form-input"
-            class:field-missing={passwordMissing}
             type="password"
             placeholder="Input password"
             autocomplete="new-password"
@@ -128,7 +126,6 @@
           <input
             id="confirmation"
             class="form-input"
-            class:field-missing={confirmationMissing}
             type="password"
             placeholder="Input password again"
             autocomplete="new-password"

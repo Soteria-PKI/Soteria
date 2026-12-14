@@ -56,14 +56,6 @@
   width: 100%;
 }
 
-/* Field that is still empty when the form is sent */
-.account-form .field-missing,
-.account-form .field-missing:focus {
-  border-color: var(--status-critical);
-  background-color: var(--status-critical-subtle);
-  box-shadow: 0 0 0 2px var(--status-critical-bg);
-}
-
 .field-error {
   margin: 0;
   font-size: var(--text-xs);

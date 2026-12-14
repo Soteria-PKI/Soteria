@@ -120,11 +120,6 @@
     font-size: 12px;
     color: var(--text-muted);
   }
-  .popover-close:focus-visible,
-  .popover-link:focus-visible {
-    outline: 2px solid var(--accent-primary);
-    outline-offset: 2px;
-  }
 
   .popover-foot {
     margin-top: 10px;

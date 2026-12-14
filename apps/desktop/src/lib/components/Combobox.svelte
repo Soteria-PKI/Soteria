@@ -201,7 +201,7 @@
   .combo-field:focus-within,
   .combo-field.focused {
     border-color: var(--accent-primary);
-    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+    box-shadow: var(--shadow-focus);
   }
 
   .combo-input {
@@ -216,7 +216,7 @@
     color: var(--text-title);
   }
   .combo-input::placeholder {
-    color: #94a3b8;
+    color: var(--text-placeholder);
   }
 
   .combo-arrow {

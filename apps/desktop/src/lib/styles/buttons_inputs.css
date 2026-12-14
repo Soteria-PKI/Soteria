@@ -4,6 +4,15 @@
    Dependencies: tokens.css
    ========================================================================== */
 
+/* Keyboard focus (D1): one outline for buttons, links, nav items, segments,
+   switch, calendar entries and menu items. Fields show a ring instead. */
+a:focus-visible,
+button:focus-visible,
+.switch:focus-visible {
+  outline: var(--focus-outline-width) solid var(--focus-outline);
+  outline-offset: var(--focus-outline-offset);
+}
+
 .btn {
   display: inline-flex;
   align-items: center;
@@ -134,11 +143,6 @@
   );
 }
 
-.switch:focus-visible {
-  outline: 2px solid var(--accent-primary);
-  outline-offset: 2px;
-}
-
 .switch:disabled {
   opacity: var(--opacity-disabled);
   cursor: not-allowed;
@@ -194,8 +198,28 @@
     box-shadow var(--duration-fast) var(--ease-default);
 }
 
+.form-input::placeholder {
+  color: var(--text-placeholder);
+}
+
 .form-input:focus {
   outline: none;
   border-color: var(--accent-primary);
-  box-shadow: 0 0 0 2px var(--accent-subtle);
+  box-shadow: var(--shadow-focus);
+}
+
+.form-input:disabled {
+  background-color: var(--surface-muted);
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+/* Invalid field (D5): red border and fill; ring only on focus */
+.form-input[aria-invalid="true"] {
+  border-color: var(--status-critical);
+  background-color: var(--status-critical-subtle);
+}
+
+.form-input[aria-invalid="true"]:focus {
+  box-shadow: var(--shadow-focus-error);
 }

@@ -547,10 +547,8 @@
                   <td>
                     {#if mode === "edit"}
                       <input
-                        class={[
-                          "form-input qty-input",
-                          { invalid: !quantityValid(line.quantity) },
-                        ]}
+                        class="form-input qty-input"
+                        aria-invalid={!quantityValid(line.quantity)}
                         type="number"
                         min="1"
                         step="1"
@@ -649,7 +647,8 @@
           <div class="field">
             <span class="input-label">Manual price</span>
             <input
-              class={["form-input", { invalid: !priceValid }]}
+              class="form-input"
+              aria-invalid={!priceValid}
               type="text"
               inputmode="decimal"
               aria-label="Manual price"
@@ -891,9 +890,6 @@
     width: 56px;
     height: 30px;
     padding: 0 8px;
-  }
-  .invalid {
-    border-color: var(--status-critical);
   }
   .remove-btn {
     border: none;

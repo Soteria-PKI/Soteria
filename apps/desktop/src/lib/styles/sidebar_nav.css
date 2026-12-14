@@ -223,11 +223,6 @@
   background: var(--surface-subtle);
 }
 
-.user-chip:focus-visible {
-  outline: 2px solid var(--accent-primary);
-  outline-offset: 1px;
-}
-
 .user-details {
   flex: 1;
   min-width: 0;
@@ -332,7 +327,6 @@
 .user-menu-item:hover,
 .user-menu-item:focus-visible {
   background: var(--surface-subtle);
-  outline: none;
 }
 
 .user-menu-logout {

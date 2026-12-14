@@ -169,8 +169,4 @@
     color: var(--text-on-accent);
     background: var(--accent-primary);
   }
-  .entry:focus-visible {
-    outline: 2px solid var(--accent-primary);
-    outline-offset: 1px;
-  }
 </style>

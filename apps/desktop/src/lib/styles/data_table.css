@@ -52,7 +52,11 @@
   outline: none;
   background-color: var(--surface-main);
   border-color: var(--accent-primary);
-  box-shadow: 0 0 0 2px var(--accent-subtle);
+  box-shadow: var(--shadow-focus);
+}
+
+.table-search-input::placeholder {
+  color: var(--text-placeholder);
 }
 
 .status-filter-bar {

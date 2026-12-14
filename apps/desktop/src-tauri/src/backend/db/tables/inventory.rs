@@ -869,6 +869,30 @@ mod type_change_tests {
   }
 
   #[test]
+  fn box_to_assembly_refuses_line_quantity_above_max() {
+    use crate::backend::db::tables::complete_assembly::MAX_QUANTITY;
+    let connection = database();
+    no_stock(&connection, "item_box", 1);
+    let record = NewInventoryRecord::Assembly(CompleteAssemblyInput {
+      assembly: Assembly {
+        sku: Some("B1".into()),
+        name: "Clip box".into(),
+        ..Default::default()
+      },
+      items: vec![AssemblyLineInput {
+        item_id: 1,
+        quantity: MAX_QUANTITY + 1,
+      }],
+    });
+    assert_eq!(
+      change(&connection, InventoryType::ItemBox, 1, record).unwrap_err(),
+      format!("The quantity of item 1 must be {MAX_QUANTITY} or less")
+    );
+    assert!(row(&connection, "item_box", 1, ItemBox::from_row).is_some());
+    assert_eq!(count(&connection, "SELECT COUNT(*) FROM assembly"), 1);
+  }
+
+  #[test]
   fn assembly_to_item_drops_lines() {
     let connection = database();
     no_stock(&connection, "assembly", 1);

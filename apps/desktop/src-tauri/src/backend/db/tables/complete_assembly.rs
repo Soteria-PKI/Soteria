@@ -269,7 +269,8 @@ fn lines_change(
 }
 
 /// Rejects an empty name or SKU, a manual price below 0, a line quantity below
-/// 1, and an item that occurs twice.
+/// 1 or above [`MAX_QUANTITY`], and an item that occurs twice. Create, update
+/// and a type change into an assembly use it.
 fn validate(input: &CompleteAssemblyInput) -> Result<(), String> {
   let assembly = &input.assembly;
   if assembly.name.trim().is_empty() {
@@ -290,6 +291,12 @@ fn validate(input: &CompleteAssemblyInput) -> Result<(), String> {
     if line.quantity < 1 {
       return Err(format!(
         "The quantity of item {} must be 1 or more",
+        line.item_id
+      ));
+    }
+    if line.quantity > MAX_QUANTITY {
+      return Err(format!(
+        "The quantity of item {} must be {MAX_QUANTITY} or less",
         line.item_id
       ));
     }
@@ -437,7 +444,8 @@ fn unbuild(connection: &Connection, id: i64, quantity: i64) -> Result<i64, Strin
 /// Error of a build of an assembly without items.
 pub(crate) const NO_ITEMS: &str = "Add items to this assembly before you build it.";
 
-/// Largest quantity of one build, unbuild, stock check or service order line.
+/// Largest quantity of one build, unbuild, stock check, service order line or
+/// assembly line.
 /// Keeps stock math far from i64 limits.
 pub(crate) const MAX_QUANTITY: i64 = 1_000_000;
 
@@ -704,6 +712,21 @@ mod tests {
     let mut missing = input(vec![]);
     missing.assembly.id = 42;
     assert!(update(&connection, missing).is_err());
+  }
+
+  #[test]
+  fn refuses_line_quantity_above_max() {
+    let connection = database();
+    let error = format!("The quantity of item 1 must be {MAX_QUANTITY} or less");
+    assert_eq!(
+      create(&connection, input(vec![line(1, MAX_QUANTITY + 1)]), None).unwrap_err(),
+      error
+    );
+    let id = create(&connection, input(vec![line(1, MAX_QUANTITY)]), None).unwrap();
+    let mut too_many = input(vec![line(1, MAX_QUANTITY + 1)]);
+    too_many.assembly.id = id;
+    assert_eq!(update(&connection, too_many).unwrap_err(), error);
+    assert_eq!(one(&connection, id).items[0].quantity, MAX_QUANTITY);
   }
 
   #[test]

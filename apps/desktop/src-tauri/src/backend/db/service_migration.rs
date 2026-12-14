@@ -153,15 +153,84 @@ pub(crate) fn freeze_version(conn: &Connection, service_id: i64) -> Result<i64> 
   }
 
   conn.execute(
-    "UPDATE service SET price = COALESCE(price, (
-       SELECT COALESCE(SUM(unit_price * quantity), 0) FROM (
-         SELECT unit_price, quantity FROM junc_service_labour WHERE service_id = ?1
-         UNION ALL SELECT unit_price, quantity FROM junc_service_item WHERE service_id = ?1
-         UNION ALL SELECT unit_price, quantity FROM junc_service_assembly WHERE service_id = ?1)))
-     WHERE id = ?1",
+    &format!("UPDATE service SET price = COALESCE(price, {LINES_TOTAL_SQL}) WHERE id = ?1"),
     (version,),
   )?;
   Ok(version)
+}
+
+/// SQL value: sum of frozen unit price × quantity of all lines of version `?1`.
+const LINES_TOTAL_SQL: &str = "(SELECT COALESCE(SUM(unit_price * quantity), 0) FROM (
+  SELECT unit_price, quantity FROM junc_service_labour WHERE service_id = ?1
+  UNION ALL SELECT unit_price, quantity FROM junc_service_item WHERE service_id = ?1
+  UNION ALL SELECT unit_price, quantity FROM junc_service_assembly WHERE service_id = ?1))";
+
+/// `database_version` after [`refreeze_assembly_prices`] ran once.
+pub(crate) const VERSION_ASSEMBLY_PRICES: i64 = 2;
+
+/// Before SS-210, a version froze an assembly without manual price at $0, so
+/// its service showed unpublished changes. Once per database (`database_version`
+/// below 2), sets those lines to calculated price of their assembly now, and a
+/// version without manual price to its new line total. Returns number of
+/// changed lines.
+pub(crate) fn refreeze_assembly_prices(conn: &Connection) -> Result<usize> {
+  let version: i64 = conn.query_row(
+    "SELECT COALESCE(MAX(version), 0) FROM database_version",
+    (),
+    |row| row.get(0),
+  )?;
+  if version >= VERSION_ASSEMBLY_PRICES {
+    return Ok(0);
+  }
+
+  let transaction = conn.unchecked_transaction()?;
+  // No manual price, so effective price = calculated price, above 0 now.
+  let price = price_sql("assembly", "target");
+  let priced_now =
+    format!("SELECT target.id FROM assembly AS target WHERE target.price IS NULL AND {price} > 0");
+  let versions: Vec<i64> = transaction
+    .prepare(&format!(
+      "SELECT DISTINCT service_id FROM junc_service_assembly
+       WHERE unit_price = 0 AND assembly_id IN ({priced_now})
+         AND service_id IN (SELECT id FROM service WHERE status_id = {STATUS_VERSION})"
+    ))?
+    .query_map([], |row| row.get(0))?
+    .collect::<Result<_>>()?;
+
+  let mut changed = 0;
+  for id in versions {
+    // A version keeps only its final price: equal to its line total (within
+    // half a cent) means it had no manual price.
+    let no_manual_price: bool = transaction.query_row(
+      &format!(
+        "SELECT ABS(COALESCE(price, 0) - {LINES_TOTAL_SQL}) < 0.005 FROM service WHERE id = ?1"
+      ),
+      (id,),
+      |row| row.get(0),
+    )?;
+    changed += transaction.execute(
+      &format!(
+        "UPDATE junc_service_assembly
+         SET unit_price = (SELECT {price} FROM assembly AS target
+                           WHERE target.id = junc_service_assembly.assembly_id)
+         WHERE service_id = ?1 AND unit_price = 0 AND assembly_id IN ({priced_now})"
+      ),
+      (id,),
+    )?;
+    if no_manual_price {
+      transaction.execute(
+        &format!("UPDATE service SET price = {LINES_TOTAL_SQL} WHERE id = ?1"),
+        (id,),
+      )?;
+    }
+  }
+
+  transaction.execute(
+    "UPDATE database_version SET version = ?1",
+    (VERSION_ASSEMBLY_PRICES,),
+  )?;
+  transaction.commit()?;
+  Ok(changed)
 }
 
 #[cfg(test)]
@@ -353,5 +422,68 @@ mod tests {
       .unwrap();
     assert_eq!(number, 2);
     assert!((price - 450.0).abs() < 1e-9);
+  }
+
+  /// SS-210: an old $0 kit line gets calculated price of its kit; a version
+  /// with a manual price keeps its final price. Runs once only.
+  #[test]
+  fn refreeze_keeps_manual_price_of_version() {
+    let conn = old_database();
+    migrate_services(&conn).unwrap();
+    // Kit 1 without manual price: 2 × brake pads at 89.99.
+    conn
+      .execute_batch(
+        "UPDATE assembly SET price = NULL WHERE id = 1;
+         INSERT INTO junc_assembly_item (assembly_id, item_id, quantity) VALUES (1, 1, 2);",
+      )
+      .unwrap();
+    let version = count(&conn, "SELECT id FROM service WHERE version_of = 1");
+    conn
+      .execute_batch(&format!(
+        "UPDATE junc_service_assembly SET unit_price = 0 WHERE service_id = {version};
+         UPDATE service SET price = 450.0 WHERE id = {version};"
+      ))
+      .unwrap();
+    let frozen = |conn: &Connection| -> (f64, f64) {
+      conn
+        .query_row(
+          "SELECT line.unit_price, service.price
+           FROM junc_service_assembly AS line JOIN service ON service.id = line.service_id
+           WHERE line.service_id = ?1",
+          (version,),
+          |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap()
+    };
+
+    assert_eq!(refreeze_assembly_prices(&conn).unwrap(), 1);
+    let (unit_price, final_price) = frozen(&conn);
+    assert!((unit_price - 179.98).abs() < 1e-9);
+    assert!((final_price - 450.0).abs() < 1e-9);
+
+    // Second start: same $0 state again, nothing changes.
+    conn
+      .execute(
+        "UPDATE junc_service_assembly SET unit_price = 0 WHERE service_id = ?1",
+        (version,),
+      )
+      .unwrap();
+    assert_eq!(refreeze_assembly_prices(&conn).unwrap(), 0);
+    assert_eq!(frozen(&conn), (0.0, final_price));
+  }
+
+  /// A new database is marked at first start, before its data.
+  #[test]
+  fn refreeze_leaves_new_database_unchanged() {
+    let conn = Connection::open_in_memory().unwrap();
+    crate::backend::db::database_connection::prepare(&conn).unwrap();
+    assert_eq!(
+      count(&conn, "SELECT version FROM database_version"),
+      VERSION_ASSEMBLY_PRICES
+    );
+    conn
+      .execute_batch(include_str!("../../../../db/data_test.sql"))
+      .unwrap();
+    assert_eq!(refreeze_assembly_prices(&conn).unwrap(), 0);
   }
 }

@@ -88,8 +88,9 @@ fn read(connection: &Connection) -> rusqlite::Result<Vec<TagWithLinks>> {
     .collect();
   for table in OWNER_TABLES {
     let mut links = connection.prepare(&format!(
-      "SELECT tag_id, {table}_id FROM junc_{table}_tag
-       WHERE tag_id IS NOT NULL AND {table}_id IS NOT NULL ORDER BY {table}_id"
+      "SELECT link.tag_id, link.{table}_id FROM {}
+       WHERE link.tag_id IS NOT NULL ORDER BY link.{table}_id",
+      live_links(table)
     ))?;
     let rows = links.query_map((), |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)))?;
     for row in rows {
@@ -164,11 +165,30 @@ fn replace(connection: &Connection, owner: TagOwner, names: &[String]) -> Result
   Ok(())
 }
 
-/// Deletes tags without a link. Returns the number of deleted tags.
+/// Links of `table` (as `link`) whose owner record exists; a link with a
+/// NULL or deleted owner does not count, in `read` and `delete_unused`.
+fn live_links(table: &str) -> String {
+  format!("junc_{table}_tag AS link JOIN {table} AS owner ON owner.id = link.{table}_id")
+}
+
+/// Deletes tags without a live link, with their other links (NULL or
+/// deleted owner). Returns the number of deleted tags.
 fn delete_unused(connection: &Connection) -> rusqlite::Result<usize> {
   let unused = OWNER_TABLES
-    .map(|table| format!("NOT EXISTS (SELECT 1 FROM junc_{table}_tag WHERE tag_id = tag.id)"))
+    .map(|table| {
+      format!(
+        "NOT EXISTS (SELECT 1 FROM {} WHERE link.tag_id = tag.id)",
+        live_links(table)
+      )
+    })
     .join(" AND ");
+  // Foreign keys refuse to delete a tag that a link row still names.
+  for table in OWNER_TABLES {
+    connection.execute(
+      &format!("DELETE FROM junc_{table}_tag WHERE tag_id IN (SELECT id FROM tag WHERE {unused})"),
+      (),
+    )?;
+  }
   connection.execute(&format!("DELETE FROM tag WHERE {unused}"), ())
 }
 
@@ -301,6 +321,45 @@ mod tests {
     set(&connection, TagOwner::ItemBox(1), &["Engine"]).unwrap();
     assert_eq!(tag_names(&connection), vec!["Engine"]);
     assert_eq!(names_of(&connection, TagOwner::ItemBox(1)), vec!["Engine"]);
+  }
+
+  /// Tag 4 has only a link with a NULL item, tag 5 only a link to a deleted
+  /// labour, Engine also a link to that labour: these links do not count.
+  #[test]
+  fn links_without_owner_record_do_not_count() {
+    let connection = database();
+    connection
+      .pragma_update(None, "foreign_keys", false)
+      .unwrap();
+    connection
+      .execute_batch(
+        "INSERT INTO tag (id, name) VALUES (4, 'Stale'), (5, 'Gone');
+         INSERT INTO junc_item_tag (tag_id, item_id) VALUES (4, NULL);
+         INSERT INTO junc_labour_tag (tag_id, labour_id) VALUES (5, 9), (2, 9);",
+      )
+      .unwrap();
+    connection
+      .pragma_update(None, "foreign_keys", true)
+      .unwrap();
+
+    let tags = read(&connection).unwrap();
+    let engine = tags.iter().find(|tag| tag.name == "Engine").unwrap();
+    assert_eq!(engine.items, vec![1]);
+    assert!(engine.labour.is_empty());
+    let gone = tags.iter().find(|tag| tag.name == "Gone").unwrap();
+    assert!(gone.labour.is_empty());
+
+    set(&connection, TagOwner::Item(2), &["Brakes"]).unwrap();
+    assert_eq!(tag_names(&connection), vec!["Brakes", "Engine", "  "]);
+    let stale_links: i64 = connection
+      .query_row(
+        "SELECT (SELECT COUNT(*) FROM junc_item_tag WHERE tag_id IN (4, 5))
+              + (SELECT COUNT(*) FROM junc_labour_tag WHERE tag_id IN (4, 5))",
+        (),
+        |row| row.get(0),
+      )
+      .unwrap();
+    assert_eq!(stale_links, 0);
   }
 
   #[test]

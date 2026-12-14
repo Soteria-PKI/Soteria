@@ -1,72 +1,178 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
+  import type { Item } from "$lib/types/Item";
+  import type { ItemBox } from "$lib/types/ItemBox";
+  import type { Assembly } from "$lib/types/Assembly";
+  import type { Service } from "$lib/types/Service";
+  import type { TaxClass } from "$lib/types/TaxClass";
+  import type { Discount } from "$lib/types/Discount";
+  import type { Vendor } from "$lib/types/Vendor";
+  import type { Category } from "$lib/types/Category";
+  import type { Employee } from "$lib/types/Employee";
+  import type { Labour } from "$lib/types/Labour";
 
-  // Types
+  //  What can be created 
+  // A "union type": `kind` can only ever be one of these three(should be 4) words.
+  type Kind = "single" | "box" | "service";
 
-  type NewItem = {
-    id: number; 
-    sku: string | null;
-    name: string;
-    cost: number | null;
-    price: number | null;
-    quantity: number | null;
-    discountId: number | null;
-    taxClassId: number | null;
-    vendorId: number | null;
+  const KINDS: { value: Kind; label: string }[] = [
+    { value: "single", label: "Single item" },
+    { value: "box", label: "Box" },
+    { value: "service", label: "Service" },
+  ];
+
+  // Used in the title, the button and the success message.
+  const NOUN: Record<Kind, string> = {
+    single: "item",
+    box: "box",
+    service: "service",
   };
+  const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
-  //  Form state 
-  
-  let itemType = $state("single");
+  // "Name (SKU)" for dropdown labels; just the name when there is no SKU(for service specifically).
+  const describe = (name: string, sku: string | null) => (sku ? `${name} (${sku})` : name);
+
+  //Form state 
+  // $state makes a variable reactive: when it changes, the screen updates.
+  // <number | null> = "a number, or nothing while the box is empty".
+  let kind = $state<Kind>("single");
+
+  // Shared by single items, boxes and services
   let name = $state("");
-  let quantity = $state<number | null>(null);
+
+  // Single items and boxes
   let sku = $state("");
   let price = $state<number | null>(null);
+  let cost = $state<number | null>(null);
   let discountId = $state<number | null>(null);
   let taxClassId = $state<number | null>(null);
-  let cost = $state<number | null>(null);
+
+  // Single items and boxes
+  let quantity = $state<number | null>(null);
   let vendorId = $state<number | null>(null);
 
+  // Boxes only
+  let containedItemId = $state<number | null>(null);
+  let containedQuantity = $state<number | null>(null);
+
+  // Services only
+  let description = $state("");
+  let categoryId = $state<number | null>(null);
+  let employeeId = $state<number | null>(null);
+  let serviceItemId = $state<number | null>(null);
+  let serviceAssemblyId = $state<number | null>(null);
+  let serviceLabourId = $state<number | null>(null);
+
+  //  What the current type shows 
+  // $derived recalculates automatically whenever `kind` changes.
+  const hasSku = $derived(kind !== "service");
+  const hasPricing = $derived(kind !== "service");
+  const hasStock = $derived(kind === "single" || kind === "box");
+
+  //  Dropdown options (things from rust) 
+  let vendors = $state<Vendor[]>([]);
+  let taxClasses = $state<TaxClass[]>([]);
+  let discounts = $state<Discount[]>([]);
+  let items = $state<Item[]>([]);
+  let assemblies = $state<Assembly[]>([]);
+  let labours = $state<Labour[]>([]);
+  let categories = $state<Category[]>([]);
+  let employees = $state<Employee[]>([]);
+
   //  Page status 
+  let loading = $state(true);
   let saving = $state(false);
   let error = $state<string | null>(null);
   let message = $state<string | null>(null);
+  // Becomes true after a failed save so the missing fields turn red.
+  let attempted = $state(false);
 
-  //  Helpers 
-
+  // Helpers 
+  // Number boxes give back a number, or null/undefined when empty.
   function toNumberOrNull(value: number | null | undefined): number | null {
     return typeof value === "number" && !Number.isNaN(value) ? value : null;
   }
 
-  // for invoke() (checking if in a tauri browser)
+  // invoke() only exists inside the Tauri window, not in a normal browser tab.
   function inTauri(): boolean {
     return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
   }
 
-  // checks for existing id
-  async function idExists(command: string, id: number): Promise<boolean> {
-    const rows = await invoke<{ id: number }[]>(command);
-    return rows.some((row) => row.id === id);
-  }
+  //  Loading the dropdowns 
+  onMount(async () => {
+    if (!inTauri()) {
+      error = "Open this page inside the Tauri window (deno task tauri dev) to load and save data.";
+      loading = false;
+      return;
+    }
+    try {
+      const [v, t, d, i, a, l, c, e] = await Promise.all([
+        invoke<Vendor[]>("read_vendor"),
+        invoke<TaxClass[]>("read_tax_class"),
+        invoke<Discount[]>("read_discount"),
+        invoke<Item[]>("read_item"),
+        invoke<Assembly[]>("read_assembly"),
+        invoke<Labour[]>("read_labour"),
+        invoke<Category[]>("read_category"),
+        invoke<Employee[]>("read_employee"),
+      ]);
+      vendors = v;
+      taxClasses = t;
+      discounts = d;
+      items = i;
+      assemblies = a;
+      labours = l;
+      categories = c;
+      employees = e;
+    } catch (err) {
+      error = "Could not load the dropdown lists: " + String(err);
+    } finally {
+      loading = false;
+    }
+  });
 
+  // Actions 
+  // Clears every field but keeps the chosen type, so you can add several in a row.
   function resetForm() {
     name = "";
     sku = "";
-    quantity = null;
     price = null;
     cost = null;
     discountId = null;
     taxClassId = null;
+    quantity = null;
     vendorId = null;
+    containedItemId = null;
+    containedQuantity = null;
+    description = "";
+    categoryId = null;
+    employeeId = null;
+    serviceItemId = null;
+    serviceAssemblyId = null;
+    serviceLabourId = null;
+    attempted = false;
   }
 
-  function cancel() {
+  function clearForm() {
+    resetForm();
+    error = null;
+    message = null;
+  }
+
+  // Runs when a different type is picked: old messages no longer apply.
+  function onKindChange() {
+    error = null;
+    message = null;
+    attempted = false;
+  }
+
+  function goBack() {
     history.back();
   }
 
-  //  Saving 
   async function save(event: SubmitEvent) {
-
+    // Stop the browser from reloading the page when the form is submitted.
     event.preventDefault();
     if (saving) return;
 
@@ -78,69 +184,102 @@
       return;
     }
 
+    //  Checks 
     const trimmedName = name.trim();
     if (trimmedName === "") {
-      error = "Item name is required.";
+      attempted = true;
+      error = `${capitalize(NOUN[kind])} name is required.`;
+      return;
+    }
+
+    const trimmedSku = sku.trim();
+    if (hasSku && trimmedSku === "") {
+      attempted = true;
+      error = "SKU is required.";
       return;
     }
 
     const priceValue = toNumberOrNull(price);
     const costValue = toNumberOrNull(cost);
-    const quantityValue = toNumberOrNull(quantity) ?? 0;
-    const discount = toNumberOrNull(discountId);
-    const taxClass = toNumberOrNull(taxClassId);
-    const vendor = toNumberOrNull(vendorId);
-
-    if ((priceValue ?? 0) < 0 || (costValue ?? 0) < 0) {
+    if (hasPricing && ((priceValue ?? 0) < 0 || (costValue ?? 0) < 0)) {
       error = "Price and cost cannot be negative.";
       return;
     }
-    if (!Number.isInteger(quantityValue) || quantityValue < 0) {
+
+    // An empty quantity means it starts with 0 in stock.
+    const quantityValue = toNumberOrNull(quantity) ?? 0;
+    if (hasStock && (!Number.isInteger(quantityValue) || quantityValue < 0)) {
       error = "Quantity must be a whole number, 0 or more.";
       return;
     }
-    for (const id of [discount, taxClass, vendor]) {
-      if (id !== null && (!Number.isInteger(id) || id < 1)) {
-        error = "IDs must be whole numbers, 1 or more.";
+
+    const containedItem = toNumberOrNull(containedItemId);
+    const containedQty = toNumberOrNull(containedQuantity);
+    if (kind === "box") {
+      if (containedItem === null) {
+        attempted = true;
+        error = "Choose the item that goes in the box.";
+        return;
+      }
+      if (containedQty === null || !Number.isInteger(containedQty) || containedQty < 1) {
+        attempted = true;
+        error = "Items per box must be a whole number, 1 or more.";
         return;
       }
     }
 
     saving = true;
     try {
-      // Check that each ID the user typed exists before saving.
-      if (discount !== null && !(await idExists("read_discount", discount))) {
-        error = `Discount ID ${discount} does not exist.`;
-        return;
-      }
-      if (taxClass !== null && !(await idExists("read_tax_class", taxClass))) {
-        error = `Tax class ID ${taxClass} does not exist.`;
-        return;
-      }
-      if (vendor !== null && !(await idExists("read_vendor", vendor))) {
-        error = `Vendor ID ${vendor} does not exist.`;
-        return;
+      //  Build the right object and call the right Rust command 
+      // Each command takes one argument. Its name is the table name in
+      // lowercase, which is why the box one is `itembox` (no underscore).
+      // The id is ignored by Rust on create so id we send is a placeholder and doesn't matter.
+      if (kind === "single") {
+        const item: Item = {
+          id: 0,
+          sku: trimmedSku,
+          name: trimmedName,
+          cost: costValue,
+          price: priceValue,
+          quantity: quantityValue,
+          discountId: toNumberOrNull(discountId),
+          taxClassId: toNumberOrNull(taxClassId),
+          vendorId: toNumberOrNull(vendorId),
+        };
+        await invoke("create_item", { item });
+      } else if (kind === "box") {
+        const itembox: ItemBox = {
+          id: 0,
+          sku: trimmedSku,
+          name: trimmedName,
+          cost: costValue,
+          price: priceValue,
+          quantity: quantityValue,
+          containedItemId: containedItem,
+          containedQuantity: containedQty,
+          discountId: toNumberOrNull(discountId),
+          taxClassId: toNumberOrNull(taxClassId),
+          vendorId: toNumberOrNull(vendorId),
+        };
+        await invoke("create_item_box", { itembox });
+      } else {
+        const service: Service = {
+          id: 0,
+          name: trimmedName,
+          description: description.trim() || null,
+          categoryId: toNumberOrNull(categoryId),
+          employeeId: toNumberOrNull(employeeId),
+          itemId: toNumberOrNull(serviceItemId),
+          assemblyId: toNumberOrNull(serviceAssemblyId),
+          labourId: toNumberOrNull(serviceLabourId),
+        };
+        await invoke("create_service", { service });
       }
 
-      const item: NewItem = {
-        id: 0,
-        sku: sku.trim() || null, // empty SKU is saved as empty (null) for now(to change possibly ask Nico)
-        name: trimmedName,
-        cost: costValue,
-        price: priceValue,
-        quantity: quantityValue,
-        discountId: discount,
-        taxClassId: taxClass,
-        vendorId: vendor,
-      };
-
-      // Rust's create_item takes one argument named `item`.
-      await invoke("create_item", { item });
-
-      message = `Item "${trimmedName}" was saved successfully.`;
+      message = `${capitalize(NOUN[kind])} "${trimmedName}" was created successfully.`;
       resetForm();
     } catch (e) {
-      error = "Could not save the item: " + String(e);
+      error = `Could not save the ${NOUN[kind]}: ` + String(e);
     } finally {
       saving = false;
     }
@@ -148,417 +287,382 @@
 </script>
 
 <svelte:head>
-  <title>Inventory - New Item</title>
+  <title>Inventory - New {capitalize(NOUN[kind])}</title>
 </svelte:head>
 
-<div class="page">
-  <main class="content">
-    <form class="item-form" onsubmit={save}>
-      <!--  Status messages  -->
-      {#if error}
-        <p class="banner error" role="alert">{error}</p>
-      {/if}
-      {#if message}
-        <p class="banner success" role="status">{message}</p>
-      {/if}
+<section class="item-screen">
+  <div class="table-toolbar">
+    <button class="btn btn-primary" type="button" onclick={goBack}>← Back</button>
+  </div>
 
-      <!--  Name and type  -->
-      <div class="top-fields">
-        <input
-          class="description-input"
-          placeholder="Description / Item name"
-          aria-label="Item name"
-          required
-          bind:value={name}
-        />
+  <div class="item-detail">
+    <header class="item-detail__header">
+      <h1>New {NOUN[kind]}</h1>
+    </header>
 
-        <label class="type-field">
-          <span>Type</span>
-          <select bind:value={itemType}>
-            <option value="single">Single</option>
-          </select>
-        </label>
+    <form onsubmit={save}>
+      <!--  Type and basics  -->
+      <div class="data-table-container item-detail__card">
+        <dl>
+          <dt><label class="input-label" for="record-type">Type</label></dt>
+          <dd>
+            <select
+              id="record-type"
+              class="form-input"
+              bind:value={kind}
+              onchange={onKindChange}
+            >
+              {#each KINDS as k (k.value)}
+                <option value={k.value}>{k.label}</option>
+              {/each}
+            </select>
+          </dd>
+
+          <dt><label class="input-label" for="record-name">Name *</label></dt>
+          <dd>
+            <input
+              id="record-name"
+              class="form-input"
+              class:field-missing={attempted && name.trim() === ""}
+              placeholder="Name"
+              required
+              bind:value={name}
+            />
+          </dd>
+
+          {#if hasSku}
+            <dt><label class="input-label" for="record-sku">SKU *</label></dt>
+            <dd>
+              <input
+                id="record-sku"
+                class="form-input"
+                class:field-missing={attempted && sku.trim() === ""}
+                placeholder="Required"
+                required
+                bind:value={sku}
+              />
+            </dd>
+          {/if}
+
+          {#if kind === "service"}
+            <dt><label class="input-label" for="service-description">Description</label></dt>
+            <dd>
+              <input
+                id="service-description"
+                class="form-input"
+                placeholder="Optional"
+                bind:value={description}
+              />
+            </dd>
+          {/if}
+        </dl>
       </div>
 
-      <div class="form-grid">
-        <!-- ===== Left column ===== -->
-        <div class="left-column">
-          <section class="panel">
-            <h2>Add Inventory</h2>
-
-            <div class="row">
-              <label for="quantity">Add Qty.</label>
+      <!--  Pricing (single items and boxes)  -->
+      {#if hasPricing}
+        <div class="data-table-container item-detail__card">
+          <h2 class="input-label item-detail__title">Pricing</h2>
+          <dl>
+            <dt><label class="input-label" for="record-price">Selling price</label></dt>
+            <dd class="money-field">
+              <span>$</span>
               <input
-                id="quantity"
+                id="record-price"
+                class="form-input"
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder="0.00"
+                bind:value={price}
+              />
+            </dd>
+
+            <dt><label class="input-label" for="record-cost">Cost</label></dt>
+            <dd class="money-field">
+              <span>$</span>
+              <input
+                id="record-cost"
+                class="form-input"
+                type="number"
+                min="0"
+                step="0.01"
+                placeholder="0.00"
+                bind:value={cost}
+              />
+            </dd>
+
+            <dt><label class="input-label" for="record-discount">Discount</label></dt>
+            <dd>
+              <select id="record-discount" class="form-input" bind:value={discountId}>
+                <option value={null}>—</option>
+                {#each discounts as d (d.id)}
+                  <option value={d.id}>
+                    {d.discountType ?? "Discount"} ({d.amount ?? "—"})
+                  </option>
+                {/each}
+              </select>
+            </dd>
+
+            <dt><label class="input-label" for="record-tax">Tax class</label></dt>
+            <dd>
+              <select id="record-tax" class="form-input" bind:value={taxClassId}>
+                <option value={null}>—</option>
+                {#each taxClasses as t (t.id)}
+                  <option value={t.id}>{t.class}</option>
+                {/each}
+              </select>
+            </dd>
+          </dl>
+        </div>
+      {/if}
+
+      <!--  What goes in the box (boxes only)  -->
+      {#if kind === "box"}
+        <div class="data-table-container item-detail__card">
+          <h2 class="input-label item-detail__title">Box contents</h2>
+          <dl>
+            <dt><label class="input-label" for="box-item">Item inside *</label></dt>
+            <dd>
+              <select
+                id="box-item"
+                class="form-input"
+                class:field-missing={attempted && containedItemId === null}
+                bind:value={containedItemId}
+              >
+                <option value={null}>—</option>
+                {#each items as i (i.id)}
+                  <option value={i.id}>{describe(i.name, i.sku)}</option>
+                {/each}
+              </select>
+            </dd>
+
+            <dt><label class="input-label" for="box-qty">Items per box *</label></dt>
+            <dd>
+              <input
+                id="box-qty"
+                class="form-input"
+                class:field-missing={attempted &&
+                  (toNumberOrNull(containedQuantity) ?? 0) < 1}
+                type="number"
+                min="1"
+                step="1"
+                placeholder="1"
+                bind:value={containedQuantity}
+              />
+            </dd>
+          </dl>
+        </div>
+      {/if}
+
+      <!--  Inventory (single items and boxes)  -->
+      {#if hasStock}
+        <div class="data-table-container item-detail__card">
+          <h2 class="input-label item-detail__title">Inventory</h2>
+          <dl>
+            <dt><label class="input-label" for="record-qty">Starting quantity</label></dt>
+            <dd>
+              <input
+                id="record-qty"
+                class="form-input"
                 type="number"
                 min="0"
                 step="1"
+                placeholder="0"
                 bind:value={quantity}
               />
-            </div>
-          </section>
+            </dd>
 
-          <section class="panel">
-            <h2>IDs</h2>
-
-            <div class="system-id">
-              <span>System ID</span>
-              <span class="static">Generated when the item is saved</span>
-            </div>
-
-            <div class="row">
-              <label for="sku">SKU</label>
-              <input id="sku" placeholder="SKU (optional)" bind:value={sku} />
-            </div>
-          </section>
+            <dt><label class="input-label" for="record-vendor">Vendor</label></dt>
+            <dd>
+              <select id="record-vendor" class="form-input" bind:value={vendorId}>
+                <option value={null}>—</option>
+                {#each vendors as v (v.id)}
+                  <option value={v.id}>{v.name}</option>
+                {/each}
+              </select>
+            </dd>
+          </dl>
         </div>
+      {/if}
 
-        <!-- ===== Middle column ===== -->
-        <div class="middle-column">
-          <section class="panel">
-            <h2>Pricing</h2>
+      <!--  What the service uses (services only)  -->
+      {#if kind === "service"}
+        <div class="data-table-container item-detail__card">
+          <h2 class="input-label item-detail__title">Details</h2>
+          <dl>
+            <dt><label class="input-label" for="service-category">Category</label></dt>
+            <dd>
+              <select id="service-category" class="form-input" bind:value={categoryId}>
+                <option value={null}>—</option>
+                {#each categories as c (c.id)}
+                  <option value={c.id}>{c.name}</option>
+                {/each}
+              </select>
+            </dd>
 
-            <div class="pricing-head">
-              <span>NAME</span>
-              <span>PRICE</span>
-            </div>
+            <dt><label class="input-label" for="service-employee">Employee</label></dt>
+            <dd>
+              <select id="service-employee" class="form-input" bind:value={employeeId}>
+                <option value={null}>—</option>
+                {#each employees as e (e.id)}
+                  <option value={e.id}>{e.name} ({e.employeeNumber})</option>
+                {/each}
+              </select>
+            </dd>
 
-            <div class="price-row">
-              <strong>Default</strong>
+            <dt><label class="input-label" for="service-item">Item</label></dt>
+            <dd>
+              <select id="service-item" class="form-input" bind:value={serviceItemId}>
+                <option value={null}>—</option>
+                {#each items as i (i.id)}
+                  <option value={i.id}>{describe(i.name, i.sku)}</option>
+                {/each}
+              </select>
+            </dd>
 
-              <span class="money">
-                <span>$</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  placeholder="0.00"
-                  aria-label="Selling price"
-                  bind:value={price}
-                />
-              </span>
-            </div>
+            <dt><label class="input-label" for="service-assembly">Assembly</label></dt>
+            <dd>
+              <select id="service-assembly" class="form-input" bind:value={serviceAssemblyId}>
+                <option value={null}>—</option>
+                {#each assemblies as a (a.id)}
+                  <option value={a.id}>{describe(a.name, a.sku)}</option>
+                {/each}
+              </select>
+            </dd>
 
-            <div class="row compact">
-              <label for="discount">Discount</label>
-              <input
-                id="discount"
-                type="number"
-                min="1"
-                placeholder="Discount ID (optional)"
-                bind:value={discountId}
-              />
-            </div>
-
-            <div class="row compact">
-              <label for="tax-class">Tax Class</label>
-              <input
-                id="tax-class"
-                type="number"
-                min="1"
-                placeholder="Tax class ID (optional)"
-                bind:value={taxClassId}
-              />
-            </div>
-          </section>
-
-          <section class="panel">
-            <h2>Purchase Information</h2>
-
-            <div class="row">
-              <label for="cost">Cost</label>
-
-              <span class="money padded">
-                <span>$</span>
-                <input
-                  id="cost"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  placeholder="0.00"
-                  bind:value={cost}
-                />
-              </span>
-            </div>
-
-            <div class="row">
-              <label for="vendor">Vendor ID</label>
-              <input
-                id="vendor"
-                type="number"
-                min="1"
-                placeholder="Vendor ID (optional)"
-                bind:value={vendorId}
-              />
-            </div>
-          </section>
+            <dt><label class="input-label" for="service-labour">Labour</label></dt>
+            <dd>
+              <select id="service-labour" class="form-input" bind:value={serviceLabourId}>
+                <option value={null}>—</option>
+                {#each labours as l (l.id)}
+                  <option value={l.id}>{describe(l.name, l.sku)}</option>
+                {/each}
+              </select>
+            </dd>
+          </dl>
         </div>
-      </div>
+      {/if}
+
+      <!--  Status messages  -->
+      {#if error}
+        <p class="banner banner-error" role="alert">{error}</p>
+      {/if}
+      {#if message}
+        <p class="banner banner-success" role="status">{message}</p>
+      {/if}
 
       <!--  Buttons  -->
-      <div class="form-actions">
-        <button class="cancel-button" type="button" onclick={cancel}>Cancel</button>
-        <button class="save-button" type="submit" disabled={saving}>
-          {saving ? "Saving…" : "Save Item"}
+      <div class="item-detail__actions">
+        <button
+          type="button"
+          class="btn btn-secondary"
+          disabled={saving}
+          onclick={clearForm}
+        >
+          Clear form
+        </button>
+        <button type="submit" class="btn btn-primary" disabled={saving || loading}>
+          {saving ? "Saving…" : `Create ${NOUN[kind]}`}
         </button>
       </div>
     </form>
-  </main>
-</div>
+  </div>
+</section>
 
 <style>
-  :global(body) {
-    margin: 0;
-    font-family: "Helvetica Neue", Arial, system-ui, sans-serif;
-    font-size: 15px;
-    color: #222;
-    background: #fff;
-  }
-
-  /* Space for sidebar and top bar */
-  .page {
-    margin-left: 300px;
-    margin-top: 100px;
-  }
-
-  /* Main content */
-  .content {
+  /* Tried to make it look like the service order page as much as possible */
+  .item-screen {
     width: 100%;
-    max-width: 1600px;
-    padding: 0 22px 32px;
+    min-height: 100vh;
     box-sizing: border-box;
+    background: var(--surface-subtle, #f1f5f9);
+    font-family: var(--font-sans, "DM Sans", sans-serif);
   }
-
-  .save-button {
-    border: none;
-    padding: 0 20px;
-    color: #fff;
-    background: #367fca;
-    font: inherit;
-    cursor: pointer;
-  }
-
-  .save-button:disabled {
-    background: #9db9d9;
-    cursor: not-allowed;
-  }
-
-  /* Status messages */
-  .banner {
-    margin: 0 0 14px;
-    padding: 10px 12px;
-    border-radius: 3px;
-  }
-
-  .banner.error {
-    background: #fdecea;
-    color: #b00020;
-    border: 1px solid #f5c2c0;
-  }
-
-  .banner.success {
-    background: #e8f5e9;
-    color: #1b5e20;
-    border: 1px solid #b7dfb9;
-  }
-
-  /* Top fields */
-  .top-fields {
-    display: grid;
-    grid-template-columns: 2fr auto;
-    align-items: center;
-    gap: 22px;
-    margin-bottom: 14px;
-  }
-
-  .description-input {
-    width: 100%;
-    height: 42px;
-    padding: 0 10px;
-    border: 1px solid #aaa;
-    font: inherit;
-    font-size: 17px;
+  .item-detail {
     box-sizing: border-box;
-  }
-
-  .type-field {
-    display: flex;
-    align-items: center;
-    gap: 9px;
-  }
-
-  .type-field select {
-    min-width: 145px;
-    height: 32px;
-    padding: 2px 7px;
-    border: 1px solid #aaa;
-    background: #fff;
-    font: inherit;
-  }
-
-  /* Columns */
-  .form-grid {
-    display: grid;
-    grid-template-columns: 2fr 1fr 0.85fr;
-    align-items: start;
-    gap: 24px;
-  }
-
-  .left-column,
-  .middle-column {
-    display: flex;
-    flex-direction: column;
-    gap: 24px;
-  }
-
-  /* Panels */
-  .panel {
-    border: 1px solid #d2d2d2;
-    background: #fff;
-  }
-
-  .panel h2 {
-    margin: 0;
-    padding: 10px;
-    background: #ddd;
-    border-bottom: 2px solid #888;
-    font-size: 17px;
-    font-weight: 600;
-  }
-
-  /* Rows */
-  .row {
-    display: grid;
-    grid-template-columns: 22% 1fr;
-    min-height: 43px;
-    border-bottom: 1px solid #ddd;
-  }
-
-  .row:last-child {
-    border-bottom: none;
-  }
-
-  .row label {
-    display: flex;
-    align-items: center;
-    padding: 8px;
-    background: #f7f7f7;
-    border-right: 1px solid #ddd;
-  }
-
-  .row > input {
     width: 100%;
+    max-width: 720px;
+    margin: 0 auto;
+    padding: 24px 16px;
+  }
+  .item-detail__header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .item-detail__card {
+    padding: 8px 16px;
+    margin-bottom: 16px;
+  }
+  .item-detail__title {
+    margin: 8px 0 4px;
+  }
+  .item-detail__actions {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 8px;
+    padding: 0 0 8px;
+  }
+
+  dl {
+    display: grid;
+    grid-template-columns: 140px 1fr;
+    align-items: center;
+    gap: 12px 24px;
+    margin: 0;
+    padding: 8px 0;
+  }
+  dt {
+    margin: 0;
+  }
+  dd {
+    margin: 0;
     min-width: 0;
-    padding: 8px;
-    border: none;
-    font: inherit;
-    box-sizing: border-box;
+  }
+  dd :global(.form-input) {
+    width: 100%;
   }
 
-  input:focus,
-  select:focus {
-    outline: 2px solid #78afe8;
-    outline-offset: -2px;
-  }
-
-  /* System ID */
-  .system-id {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    min-height: 42px;
-    padding: 8px;
-    border-bottom: 1px solid #ddd;
-    background: #fafafa;
-  }
-
-  .static {
-    color: #888;
-    font-style: italic;
-    text-align: right;
-  }
-
-  /* Pricing */
-  .pricing-head,
-  .price-row {
-    display: grid;
-    grid-template-columns: 1fr 1.2fr;
-    align-items: center;
-    gap: 10px;
-    padding: 8px 10px;
-    border-bottom: 1px solid #ddd;
-  }
-
-  .pricing-head {
-    color: #999;
-    font-size: 13px;
-  }
-
-  .price-row strong {
-    color: #555;
-    font-size: 17px;
-  }
-
-  .money {
+  /* "$" in front of a money input boxes */
+  .money-field {
     display: flex;
     align-items: center;
     gap: 8px;
-    min-width: 0;
+  }
+  .money-field span {
+    color: var(--text-muted, #64748b);
+    font-size: var(--text-sm, 13px);
   }
 
-  .money span {
-    color: #888;
+  /* Success and error messages, in green and red respectively */
+  .banner {
+    margin: 0 0 12px;
+    padding: 10px 12px;
+    border-radius: var(--radius-md, 4px);
+    font-size: var(--text-sm, 13px);
+    font-weight: 600;
+  }
+  .banner-error {
+    background: #fef2f2;
+    color: var(--status-critical, #dc2626);
+    border: 1px solid #fecaca;
+  }
+  .banner-success {
+    background: #f0fdf4;
+    color: var(--status-completed, #16a34a);
+    border: 1px solid #bbf7d0;
   }
 
-  .money input {
-    width: 100%;
-    min-width: 0;
-    padding: 7px 5px;
-    border: 1px solid #ddd;
-    font: inherit;
-    text-align: right;
-    box-sizing: border-box;
+  .btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
   }
 
-  .money.padded {
-    padding: 0 8px;
-  }
-
-  .compact {
-    grid-template-columns: 36% 1fr;
-  }
-
-  /* Buttons */
-  .form-actions {
-    display: flex;
-    justify-content: flex-end;
-    gap: 10px;
-    margin-top: 18px;
-  }
-
-  .form-actions button {
-    min-height: 38px;
-    padding: 0 16px;
-    border-radius: 3px;
-    font: inherit;
-    cursor: pointer;
-  }
-
-  .cancel-button {
-    border: 1px solid #bbb;
-    background: #fff;
-    color: #555;
-  }
-
-  .save-button {
-    border: 1px solid #367fca;
-    font-size: 15px;
-  }
-
-  @media (max-width: 1150px) {
-    .form-grid {
-      grid-template-columns: 1fr 1fr;
-    }
+  .field-missing,
+  .field-missing:focus {
+    border-color: #dc2626;
+    background-color: #fef2f2;
+    box-shadow: 0 0 0 2px #fee2e2;
   }
 </style>

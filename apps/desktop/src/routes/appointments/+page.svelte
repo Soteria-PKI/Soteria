@@ -284,75 +284,82 @@
   </div>
 
   {#if (loadErrorOnTop && loadError) || deleteError}
-    <div class="appointments-banner">
+    <div
+      class={[
+        "appointments-messages",
+        { "appointments-messages-calendar": view !== "list" },
+      ]}
+    >
       {#if loadErrorOnTop && loadError}{@render errorBanner(loadError)}{/if}
       {#if deleteError}{@render errorBanner(deleteError)}{/if}
     </div>
   {/if}
 
   {#if view === "list"}
-    <div class="table-scroll-wrap appointments-table">
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th class="col-number">#</th>
-            {@render sortHeader("date", "Date")}
-            {@render sortHeader("time", "Time")}
-            <th class="col-customer">Customer</th>
-            <th class="col-service">Service</th>
-            <th class="col-booked">Booked on</th>
-            <th class="col-order">Service order</th>
-            <th class="col-action" aria-label="Actions"></th>
-          </tr>
-        </thead>
+    <div class="appointments-results data-table-container">
+      <div class="table-scroll-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th class="col-number">#</th>
+              {@render sortHeader("date", "Date")}
+              {@render sortHeader("time", "Time")}
+              <th class="col-customer">Customer</th>
+              <th class="col-service">Service</th>
+              <th class="col-booked">Booked on</th>
+              <th class="col-order">Service order</th>
+              <th class="col-action" aria-label="Actions"></th>
+            </tr>
+          </thead>
 
-        <tbody>
-          {#each visible as r (r.appointment.id)}
-            <tr>
-              <td>{appointmentNumber(r)}</td>
-              <td>
-                <span class="cell-primary-text">
-                  {dayLabel(r.appointment.dateOccurring)}
-                </span>
-              </td>
-              <td>{r.appointment.timeOccurring}</td>
-              <td>{r.customerName ?? "—"}</td>
-              <td>{r.serviceName ?? "—"}</td>
-              <td>{r.appointment.dateTaken}</td>
-              <td>
-                {#if r.appointment.serviceOrderId !== null}
-                  <a
-                    class="order-link"
-                    href="/ServiceOrder/Edit?id={r.appointment.serviceOrderId}"
-                    >SO #{r.appointment.serviceOrderId}</a
+          <tbody>
+            {#each visible as r (r.appointment.id)}
+              <tr>
+                <td>{appointmentNumber(r)}</td>
+                <td>
+                  <span class="cell-primary-text">
+                    {dayLabel(r.appointment.dateOccurring)}
+                  </span>
+                </td>
+                <td>{r.appointment.timeOccurring}</td>
+                <td>{r.customerName ?? "—"}</td>
+                <td>{r.serviceName ?? "—"}</td>
+                <td>{r.appointment.dateTaken}</td>
+                <td>
+                  {#if r.appointment.serviceOrderId !== null}
+                    <a
+                      class="order-link"
+                      href="/ServiceOrder/Edit?id={r.appointment.serviceOrderId}"
+                      >SO #{r.appointment.serviceOrderId}</a
+                    >
+                  {:else}
+                    —
+                  {/if}
+                </td>
+                <td class="col-action">
+                  <button
+                    type="button"
+                    class="btn btn-danger-outline btn-sm"
+                    onclick={() => (deleting = r)}>Delete</button
                   >
-                {:else}
-                  —
-                {/if}
-              </td>
-              <td class="col-action">
-                <button
-                  type="button"
-                  class="btn btn-danger-outline btn-sm"
-                  onclick={() => (deleting = r)}>Delete</button
-                >
-              </td>
-            </tr>
-          {:else}
-            <tr>
-              <td colspan="8">
-                {#if loadError && !loading}
-                  {@render errorBanner(loadError)}
-                {:else}
-                  <p class="empty-state">
-                    {loading ? "Loading…" : "No appointments."}
-                  </p>
-                {/if}
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
+                </td>
+              </tr>
+            {:else}
+              <tr>
+                <td colspan="8" class="list-message">
+                  {#if loadError && !loading}
+                    {@render errorBanner(loadError)}
+                  {:else}
+                    <p class="empty-state">
+                      {loading ? "Loading…" : "No appointments."}
+                    </p>
+                  {/if}
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
     </div>
   {:else}
     <div class="appointments-calendar">
@@ -425,24 +432,43 @@
     gap: var(--space-6);
   }
 
-  .appointments-banner {
+  /* Banners sit under toolbar, above table or calendar */
+  .appointments-messages {
     display: flex;
     flex-direction: column;
     gap: var(--space-8);
-    padding: var(--space-12) var(--layout-page-gutter);
+    padding: var(--layout-page-padding) var(--layout-page-gutter) 0;
+  }
+  .appointments-messages-calendar {
+    padding-bottom: var(--layout-page-padding);
   }
 
-  .appointments-table {
-    background: var(--surface-main);
+  /* Same as other lists: full width under toolbar, page padding and gutter.
+     No shrink, as screen is a flex column (for calendar height). */
+  .appointments-results {
+    flex: none;
+    margin: var(--layout-page-padding) var(--layout-page-gutter);
+    box-sizing: border-box;
   }
-  .appointments-table :global(.data-table) {
+  .appointments-results :global(.table-scroll-wrap) {
+    overflow-x: hidden;
+  }
+  .appointments-results :global(.data-table) {
     table-layout: fixed;
   }
-  .appointments-table :global(.data-table td) {
+  .appointments-results :global(.data-table th),
+  .appointments-results :global(.data-table td) {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+
+  /* Banner and empty text wrap; padding keeps Banner off row edges */
+  .appointments-results .list-message {
+    padding: var(--space-12);
+    white-space: normal;
+  }
+
   .col-number,
   .col-time,
   .col-action {

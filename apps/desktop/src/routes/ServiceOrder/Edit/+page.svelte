@@ -514,7 +514,7 @@
                     onblur={checkDate("dateCreated")}
                     required
                   />
-                  <span class="date-field__icon">
+                  <span class="date-field-icon">
                     <Icon name="calendar" size="sm" />
                   </span>
                 </span>
@@ -536,7 +536,7 @@
                     onchange={checkDate("dateDue")}
                     onblur={checkDate("dateDue")}
                   />
-                  <span class="date-field__icon">
+                  <span class="date-field-icon">
                     <Icon name="calendar" size="sm" />
                   </span>
                 </span>
@@ -777,29 +777,6 @@
   }
   dd > .form-input {
     width: 100%;
-  }
-
-  /* Date field: calendar icon in place of native picker icon. Native icon
-     stays clickable under it, so a click still opens the picker. */
-  .date-field {
-    position: relative;
-    display: block;
-  }
-  .date-field .form-input {
-    width: 100%;
-  }
-  .date-field input::-webkit-calendar-picker-indicator {
-    opacity: 0;
-    cursor: pointer;
-  }
-  .date-field__icon {
-    position: absolute;
-    top: 50%;
-    right: var(--space-12);
-    display: flex;
-    color: var(--text-muted);
-    transform: translateY(-50%);
-    pointer-events: none;
   }
 
   /* Contents table. Visible overflow lets the picker list open past the

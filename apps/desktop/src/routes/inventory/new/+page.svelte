@@ -16,16 +16,20 @@
   } from "$lib/components/InventoryForm.svelte";
   import PageHeader from "$lib/components/PageHeader.svelte";
   import {
+    cleanTags,
     editPath,
     INVENTORY_TYPES,
     type InventoryType,
     newPath,
+    tagOwner,
+    typedTag,
     TYPE_LABEL,
   } from "$lib/inventory";
   import type { Discount } from "$lib/types/Discount";
   import type { Item } from "$lib/types/Item";
   import type { ItemBox } from "$lib/types/ItemBox";
   import type { Labour } from "$lib/types/Labour";
+  import type { TagWithLinks } from "$lib/types/TagWithLinks";
   import type { TaxClass } from "$lib/types/TaxClass";
 
   // `?type=` picks form; an unknown or missing type gives an item.
@@ -38,6 +42,9 @@
   let items = $state<Item[]>([]);
   let taxClasses = $state<TaxClass[]>([]);
   let discounts = $state<Discount[]>([]);
+  let tagOptions = $state<string[]>([]);
+  /** Typed text of Tags field; Create adds it as a tag (`typedTag`). */
+  let tagQuery = $state("");
   let loading = $state(true);
   let loadError = $state<string | null>(null);
   let saving = $state(false);
@@ -49,11 +56,14 @@
 
   async function load() {
     try {
-      [items, taxClasses, discounts] = await Promise.all([
+      let tags: TagWithLinks[];
+      [items, taxClasses, discounts, tags] = await Promise.all([
         invoke<Item[]>("read_item"),
         invoke<TaxClass[]>("read_tax_class"),
         invoke<Discount[]>("read_discount"),
+        invoke<TagWithLinks[]>("read_tags"),
       ]);
+      tagOptions = tags.map((tag) => tag.name);
     } catch (e) {
       loadError = message(e);
     } finally {
@@ -112,14 +122,36 @@
     return idBySku("labour", values.sku);
   }
 
+  /**
+   * Gives new record its tags. False when that fails: record exists, so edit
+   * screen shows error.
+   */
+  async function saveTags(id: number): Promise<boolean> {
+    const names = cleanTags(values.tags);
+    if (names.length === 0) return true;
+    try {
+      await invoke("set_tags", { owner: tagOwner(type, id), names });
+      return true;
+    } catch (e) {
+      console.error(e);
+      return false;
+    }
+  }
+
   async function create() {
     if (!canCreate) return;
+    const pendingTag = typedTag(tagQuery, tagOptions, values.tags);
+    if (pendingTag !== null) {
+      values.tags = [...values.tags, pendingTag];
+      tagQuery = "";
+    }
     saving = true;
     saveError = null;
     try {
       const id = await createRecord();
+      const banner = (await saveTags(id)) ? "created" : "created-no-tags";
       // Back from new record skips this form, as it was sent.
-      await goto(`${editPath(type, id)}?banner=created`, {
+      await goto(`${editPath(type, id)}?banner=${banner}`, {
         replaceState: true,
       });
     } catch (e) {
@@ -184,6 +216,8 @@
       {items}
       {taxClasses}
       {discounts}
+      {tagOptions}
+      bind:tagQuery
       bind:skuError
       bind:badInputs
       {header}

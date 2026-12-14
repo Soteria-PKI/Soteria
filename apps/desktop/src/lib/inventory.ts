@@ -1,9 +1,11 @@
-// Inventory (SS-210): list rows, search, low stock and form rules of items,
-// boxes, labour and assemblies.
+// Inventory (SS-210): list rows, search, low stock, tags (SS-262) and form
+// rules of items, boxes, labour and assemblies.
 
 import { fuzzyMatch } from "./fuzzy";
 import { tabCounts } from "./helper/listCounts";
 import { formatDuration } from "./services";
+import type { TagOwner } from "./types/TagOwner";
+import type { TagWithLinks } from "./types/TagWithLinks";
 
 export type InventoryType = "item" | "box" | "labour" | "assembly";
 
@@ -74,6 +76,8 @@ export type InventoryRow = {
   lowStockAt: number | null;
   /** Box contents, assembly lines or labour duration. */
   details: string[];
+  /** Tag names, by name. */
+  tags: string[];
 };
 
 export const rowKey = (type: InventoryType, id: number) => `${type}-${id}`;
@@ -82,6 +86,7 @@ export function toRow(
   type: InventoryType,
   record: InventoryRecord,
   details: string[] = [],
+  tags: string[] = [],
 ): InventoryRow {
   return {
     key: rowKey(type, record.id),
@@ -94,6 +99,7 @@ export function toRow(
     quantity: type === "labour" ? null : (record.quantity ?? 0),
     lowStockAt: type === "labour" ? null : (record.lowStockAt ?? null),
     details,
+    tags,
   };
 }
 
@@ -149,19 +155,32 @@ export type TypeTab = "all" | InventoryType;
 /** Tabs of list Filter bar, in order. */
 export const TYPE_TABS: TypeTab[] = ["all", ...INVENTORY_TYPES];
 
-/** Fuzzy match on name and SKU, as every list toolbar. */
+/** Fuzzy match on name, SKU and tag names, as every list toolbar. */
 export const matchesSearch = (row: InventoryRow, query: string) =>
-  fuzzyMatch(query, [row.name, row.sku]);
+  fuzzyMatch(query, [row.name, row.sku, ...row.tags]);
 
-/** Rows that match search and "Low stock only", before tab filter. */
+/** True when row has any of `picked` tags; no picked tag shows every row. */
+export function hasAnyTag(row: InventoryRow, picked: string[]): boolean {
+  if (picked.length === 0) return true;
+  const keys = new Set(picked.map(tagKey));
+  return row.tags.some((name) => keys.has(tagKey(name)));
+}
+
+/**
+ * Rows that match search, "Low stock only" and Tags filter, before tab
+ * filter.
+ */
 export function matchingRows(
   rows: InventoryRow[],
   query: string,
   lowStockOnly: boolean,
+  pickedTags: string[] = [],
 ): InventoryRow[] {
   return rows.filter(
     (row) =>
-      matchesSearch(row, query) && (!lowStockOnly || stockStatus(row) !== null),
+      matchesSearch(row, query) &&
+      (!lowStockOnly || stockStatus(row) !== null) &&
+      hasAnyTag(row, pickedTags),
   );
 }
 
@@ -171,6 +190,85 @@ export const countByTab = (rows: InventoryRow[]) =>
 
 export const rowsOfTab = (rows: InventoryRow[], tab: TypeTab) =>
   tab === "all" ? rows : rows.filter((row) => row.type === tab);
+
+// ----- Tags (SS-262) -----
+
+/** Case and end spaces of a tag name do not count, as in `set_tags`. */
+export const tagKey = (name: string) => name.trim().toLowerCase();
+
+/** Trimmed names without blank ones; a repeat keeps its first spelling. */
+export function cleanTags(names: string[]): string[] {
+  const seen = new Set<string>();
+  const clean: string[] = [];
+  for (const name of names) {
+    const key = tagKey(name);
+    if (key === "" || seen.has(key)) continue;
+    seen.add(key);
+    clean.push(name.trim());
+  }
+  return clean;
+}
+
+/**
+ * Tag that typed text adds when a tag field loses focus: spelling of a known
+ * tag with same name, else trimmed text (as its "Add" entry). Null for blank
+ * or picked names.
+ */
+export function typedTag(
+  typed: string,
+  options: string[],
+  picked: string[],
+): string | null {
+  const key = tagKey(typed);
+  if (key === "" || picked.some((name) => tagKey(name) === key)) return null;
+  return cleanTags(options).find((name) => tagKey(name) === key) ??
+    typed.trim();
+}
+
+/** Tags of a form, as text that does not change with order or case. */
+export const tagsSnapshot = (names: string[]) =>
+  cleanTags(names).map(tagKey).sort().join("\n");
+
+/**
+ * Tag names of each row key (`rowKey`), by name as `read_tags` gives. Old
+ * tags with one name in 2 cases give that name once.
+ */
+export function tagsByRow(tags: TagWithLinks[]): Map<string, string[]> {
+  const byRow = new Map<string, string[]>();
+  const add = (type: InventoryType, ids: number[], name: string) => {
+    for (const id of ids) {
+      const key = rowKey(type, id);
+      const names = byRow.get(key) ?? [];
+      if (!names.some((other) => tagKey(other) === tagKey(name))) {
+        byRow.set(key, [...names, name]);
+      }
+    }
+  };
+  for (const tag of tags) {
+    add("item", tag.items, tag.name);
+    add("box", tag.itemBoxes, tag.name);
+    add("labour", tag.labour, tag.name);
+    add("assembly", tag.assemblies, tag.name);
+  }
+  return byRow;
+}
+
+/** Owner of `set_tags`. */
+export function tagOwner(type: InventoryType, id: number): TagOwner {
+  switch (type) {
+    case "item":
+      return { item: id };
+    case "box":
+      return { itemBox: id };
+    case "labour":
+      return { labour: id };
+    case "assembly":
+      return { assembly: id };
+  }
+}
+
+/** Pills of a list row: at most 2 names, then "+N" for the others. */
+export const TAG_PILLS = 2;
 
 // ----- Form rules -----
 

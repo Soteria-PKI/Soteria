@@ -1,4 +1,5 @@
-// Tests for inventory list rows, search, low stock and form rules (SS-210).
+// Tests for inventory list rows, search, low stock, Tags filter (SS-262) and
+// form rules (SS-210).
 // Run them from apps/desktop with: deno task test
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -8,6 +9,7 @@ import {
   countByTab,
   emptyForm,
   FORM_FIELDS,
+  hasAnyTag,
   type InventoryForm,
   type InventoryRow,
   type InventoryType,
@@ -19,10 +21,12 @@ import {
   rowsOfTab,
   sortRows,
   stockStatus,
+  tagsByRow,
   toRow,
   TYPE_TONE,
   validateForm,
 } from "../src/lib/inventory";
+import type { TagWithLinks } from "../src/lib/types/TagWithLinks";
 
 // Inventory rows of db/data_test.sql: [id, sku, name, stock].
 const DATA: Record<InventoryType, [number, string, string, number | null][]> = {
@@ -404,4 +408,132 @@ test("assembly line quantity is 1000000 or less, same as Rust", () => {
     "Enter 1000000 or less.",
   );
   assert.equal(lineQuantityError(1.5), "Enter 1 or more.");
+});
+
+// ----- Tags filter and tag search (SS-262) -----
+
+// Tags of db/data_test.sql, as read_tags gives them (by name).
+const TAGS: TagWithLinks[] = [
+  {
+    id: 2,
+    name: "Brake",
+    items: [1, 6, 7],
+    itemBoxes: [1],
+    labour: [1],
+    assemblies: [1],
+  },
+  {
+    id: 3,
+    name: "Electrical",
+    items: [4, 9],
+    itemBoxes: [4],
+    labour: [4],
+    assemblies: [4],
+  },
+  {
+    id: 1,
+    name: "Engine",
+    items: [2, 3, 5, 10],
+    itemBoxes: [2, 3, 5],
+    labour: [2, 5],
+    assemblies: [1, 2, 5],
+  },
+  {
+    id: 5,
+    name: "Maintenance",
+    items: [1, 2, 3, 4, 5, 8],
+    itemBoxes: [1, 2, 3, 4, 5],
+    labour: [1, 2, 3, 4, 5],
+    assemblies: [1, 2, 3, 4, 5],
+  },
+  {
+    id: 4,
+    name: "Suspension",
+    items: [],
+    itemBoxes: [],
+    labour: [3],
+    assemblies: [3],
+  },
+];
+
+const TAGS_OF_ROW = tagsByRow(TAGS);
+const TAGGED: InventoryRow[] = ROWS.map((r) => ({
+  ...r,
+  tags: TAGS_OF_ROW.get(r.key) ?? [],
+}));
+
+test("rows without tags have an empty tag list", () => {
+  assert.deepEqual(row(1, null).tags, []);
+  assert.deepEqual(TAGGED.find((r) => r.key === "assembly-1")?.tags, [
+    "Brake",
+    "Engine",
+    "Maintenance",
+  ]);
+});
+
+test("Tags filter shows a row with any picked tag; counts follow it", () => {
+  const found = matchingRows(TAGGED, "", false, ["brake", " ELECTRICAL "]);
+  assert.deepEqual(
+    countByTab(found),
+    new Map([
+      ["all", 11],
+      ["item", 5],
+      ["box", 2],
+      ["assembly", 2],
+      ["labour", 2],
+    ]),
+  );
+  assert.deepEqual(
+    countByTab(matchingRows(TAGGED, "", false, ["Suspension"])),
+    new Map([
+      ["all", 2],
+      ["item", 0],
+      ["box", 0],
+      ["assembly", 1],
+      ["labour", 1],
+    ]),
+  );
+  assert.equal(matchingRows(TAGGED, "", false, []).length, ROWS.length);
+  assert.equal(hasAnyTag(TAGGED[0], []), true);
+});
+
+test('Tags filter with "Low stock only" and search keeps rows that match all', () => {
+  assert.deepEqual(
+    countByTab(matchingRows(TAGGED, "", true, ["Brake", "Electrical"])),
+    new Map([
+      ["all", 3],
+      ["item", 1],
+      ["box", 1],
+      ["assembly", 1],
+      ["labour", 0],
+    ]),
+  );
+  assert.deepEqual(
+    sortRows(matchingRows(TAGGED, "kit", false, ["Electrical"])).map(
+      (r) => r.name,
+    ),
+    ["Battery Service Kit", "Battery Terminal Kit"],
+  );
+  assert.equal(
+    rowsOfTab(matchingRows(TAGGED, "", false, ["Engine"]), "labour").length,
+    2,
+  );
+});
+
+test("search matches tag names, also with a typo", () => {
+  assert.equal(matchingRows(ROWS, "electrical", false).length, 0);
+  assert.deepEqual(
+    countByTab(matchingRows(TAGGED, "electrical", false)),
+    new Map([
+      ["all", 5],
+      ["item", 2],
+      ["box", 1],
+      ["assembly", 1],
+      ["labour", 1],
+    ]),
+  );
+  assert.equal(
+    matchingRows(TAGGED, "maintenace", false).length,
+    matchingRows(TAGGED, "", false, ["Maintenance"]).length,
+  );
 });

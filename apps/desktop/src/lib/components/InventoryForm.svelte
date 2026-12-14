@@ -6,6 +6,7 @@
     type FormField,
     type InventoryType,
     lineQuantityError,
+    tagsSnapshot,
     validateForm,
   } from "$lib/inventory";
   import type { Assembly } from "$lib/types/Assembly";
@@ -44,6 +45,8 @@
     discountId: number | null;
     taxClassId: number | null;
     lines: AssemblyLine[];
+    /** Tag names; a name that no tag has makes a new tag at save. */
+    tags: string[];
   };
 
   export type FormMode = "create" | "edit";
@@ -76,11 +79,13 @@
     discountId: null,
     taxClassId: null,
     lines: [],
+    tags: [],
   });
 
   export const valuesOf = (
     record: AnyRecord,
     lines: AssemblyLine[] = [],
+    tags: string[] = [],
   ): InventoryValues => ({
     name: record.name,
     sku: record.sku ?? "",
@@ -94,6 +99,7 @@
     discountId: record.discountId,
     taxClassId: record.taxClassId,
     lines,
+    tags,
   });
 
   /** Number input value: empty, undefined or NaN gives null. */
@@ -102,7 +108,8 @@
 
   /**
    * Same text for same values of fields that `type` saves, whatever empty
-   * number inputs hold. Fields of other types and line order do not count.
+   * number inputs hold. Fields of other types, line order, and tag order and
+   * case do not count.
    */
   export function snapshot(type: InventoryType, v: InventoryValues) {
     const { required, optional } = FORM_FIELDS[type];
@@ -122,6 +129,7 @@
       discountId: v.discountId,
       taxClassId: v.taxClassId,
       lines,
+      tags: tagsSnapshot(v.tags),
     });
   }
 
@@ -264,7 +272,8 @@
 <script lang="ts">
   // Form of create and edit screens for item, box, labour and assembly
   // (SS-210). Page gives header (Page header and Banners) and saves; this
-  // component lays out cards, assembly Contents table and Price panel.
+  // component lays out cards, assembly Contents table and Price panel. Tags
+  // (SS-262) are saved by page too.
   import type { Snippet } from "svelte";
   import {
     NUMBER_ERROR,
@@ -279,6 +288,7 @@
   import Combobox, { type ComboOption } from "./Combobox.svelte";
   import Icon from "./Icon.svelte";
   import Select, { type SelectOption } from "./Select.svelte";
+  import TagSelect from "./TagSelect.svelte";
   import VendorLinks from "./VendorLinks.svelte";
 
   let {
@@ -293,6 +303,8 @@
     items,
     vendors = [],
     vendorLinks = null,
+    tagOptions = [],
+    tagQuery = $bindable(""),
     taxClasses,
     discounts,
     skuError = $bindable(null),
@@ -319,6 +331,10 @@
     vendors?: Vendor[];
     /** Saved item or box whose vendor links show; null hides Vendors card. */
     vendorLinks?: { kind: "item" | "box"; id: number } | null;
+    /** Names of existing tags, for Tags field. */
+    tagOptions?: string[];
+    /** Typed text of Tags field, not yet a tag (see TagSelect `query`). */
+    tagQuery?: string;
     taxClasses: TaxClass[];
     discounts: Discount[];
     /** Duplicate SKU error; typing in SKU clears it. */
@@ -590,6 +606,19 @@
             oninput={() => (skuError = null)}
           />
           {@render error("sku")}
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="field field-fill">
+          <label class="input-label" for="inv-tags">Tags (optional)</label>
+          <TagSelect
+            id="inv-tags"
+            options={tagOptions}
+            bind:value={values.tags}
+            bind:query={tagQuery}
+            allowNew
+            placeholder="Add a tag…"
+          />
         </div>
       </div>
     </section>
@@ -892,6 +921,9 @@
     flex-wrap: wrap;
     align-items: flex-start;
     gap: var(--space-12);
+  }
+  .form-row + .form-row {
+    margin-top: var(--space-12);
   }
   /* Fields grow up to 2 field widths (fill: 3), so a short row on a wide
      page leaves space at its end instead of one very wide field */

@@ -3,7 +3,7 @@ pub use backend::db::{
   database_connection::connect_database,
   tables::{
     complete_appointment, complete_assembly, complete_purchase_order, complete_service,
-    complete_service_order, crud_tables, inventory, reorder_list, vendor_links,
+    complete_service_order, crud_tables, inventory, reorder_list, tags, vendor_links,
   },
 };
 use std::fs;
@@ -27,10 +27,9 @@ pub fn run() {
     })
     .invoke_handler(tauri_handler! {
       appointment, category, customer, discount, employee,
-      labour, po_status, service_order, so_status, sale, service, service_status,
-      tag, tax_class,
-      junc_assembly_tag, junc_labour_tag, junc_item_box_tag, junc_item_tag;
-      // SS-259, SS-258: no delete, see crud_tables::no_delete.
+      po_status, service_order, so_status, sale, service, service_status,
+      tax_class;
+      // SS-259, SS-258, SS-262: no delete, see crud_tables::no_delete.
       crud_tables::no_delete::create_assembly,
       crud_tables::no_delete::read_assembly,
       crud_tables::no_delete::read_one_assembly,
@@ -43,6 +42,10 @@ pub fn run() {
       crud_tables::no_delete::read_item_box,
       crud_tables::no_delete::read_one_item_box,
       crud_tables::no_delete::update_item_box,
+      crud_tables::no_delete::create_labour,
+      crud_tables::no_delete::read_labour,
+      crud_tables::no_delete::read_one_labour,
+      crud_tables::no_delete::update_labour,
       crud_tables::no_delete::create_vendor,
       crud_tables::no_delete::read_vendor,
       crud_tables::no_delete::read_one_vendor,
@@ -115,6 +118,9 @@ pub fn run() {
       complete_purchase_order::receive_purchase_order,
       // SS-260: reorder list.
       reorder_list::read_reorder_list,
+      // SS-262: tags, written by set_tags only (no generic tag commands).
+      tags::read_tags,
+      tags::set_tags,
       backend::save_file::save_text_file,
       backend::print::print_window,
       backend::account::read_password_requirements,

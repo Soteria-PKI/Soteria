@@ -62,6 +62,9 @@ pub mod db {
 
     /// Items and boxes to order: below zero or low on stock (SS-260).
     pub mod reorder_list;
+
+    /// Tags of items, boxes, labour and assemblies (SS-262).
+    pub mod tags;
   }
 }
 

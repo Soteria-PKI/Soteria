@@ -4,6 +4,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import Banner from "$lib/components/Banner.svelte";
   import Icon from "$lib/components/Icon.svelte";
+  import TagSelect from "$lib/components/TagSelect.svelte";
   import {
     assemblyDetails,
     boxDetails,
@@ -12,16 +13,20 @@
     labourDetails,
     matchingRows,
     newPath,
+    rowKey,
     rowsOfTab,
     sortRows,
     STOCK_TONE,
     stockStatus,
     TAB_LABEL,
+    TAG_PILLS,
+    tagsByRow,
     toRow,
     TYPE_LABEL,
     TYPE_TABS,
     TYPE_TONE,
     type InventoryRow,
+    type InventoryType,
     type TypeTab,
   } from "$lib/inventory";
   import { formatMoney } from "$lib/services";
@@ -29,6 +34,7 @@
   import type { Item } from "$lib/types/Item";
   import type { ItemBox } from "$lib/types/ItemBox";
   import type { Labour } from "$lib/types/Labour";
+  import type { TagWithLinks } from "$lib/types/TagWithLinks";
 
   let rows = $state<InventoryRow[]>([]);
   let loading = $state(true);
@@ -36,23 +42,38 @@
   let search = $state("");
   let activeTab = $state<TypeTab>("all");
   let lowStockOnly = $state(false);
+  /** Names of all tags, for Tags filter. */
+  let tagOptions = $state<string[]>([]);
+  let pickedTags = $state<string[]>([]);
 
   const list = (detail: string | null) => (detail === null ? [] : [detail]);
 
   onMount(async () => {
     try {
-      const [items, boxes, labours, assemblies] = await Promise.all([
+      const [items, boxes, labours, assemblies, tags] = await Promise.all([
         invoke<Item[]>("read_item"),
         invoke<ItemBox[]>("read_item_box"),
         invoke<Labour[]>("read_labour"),
         invoke<CompleteAssembly[]>("read_complete_assembly"),
+        invoke<TagWithLinks[]>("read_tags"),
       ]);
       const itemNames = new Map(items.map((i) => [i.id, i.name]));
+      const tagsOfRow = tagsByRow(tags);
+      const tagsOf = (type: InventoryType, id: number) =>
+        tagsOfRow.get(rowKey(type, id)) ?? [];
+      tagOptions = tags.map((tag) => tag.name);
       rows = sortRows([
-        ...items.map((i) => toRow("item", i)),
-        ...boxes.map((b) => toRow("box", b, list(boxDetails(b, itemNames)))),
+        ...items.map((i) => toRow("item", i, [], tagsOf("item", i.id))),
+        ...boxes.map((b) =>
+          toRow("box", b, list(boxDetails(b, itemNames)), tagsOf("box", b.id)),
+        ),
         ...labours.map((l) =>
-          toRow("labour", l, list(labourDetails(l.duration))),
+          toRow(
+            "labour",
+            l,
+            list(labourDetails(l.duration)),
+            tagsOf("labour", l.id),
+          ),
         ),
         // Services use effective price: manual price, else sum of items
         ...assemblies.map((a) =>
@@ -60,6 +81,7 @@
             "assembly",
             { ...a.assembly, price: a.effectivePrice, cost: a.calculatedCost },
             assemblyDetails(a.items),
+            tagsOf("assembly", a.assembly.id),
           ),
         ),
       ]);
@@ -71,8 +93,11 @@
     }
   });
 
-  // Tab counts show search matches (design-components 3.1).
-  const matches = $derived(matchingRows(rows, search, lowStockOnly));
+  // Tab counts show search matches (design-components 3.1), with Tags filter
+  // and "Low stock only" too.
+  const matches = $derived(
+    matchingRows(rows, search, lowStockOnly, pickedTags),
+  );
   const counts = $derived(countByTab(matches));
   const visible = $derived(rowsOfTab(matches, activeTab));
 
@@ -81,6 +106,7 @@
   const emptyText = $derived.by(() => {
     if (loading) return "Loading…";
     if (search.trim() !== "") return `No items match "${search.trim()}".`;
+    if (pickedTags.length > 0) return "No items have the chosen tags.";
     if (lowStockOnly) return "No items are low on stock.";
     return "No items.";
   });
@@ -96,6 +122,15 @@
         placeholder="Search items, SKU…"
         aria-label="Search items, SKU"
         bind:value={search}
+      />
+    </div>
+
+    <div class="tag-filter">
+      <TagSelect
+        options={tagOptions}
+        bind:value={pickedTags}
+        placeholder="Tags"
+        ariaLabel="Filter by tags"
       />
     </div>
 
@@ -167,7 +202,21 @@
                   >{TYPE_LABEL[row.type]}</span
                 >
               </td>
-              <td><span class="cell-primary-text">{row.name}</span></td>
+              <td>
+                <span class="name-cell">
+                  <span class="cell-primary-text">{row.name}</span>
+                  {#each row.tags.slice(0, TAG_PILLS) as tag (tag)}
+                    <span class="status-pill status-pill-neutral">{tag}</span>
+                  {/each}
+                  {#if row.tags.length > TAG_PILLS}
+                    <span
+                      class="cell-sub-text"
+                      title={row.tags.slice(TAG_PILLS).join(", ")}
+                      >+{row.tags.length - TAG_PILLS}</span
+                    >
+                  {/if}
+                </span>
+              </td>
               <td class="cell-muted">{row.sku ?? "—"}</td>
               <td class="cell-money">
                 {#if row.price === null}
@@ -261,6 +310,19 @@
 
   .cell-muted {
     color: var(--text-muted);
+  }
+
+  /* Tags filter: one field width; picked tags wrap inside it */
+  .tag-filter {
+    width: var(--field-width);
+  }
+
+  /* Name, then its tag pills */
+  .name-cell {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-4) var(--space-8);
   }
 
   .visually-hidden {

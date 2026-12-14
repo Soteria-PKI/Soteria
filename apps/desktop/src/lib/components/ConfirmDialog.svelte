@@ -1,20 +1,34 @@
 <script lang="ts">
-  // Confirms deletion of a draft that was never published (SS-245).
+  // Asks to confirm an action that hides or deletes data (SS-245, SS-248).
+  // Body comes from caller as children.
+  import type { Snippet } from "svelte";
+
   let {
-    serviceName,
+    title,
+    confirmLabel,
     busy = false,
     onconfirm,
     oncancel,
+    children,
   }: {
-    serviceName: string;
+    title: string;
+    confirmLabel: string;
     busy?: boolean;
     onconfirm: () => void;
     oncancel: () => void;
+    children?: Snippet;
   } = $props();
 
-  // Cancel has focus: a stray Enter does not delete.
+  // Cancel has focus: a stray Enter does not confirm. On close, focus goes
+  // back to element that opened dialog, if it is still on page.
   let cancelButton: HTMLButtonElement | undefined = $state();
-  $effect(() => cancelButton?.focus());
+  $effect(() => {
+    const opener = document.activeElement;
+    cancelButton?.focus();
+    return () => {
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
+  });
 </script>
 
 <svelte:window
@@ -23,20 +37,19 @@
   }}
 />
 
-<div class="delete-scrim">
+<div class="confirm-scrim">
   <div
-    class="delete-dialog"
+    class="confirm-dialog"
     role="alertdialog"
     aria-modal="true"
-    aria-labelledby="delete-title"
-    aria-describedby="delete-body"
+    aria-labelledby="confirm-title"
+    aria-describedby={children ? "confirm-body" : undefined}
   >
-    <h2 id="delete-title">Delete {serviceName}?</h2>
-    <p id="delete-body">
-      This draft was never published, it can be safely deleted. You cannot undo
-      this.
-    </p>
-    <div class="delete-actions">
+    <h2 id="confirm-title">{title}</h2>
+    {#if children}
+      <div id="confirm-body" class="confirm-body">{@render children()}</div>
+    {/if}
+    <div class="confirm-actions">
       <button
         type="button"
         class="btn btn-secondary"
@@ -48,14 +61,14 @@
         type="button"
         class="btn btn-danger"
         disabled={busy}
-        onclick={onconfirm}>Delete</button
+        onclick={onconfirm}>{confirmLabel}</button
       >
     </div>
   </div>
 </div>
 
 <style>
-  .delete-scrim {
+  .confirm-scrim {
     position: fixed;
     inset: 0;
     z-index: 100;
@@ -65,7 +78,7 @@
     background: rgba(15, 23, 42, 0.4);
   }
 
-  .delete-dialog {
+  .confirm-dialog {
     width: min(440px, calc(100vw - 32px));
     box-sizing: border-box;
     display: flex;
@@ -85,13 +98,18 @@
     color: var(--text-title, #0f172a);
   }
 
-  p {
-    margin: 0;
+  .confirm-body {
     font-size: var(--text-sm, 13px);
     color: var(--text-body, #334155);
   }
 
-  .delete-actions {
+  /* Body sits in a flex column with gap: browser margins of caller's top-level
+     paragraphs would double that space. */
+  .confirm-body > :global(p) {
+    margin: 0;
+  }
+
+  .confirm-actions {
     display: flex;
     justify-content: flex-end;
     gap: 8px;

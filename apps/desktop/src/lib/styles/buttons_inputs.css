@@ -73,14 +73,77 @@
   background-color: #15803d;
 }
 
+/* Muted red text (SS-248): 4.67:1 on white, 4.76:1 on hover background */
 .btn-danger-outline {
   background-color: var(--surface-main, #ffffff);
-  color: var(--status-critical, #dc2626);
+  color: #c0504d;
   border-color: #fecaca;
 }
 
 .btn-danger-outline:hover {
   background-color: #fef2f2;
+  color: #b8483f;
+}
+
+/* On/off switch: checkbox with role="switch", label text next to it (SS-248) */
+.switch-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--text-sm, 13px);
+  color: var(--text-body, #334155);
+  cursor: pointer;
+}
+
+.switch {
+  appearance: none;
+  position: relative;
+  flex-shrink: 0;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  border-radius: 10px;
+  /* Off track: 3.16:1 on white, so control edge stays visible */
+  background-color: #8392a8;
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.switch::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background-color: #ffffff;
+  transition: transform 0.15s ease;
+}
+
+.switch:checked {
+  background-color: var(--accent-primary, #2563eb);
+}
+
+.switch:checked::before {
+  transform: translateX(14px);
+}
+
+.switch:focus-visible {
+  outline: 2px solid var(--accent-primary, #2563eb);
+  outline-offset: 2px;
+}
+
+.switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch,
+  .switch::before {
+    transition: none;
+  }
 }
 
 .btn:disabled {

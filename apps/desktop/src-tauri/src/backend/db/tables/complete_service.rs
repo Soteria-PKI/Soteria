@@ -505,13 +505,15 @@ fn differs(
 
 /// Opens database with foreign keys enforced (SQLite turns them off for each
 /// new connection).
-fn open() -> Result<Connection, String> {
+pub(crate) fn open() -> Result<Connection, String> {
   let connection = sql(Connection::open("soteria-db"))?;
   sql(connection.pragma_update(None, "foreign_keys", true))?;
   Ok(connection)
 }
 
-fn in_transaction<T>(work: impl FnOnce(&Connection) -> Result<T, String>) -> Result<T, String> {
+pub(crate) fn in_transaction<T>(
+  work: impl FnOnce(&Connection) -> Result<T, String>,
+) -> Result<T, String> {
   let mut connection = open()?;
   let transaction = sql(connection.transaction())?;
   let value = work(&transaction)?;
@@ -523,7 +525,7 @@ fn not_working_copy(id: i64) -> String {
   format!("Service {id} is not a working copy")
 }
 
-fn sql<T>(result: rusqlite::Result<T>) -> Result<T, String> {
+pub(crate) fn sql<T>(result: rusqlite::Result<T>) -> Result<T, String> {
   result.map_err(|error| error.to_string())
 }
 
@@ -583,7 +585,7 @@ mod tests {
         |row| row.get(0),
       )
       .unwrap();
-    assert_eq!(count, 5);
+    assert_eq!(count, 10);
 
     let brake = one(&connection, 1);
     assert!((brake.calculated_price - 484.98).abs() < PRICE_EPSILON);
@@ -593,6 +595,31 @@ mod tests {
     assert!(!brake.has_unpublished_changes);
     // A version is not a working copy.
     assert!(read(&connection, 6).unwrap().is_none());
+  }
+
+  /// Test data has one service in each state (SS-247).
+  #[test]
+  fn test_data_covers_each_state() {
+    let connection = seeded();
+
+    let draft = one(&connection, 11);
+    assert_eq!(draft.service.status_id, STATUS_DRAFT);
+    assert_eq!(draft.current_version, None);
+
+    // Archived, then restored: a draft that keeps its v1 (SS-245 state).
+    let restored = one(&connection, 19);
+    assert_eq!(restored.service.status_id, STATUS_DRAFT);
+    assert_eq!(restored.current_version, Some(1));
+
+    assert_eq!(one(&connection, 12).service.status_id, STATUS_ARCHIVED);
+
+    // 2 versions and a manual price, same as v2.
+    let inspection = one(&connection, 14);
+    assert_eq!(inspection.service.status_id, STATUS_PUBLISHED);
+    assert_eq!(inspection.current_version, Some(2));
+    assert!(!inspection.has_unpublished_changes);
+
+    assert!(one(&connection, 17).has_unpublished_changes);
   }
 
   #[test]

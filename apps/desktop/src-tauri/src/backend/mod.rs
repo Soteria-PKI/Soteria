@@ -12,6 +12,9 @@ pub mod db {
   /// Migration of old service columns, and frozen service versions.
   pub mod service_migration;
 
+  /// Migration of appointment time, service order link, and labour quantity.
+  pub mod appointment_migration;
+
   /// Migration of junction tables and database_version to an id column.
   pub mod junction_migration;
 
@@ -31,6 +34,9 @@ pub mod db {
 
     /// Services with their lines, versions, and calculated prices.
     pub mod complete_service;
+
+    /// Approved appointments and their automatic service orders.
+    pub mod complete_appointment;
   }
 }
 

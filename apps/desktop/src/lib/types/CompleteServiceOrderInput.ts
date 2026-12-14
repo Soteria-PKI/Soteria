@@ -4,7 +4,6 @@ import type { ServiceOrderLineInput } from "./ServiceOrderLineInput";
 
 /**
  * A service order and its complete list of lines, sent by the frontend to
- * create or update an order. The lines replace all existing lines. `labours`
- * holds labour ids.
+ * create or update an order. The lines replace all existing lines.
  */
-export type CompleteServiceOrderInput = { serviceOrder: ServiceOrder, items: Array<ServiceOrderLineInput>, labours: Array<number>, assemblies: Array<ServiceOrderLineInput>, };
+export type CompleteServiceOrderInput = { serviceOrder: ServiceOrder, items: Array<ServiceOrderLineInput>, labours: Array<ServiceOrderLineInput>, assemblies: Array<ServiceOrderLineInput>, };

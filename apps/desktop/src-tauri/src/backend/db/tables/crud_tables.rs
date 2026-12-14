@@ -8,6 +8,10 @@ define_table_crud! {
     approved: bool,
     service_id: Option<i64>,
     customer_id: Option<i64>,
+    /// HH:MM, 24 h.
+    time_occurring: String,
+    /// Id of linked service order (made from this appointment), if any.
+    pub(crate) service_order_id: Option<i64>,
   }
 
   pub struct Assembly {
@@ -135,7 +139,7 @@ define_table_crud! {
     customer_id: Option<i64>,
     notes_receipt: Option<String>,
     notes_internal: Option<String>,
-    /// See `so_status`: 1 En attente, 2 En cours, 3 Fini.
+    /// See `so_status`: 1 En attente, 2 En cours, 3 Fini, 4 Archivé.
     pub(crate) status_id: i64,
   }
 

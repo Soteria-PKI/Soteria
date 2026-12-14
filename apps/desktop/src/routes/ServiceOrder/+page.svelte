@@ -5,8 +5,11 @@
     import type { SoStatus } from "$lib/types/SoStatus";
     import { invoke } from "@tauri-apps/api/core";
     import { onMount } from "svelte";
+    import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
     import {
+        STATUS_ARCHIVED,
         STATUS_FINISHED,
+        STATUS_WAITING,
         loadSoStatuses,
         nextStatus,
         previousStatus,
@@ -29,6 +32,8 @@
         contents: string[];
         notesReceipt: string | null;
         notesInternal: string | null;
+        // Column for Archive / Restore, drawn by actionCell (SS-248)
+        action: null;
     };
 
     // Items first, then labour, then assemblies (each sorted by name).
@@ -46,20 +51,29 @@
         ],
         notesReceipt: so.notesReceipt,
         notesInternal: so.notesInternal,
+        action: null,
     });
 
     let items: Row[] = $state([]);
     let statuses: SoStatus[] = $state([]);
+    // Archived orders show only when "Show archived" is on (SS-248)
+    let showArchived = $state(false);
     let Myfilters = {
         filteredCondition(value: Row, index: number, array: Row[]): value is Row {
-            return true;
+            return showArchived || value.status !== STATUS_ARCHIVED;
         }
     }
 
     // Grouped by status from top to bottom (Fini, En cours, En attente), then
     // by SO number. Re-sorts when an arrow moves an order to another status.
+    // Archived orders go last (SS-248).
     const sorted = $derived(
-        [...items].sort((a, b) => statusRank(b.status) - statusRank(a.status) || a.id - b.id),
+        [...items].sort(
+            (a, b) =>
+                Number(a.status === STATUS_ARCHIVED) - Number(b.status === STATUS_ARCHIVED) ||
+                statusRank(b.status) - statusRank(a.status) ||
+                a.id - b.id,
+        ),
     );
 
     let actionError: string | null = $state(null);
@@ -105,20 +119,18 @@
         }
     }
 
-    async function deleteOrder(order: Row) {
-        if (!confirm(`Delete service order #${order.id}? This can't be undone.`)) return;
-        actionError = null;
-        try {
-            // Also removes the order's items, labour and assemblies, and gives
-            // back its stock unless it is finished.
-            await invoke("delete_complete_service_order", { id: order.id });
-            items = items.filter((o) => o.id !== order.id);
-        } catch (error) {
-            actionError = `Couldn't delete service order #${order.id}: ${error}`;
-        }
+    // Orders are archived, never deleted (SS-248). Archive asks first; backend
+    // gives back stock of an "En cours" order. Restore goes to "En attente".
+    let archiving: Row | null = $state(null);
+
+    async function archiveOrder() {
+        const row = archiving;
+        archiving = null;
+        if (row) await moveStatus(row, STATUS_ARCHIVED);
     }
 
     const rowClass = (row: Row) => {
+        if (row.status === STATUS_ARCHIVED) return "so-row-archived";
         const variant = statusVariantOf(row.status);
         return variant ? `row-status-${variant}` : undefined;
     };
@@ -127,6 +139,10 @@
 <section class="so-screen">
     <div class="table-toolbar so-toolbar">
         <a class="btn btn-primary" href="/ServiceOrder/Edit">New service order</a>
+        <label class="switch-label">
+            <input type="checkbox" class="switch" role="switch" bind:checked={showArchived} />
+            Show archived
+        </label>
     </div>
 
     {#if actionError || soNotice.warnings.length > 0}
@@ -153,9 +169,8 @@
         items={sorted}
         filter={Myfilters}
         href={(order) => `/ServiceOrder/Edit?id=${order.id}`}
-        onDelete={deleteOrder}
-        cells={{ status: statusCell, contents: contentsCell }}
-        widths={{ id: "64px", status: "160px" }}
+        cells={{ status: statusCell, contents: contentsCell, action: actionCell }}
+        widths={{ id: "64px", status: "160px", action: "84px" }}
         {rowClass}
     ></List>
 
@@ -168,7 +183,7 @@
             <span class="status-pill {variant ? `status-pill-${variant}` : ''}">
                 {statusName(statuses, row.status) ?? "—"}
             </span>
-            {#if row.status !== STATUS_FINISHED}
+            {#if row.status !== STATUS_FINISHED && row.status !== STATUS_ARCHIVED}
                 <button
                     type="button"
                     class="btn-row-action"
@@ -202,7 +217,41 @@
             {/if}
         </span>
     {/snippet}
+
+    <!-- Archive (not on "Fini" orders), or Restore on archived orders (SS-248) -->
+    {#snippet actionCell(row: Row)}
+        {#if row.status === STATUS_ARCHIVED}
+            <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                disabled={moving !== null}
+                onclick={() => moveStatus(row, STATUS_WAITING)}
+            >
+                Restore
+            </button>
+        {:else}
+            <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                title={row.status === STATUS_FINISHED ? "A finished order can't be archived" : ""}
+                disabled={row.status === STATUS_FINISHED || moving !== null}
+                onclick={() => (archiving = row)}
+            >
+                Archive
+            </button>
+        {/if}
+    {/snippet}
 </section>
+
+{#if archiving}
+    <ConfirmDialog
+        title="Archive service order #{archiving.id}?"
+        confirmLabel="Archive"
+        busy={moving !== null}
+        onconfirm={archiveOrder}
+        oncancel={() => (archiving = null)}
+    />
+{/if}
 
 <style>
     /* Matches the purchase orders screen */
@@ -213,8 +262,14 @@
         background: var(--surface-subtle, #f1f5f9);
         font-family: var(--font-sans, "DM Sans", sans-serif);
     }
+    /* New service order at left, Show archived at right (SS-248) */
     .so-toolbar {
-        justify-content: flex-end;
+        justify-content: space-between;
+    }
+    /* Archived rows: gray text, no status tint (SS-248) */
+    .so-screen :global(.so-row-archived td),
+    .so-screen :global(.so-row-archived .order-link) {
+        color: var(--text-muted, #64748b);
     }
     /* Messages sit under the toolbar, in line with the table */
     .so-messages {

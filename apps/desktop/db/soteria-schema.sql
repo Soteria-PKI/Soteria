@@ -370,9 +370,17 @@ CREATE TABLE IF NOT EXISTS  appointment (
 	approved             NUMERIC NOT NULL DEFAULT FALSE   ,
 	service_id           INTEGER   ,
 	customer_id          INTEGER   ,
+	time_occurring       TEXT NOT NULL    ,
+	service_order_id     INTEGER   ,
 	FOREIGN KEY ( customer_id ) REFERENCES customer( id )  ,
-	FOREIGN KEY ( service_id ) REFERENCES service( id )  
+	FOREIGN KEY ( service_id ) REFERENCES service( id )  ,
+	FOREIGN KEY ( service_order_id ) REFERENCES service_order( id )
  );
+
+-- time_occurring is HH:MM (24 h). Each appointment gets at most one service
+-- order, made when Appointments page loads. A unique index on
+-- service_order_id keeps that rule; appointment_migration.rs creates it, so it
+-- also works on an old database where this column does not exist yet.
 
 ---------------------------------------------------
 ---                  so_status                  ---
@@ -385,10 +393,12 @@ CREATE TABLE IF NOT EXISTS  so_status (
 -- The backend relies on these ids (1 = waiting, 2 = in progress: stock taken,
 -- 3 = finished: stock taken and the order locked), so they are created here
 -- rather than in the test data.
+-- 4 = archived: no stock, hidden from list (SS-248).
 INSERT OR IGNORE INTO so_status (id, name) VALUES
 (1, 'En attente'),
 (2, 'En cours'),
-(3, 'Fini');
+(3, 'Fini'),
+(4, 'Archivé');
 
 ---------------------------------------------------
 ---                service_order                ---
@@ -427,6 +437,7 @@ CREATE TABLE IF NOT EXISTS  junc_service_order_labour (
 	id                   INTEGER PRIMARY KEY  ,
 	service_order_id     INTEGER NOT NULL   ,
 	labour_id            INTEGER NOT NULL   ,
+	quantity             INTEGER NOT NULL DEFAULT 1   ,
 	CONSTRAINT pk_junc_service_order_labour UNIQUE ( service_order_id, labour_id ),
 	FOREIGN KEY ( service_order_id ) REFERENCES service_order( id ) ON DELETE CASCADE  ,
 	FOREIGN KEY ( labour_id ) REFERENCES labour( id )

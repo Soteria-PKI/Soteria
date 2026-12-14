@@ -5,7 +5,8 @@
 <script lang="ts">
   // Modal dialog with Cancel and one confirm button (C21). tone "danger" for
   // actions that hide or delete data, "normal" for others (publish).
-  // Body comes from caller as children.
+  // Optional third action (G23) is a secondary button between Cancel and
+  // confirm, for example "Add anyway". Body comes from caller as children.
   import { onMount, type Snippet } from "svelte";
 
   let {
@@ -13,6 +14,8 @@
     tone = "normal",
     confirmLabel,
     confirmDisabled = false,
+    secondaryLabel,
+    onsecondary,
     busy = false,
     onconfirm,
     oncancel,
@@ -22,7 +25,10 @@
     tone?: DialogTone;
     confirmLabel: string;
     confirmDisabled?: boolean;
-    /** Disables both buttons and Escape while an action runs. */
+    /** Third action; shown only with onsecondary. */
+    secondaryLabel?: string;
+    onsecondary?: () => void;
+    /** Disables all buttons and Escape while an action runs. */
     busy?: boolean;
     onconfirm: () => void;
     oncancel: () => void;
@@ -71,6 +77,14 @@
         bind:this={cancelButton}
         onclick={oncancel}>Cancel</button
       >
+      {#if secondaryLabel && onsecondary}
+        <button
+          type="button"
+          class="btn btn-secondary"
+          disabled={busy}
+          onclick={onsecondary}>{secondaryLabel}</button
+        >
+      {/if}
       <button
         type="button"
         class={["btn", tone === "danger" ? "btn-danger" : "btn-primary"]}

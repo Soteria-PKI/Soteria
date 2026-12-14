@@ -163,7 +163,7 @@
   {/if}
 {/snippet}
 
-<section class="inventory-new page-scroll">
+<section class="inventory-screen page-scroll">
   {#if loading || loadError}
     <div class="inventory-state">
       <PageHeader
@@ -196,14 +196,18 @@
 </section>
 
 <style>
-  .inventory-new {
-    padding: var(--layout-page-padding) var(--layout-page-gutter);
+  /* Page background, as SO edit and service detail; .page-scroll scrolls,
+     InventoryForm gives page shell padding and width. */
+  .inventory-screen {
+    background: var(--bg-page);
   }
   .inventory-state {
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
     gap: var(--space-16);
     max-width: var(--layout-detail-max-width);
     margin: 0 auto;
+    padding: var(--layout-page-padding) var(--layout-page-gutter);
   }
 </style>

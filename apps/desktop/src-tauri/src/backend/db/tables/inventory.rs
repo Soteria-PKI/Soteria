@@ -145,8 +145,9 @@ pub struct InventoryKey {
 /// Moves item, box or assembly `id` of type `kind` to the type of `record`,
 /// in one transaction: inserts `record` as a new row (new id in its table),
 /// moves tag links, then deletes the old row with its box contents or
-/// assembly lines. Refused for labour and for a record that something uses.
-/// Returns the new type and id.
+/// assembly lines. Refused for labour, for a record that something uses, and
+/// for a record with stock (empty stock counts as 0). Returns the new type and
+/// id.
 #[tauri::command]
 pub(crate) fn change_inventory_type(
   kind: InventoryType,
@@ -174,16 +175,22 @@ pub(crate) fn change_type(
     return Err("The record already has this type".into());
   }
   let table = kind.table();
-  let exists: bool = sql(connection.query_row(
-    &format!("SELECT COUNT(*) > 0 FROM {table} WHERE id = ?1"),
-    (id,),
-    |row| row.get(0),
-  ))?;
-  if !exists {
-    return Err(format!("{table} {id} not found"));
-  }
+  let stock: i64 = sql(
+    connection
+      .query_row(
+        &format!("SELECT COALESCE(quantity, 0) FROM {table} WHERE id = ?1"),
+        (id,),
+        |row| row.get(0),
+      )
+      .optional(),
+  )?
+  .ok_or_else(|| format!("{table} {id} not found"))?;
   if sql(usage(connection, kind, id))?.total() > 0 {
     return Err("This record is in use, so its type cannot change".into());
+  }
+  // Stock of one type never becomes stock of another (items are not kits).
+  if stock != 0 {
+    return Err(STOCK_NOT_ZERO.into());
   }
 
   // Old item is deleted below, so new record cannot hold it.
@@ -239,6 +246,9 @@ pub(crate) fn change_type(
     id: new_id,
   })
 }
+
+/// Error of a type change of a record with stock.
+pub(crate) const STOCK_NOT_ZERO: &str = "Set the stock to 0 before you change the type.";
 
 /// Rules of an item: a name and a SKU.
 fn check_name_and_sku(label: &str, name: &str, sku: &Option<String>) -> Result<(), String> {
@@ -688,9 +698,20 @@ mod type_change_tests {
     })
   }
 
+  /// Stock of one record set to 0, as a type change needs.
+  fn no_stock(connection: &Connection, table: &str, id: i64) {
+    connection
+      .execute(
+        &format!("UPDATE {table} SET quantity = 0 WHERE id = ?1"),
+        (id,),
+      )
+      .unwrap();
+  }
+
   #[test]
   fn item_to_box_keeps_shared_fields_and_tags() {
     let connection = database();
+    no_stock(&connection, "item", 1);
     let key = change(
       &connection,
       InventoryType::Item,
@@ -704,7 +725,7 @@ mod type_change_tests {
     assert_eq!((pad.sku.as_deref(), pad.name.as_str()), (Some("I1"), "Pad"));
     assert_eq!(
       (pad.cost, pad.price, pad.quantity),
-      (Some(4.0), Some(10.0), Some(7))
+      (Some(4.0), Some(10.0), Some(0))
     );
     assert_eq!(
       (
@@ -743,6 +764,10 @@ mod type_change_tests {
   #[test]
   fn box_to_assembly_drops_contents_and_vendor() {
     let connection = database();
+    // Empty stock counts as 0.
+    connection
+      .execute("UPDATE item_box SET quantity = NULL WHERE id = 1", ())
+      .unwrap();
     let old = row(&connection, "item_box", 1, ItemBox::from_row).unwrap();
     let record = NewInventoryRecord::Assembly(CompleteAssemblyInput {
       assembly: Assembly {
@@ -773,7 +798,7 @@ mod type_change_tests {
     assert_eq!(json["assembly"]["price"], 20.0);
     assert_eq!(json["effectivePrice"], 20.0);
     assert_eq!(json["assembly"]["cost"], 12.0);
-    assert_eq!(json["assembly"]["quantity"], 3);
+    assert_eq!(json["assembly"]["quantity"], serde_json::Value::Null);
     assert_eq!(json["assembly"]["lowStockAt"], 1);
     assert_eq!(json["assembly"]["discountId"], 1);
     assert_eq!(json["items"].as_array().unwrap().len(), 1);
@@ -798,6 +823,7 @@ mod type_change_tests {
   #[test]
   fn assembly_to_item_drops_lines() {
     let connection = database();
+    no_stock(&connection, "assembly", 1);
     let old = row(&connection, "assembly", 1, Assembly::from_row).unwrap();
     let record = NewInventoryRecord::Item(Item {
       sku: old.sku,
@@ -820,7 +846,7 @@ mod type_change_tests {
     );
     assert_eq!(
       (kit.cost, kit.price, kit.quantity),
-      (Some(2.0), None, Some(5))
+      (Some(2.0), None, Some(0))
     );
     assert_eq!(
       (kit.discount_id, kit.tax_class_id, kit.low_stock_at),
@@ -866,6 +892,8 @@ mod type_change_tests {
   #[test]
   fn refusals_change_nothing() {
     let connection = database();
+    no_stock(&connection, "item", 1);
+    no_stock(&connection, "item_box", 1);
     let before = snapshot(&connection);
     let refused = |kind: InventoryType, id: i64, record: NewInventoryRecord| {
       let result = change(&connection, kind, id, record);
@@ -921,5 +949,46 @@ mod type_change_tests {
       item_box.contained_item_id = Some(99);
     }
     refused(InventoryType::Item, 1, unknown);
+  }
+
+  /// Item 1 (7), box 1 (3) and assembly 1 (5 kits) have stock.
+  #[test]
+  fn stock_refuses_type_change() {
+    let connection = database();
+    let before = snapshot(&connection);
+    let item = || {
+      NewInventoryRecord::Item(Item {
+        sku: Some("NEW".into()),
+        name: "Moved".into(),
+        ..Default::default()
+      })
+    };
+    let refused = |kind: InventoryType, id: i64, record: NewInventoryRecord| {
+      assert_eq!(
+        change(&connection, kind, id, record).unwrap_err(),
+        STOCK_NOT_ZERO
+      );
+      assert_eq!(snapshot(&connection), before);
+    };
+    refused(InventoryType::Item, 1, pad_as_box(&connection, Some(1)));
+    refused(InventoryType::ItemBox, 1, item());
+    refused(InventoryType::Assembly, 1, item());
+
+    // Stock below 0 also refuses.
+    connection
+      .execute("UPDATE item SET quantity = -2 WHERE id = 1", ())
+      .unwrap();
+    let before = snapshot(&connection);
+    let below = change(
+      &connection,
+      InventoryType::Item,
+      1,
+      pad_as_box(&connection, Some(1)),
+    );
+    assert_eq!(below.unwrap_err(), STOCK_NOT_ZERO);
+    assert_eq!(snapshot(&connection), before);
+
+    no_stock(&connection, "assembly", 1);
+    assert!(change(&connection, InventoryType::Assembly, 1, item()).is_ok());
   }
 }

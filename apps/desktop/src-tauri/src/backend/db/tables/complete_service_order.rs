@@ -5,18 +5,25 @@
 //!
 //! ## Stock
 //!
-//! While an order is "En cours" or "Fini" it holds stock: the quantity of each
-//! item on it, plus the items inside each assembly on it (assembly quantity ×
-//! the item's quantity in `junc_assembly_item`), are taken out of
-//! `item.quantity`. Labour has no stock. Every change (creating, editing,
-//! moving the status, deleting) compares what the order holds before and
-//! after, and moves only the difference, so going back to "En attente" puts
-//! the stock back and editing an "En cours" order takes or returns the
-//! difference. Stock may go below zero; the commands then return a warning for
-//! each item that is short, but still save.
+//! While an order is "En cours" or "Fini" it holds stock. Each line takes only
+//! its own target: an item line takes its items from `item.quantity`, an
+//! assembly line takes built kits from `assembly.quantity` (SS-258), and a
+//! labour line takes nothing. A line never reads an assembly recipe, so a
+//! return gives back exactly what a line took. Every change (creating,
+//! editing, moving status, deleting) compares what an order holds before and
+//! after, and moves only that difference: going back to "En attente" puts
+//! stock back, and editing an "En cours" order takes or returns a difference.
+//! Stock may go below zero; commands then return a warning for each item or
+//! kit that is short, but still save.
+//!
+//! Lines saved before SS-258 took recipe items: those items count as kits
+//! built and then taken, so their return gives back kits.
 //!
 //! A "Fini" order is locked: it can't be edited or moved to another status.
 
+use super::complete_assembly::{
+  MAX_QUANTITY, TOO_LARGE, check_quantity, kit_stock, parts, short_parts,
+};
 use super::crud_tables::{Assembly, Item, Labour, ServiceOrder};
 use rusqlite::{Connection, Error, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
@@ -38,10 +45,11 @@ fn holds_stock(status_id: i64) -> bool {
   status_id == STATUS_IN_PROGRESS || status_id == STATUS_FINISHED
 }
 
-/// Number of "En cours" orders with a line of assembly `assembly_id`. Their
-/// held stock comes from current lines of that assembly, so a change of those
-/// lines gives back or takes wrong quantities later. A "Fini" order never
-/// moves its stock again, so it does not count.
+/// Number of "En cours" orders with a line of assembly `assembly_id`. Kits
+/// they hold were built from current lines of that assembly and go back to
+/// kit stock on a return, so a change of those lines makes a later unbuild
+/// give back other items. A "Fini" order never moves its stock again, so it
+/// does not count.
 pub(crate) fn orders_holding_assembly(
   connection: &Connection,
   assembly_id: i64,
@@ -183,18 +191,23 @@ pub(crate) fn update_complete_service_order(
   order: CompleteServiceOrderInput,
 ) -> Result<ServiceOrderSaveResult, String> {
   validate_lines(&order)?;
-  run(|transaction| {
-    let id = order.service_order.id;
-    ensure_not_finished(transaction, id)?;
-    let before = held_stock(transaction, id)?;
+  run(|transaction| update(transaction, &order))
+}
 
-    order.service_order.update(transaction)?;
-    delete_lines(transaction, id)?;
-    insert_lines(transaction, id, &order)?;
+fn update(
+  connection: &Connection,
+  order: &CompleteServiceOrderInput,
+) -> Result<ServiceOrderSaveResult, Error> {
+  let id = order.service_order.id;
+  ensure_not_finished(connection, id)?;
+  let before = held_stock(connection, id)?;
 
-    let warnings = move_stock(transaction, &before, &held_stock(transaction, id)?)?;
-    Ok(ServiceOrderSaveResult { id, warnings })
-  })
+  order.service_order.update(connection)?;
+  delete_lines(connection, id)?;
+  insert_lines(connection, id, order)?;
+
+  let warnings = move_stock(connection, &before, &held_stock(connection, id)?)?;
+  Ok(ServiceOrderSaveResult { id, warnings })
 }
 
 /// Moves a service order to another status, taking or returning its stock.
@@ -215,24 +228,43 @@ pub(crate) fn set_service_order_status(
 /// Fails if a sale still refers to the order.
 #[tauri::command]
 pub(crate) fn delete_complete_service_order(id: i64) -> Result<(), String> {
-  run(|transaction| {
-    let order = read_order(transaction, id)?.ok_or(Error::QueryReturnedNoRows)?;
-    if order.status_id != STATUS_FINISHED {
-      move_stock(transaction, &held_stock(transaction, id)?, &Stock::new())?;
-    }
-    delete_lines(transaction, id)?;
-    transaction.execute(
-      &format!("DELETE FROM {} WHERE id = ?1", ServiceOrder::TABLE),
-      (id,),
-    )?;
-    Ok(())
-  })
+  run(|transaction| delete(transaction, id))
+}
+
+fn delete(connection: &Connection, id: i64) -> Result<(), Error> {
+  let order = read_order(connection, id)?.ok_or(Error::QueryReturnedNoRows)?;
+  if order.status_id != STATUS_FINISHED {
+    move_stock(connection, &held_stock(connection, id)?, &Stock::new())?;
+  }
+  delete_lines(connection, id)?;
+  connection.execute(
+    &format!("DELETE FROM {} WHERE id = ?1", ServiceOrder::TABLE),
+    (id,),
+  )?;
+  Ok(())
 }
 
 // ---- Stock ------------------------------------------------------------------
 
-/// Quantity of each item (by id) an order holds.
-type Stock = BTreeMap<i64, i64>;
+/// What a line takes: items (item line) or built kits (assembly line).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Kind {
+  Item,
+  Kit,
+}
+
+impl Kind {
+  /// Table whose `quantity` column holds this stock.
+  fn table(self) -> &'static str {
+    match self {
+      Kind::Item => "item",
+      Kind::Kit => "assembly",
+    }
+  }
+}
+
+/// Quantity of each item or kit (by kind and id) an order holds.
+type Stock = BTreeMap<(Kind, i64), i64>;
 
 /// What order `id` holds right now: nothing unless its status holds stock.
 fn held_stock(connection: &Connection, id: i64) -> Result<Stock, Error> {
@@ -242,56 +274,66 @@ fn held_stock(connection: &Connection, id: i64) -> Result<Stock, Error> {
     _ => return Ok(stock),
   }
 
-  // Items on the order, then the items inside its assemblies. A part with no
-  // quantity in `junc_assembly_item` counts once.
-  let mut statement = connection.prepare(
-    "SELECT item_id, quantity FROM junc_service_order_item WHERE service_order_id = ?1
-     UNION ALL
-     SELECT part.item_id, line.quantity * COALESCE(part.quantity, 1)
-     FROM junc_service_order_assembly AS line
-     JOIN junc_assembly_item AS part ON part.assembly_id = line.assembly_id
-     WHERE line.service_order_id = ?1",
-  )?;
-  let rows = statement.query_map((id,), |row| Ok((row.get(0)?, row.get(1)?)))?;
-  for row in rows {
-    let (item_id, quantity): (i64, i64) = row?;
-    *stock.entry(item_id).or_default() += quantity;
+  for kind in [Kind::Item, Kind::Kit] {
+    let table = kind.table();
+    let mut statement = connection.prepare(&format!(
+      "SELECT {table}_id, quantity FROM junc_service_order_{table} WHERE service_order_id = ?1"
+    ))?;
+    let rows = statement.query_map((id,), |row| Ok((row.get(0)?, row.get(1)?)))?;
+    for row in rows {
+      let (target_id, quantity): (i64, i64) = row?;
+      let held = stock.entry((kind, target_id)).or_default();
+      *held = held.checked_add(quantity).ok_or_else(too_large)?;
+    }
   }
   Ok(stock)
 }
 
-/// Gives back what the order held `before` and takes what it holds `after`,
-/// changing each item's stock only by the difference. Returns a warning for
-/// each item that this change left below zero.
+/// Gives back what an order held `before` and takes what it holds `after`,
+/// changing each item or kit stock only by their difference. Returns a
+/// warning for each item or kit that this change left below zero.
 fn move_stock(
   connection: &Connection,
   before: &Stock,
   after: &Stock,
 ) -> Result<Vec<String>, Error> {
   let mut warnings = Vec::new();
-  let ids: std::collections::BTreeSet<i64> = before.keys().chain(after.keys()).copied().collect();
+  let keys: std::collections::BTreeSet<(Kind, i64)> =
+    before.keys().chain(after.keys()).copied().collect();
 
-  for item_id in ids {
-    let taken =
-      after.get(&item_id).copied().unwrap_or(0) - before.get(&item_id).copied().unwrap_or(0);
+  for key in keys {
+    let taken = after
+      .get(&key)
+      .copied()
+      .unwrap_or(0)
+      .checked_sub(before.get(&key).copied().unwrap_or(0))
+      .ok_or_else(too_large)?;
     if taken == 0 {
       continue;
     }
+    let (kind, target_id) = key;
+    let table = kind.table();
     // A missing stock quantity counts as 0.
-    connection.execute(
-      "UPDATE item SET quantity = COALESCE(quantity, 0) - ?1 WHERE id = ?2",
-      (taken, item_id),
-    )?;
-    let (name, left): (String, i64) = connection.query_row(
-      "SELECT name, quantity FROM item WHERE id = ?1",
-      (item_id,),
+    let (name, stock): (String, i64) = connection.query_row(
+      &format!("SELECT name, COALESCE(quantity, 0) FROM {table} WHERE id = ?1"),
+      (target_id,),
       |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let left = stock.checked_sub(taken).ok_or_else(too_large)?;
+    connection.execute(
+      &format!("UPDATE {table} SET quantity = ?1 WHERE id = ?2"),
+      (left, target_id),
     )?;
     if taken > 0 && left < 0 {
       warnings.push(format!("{name}: {left} in stock"));
     }
   }
   Ok(warnings)
+}
+
+/// Error of stock math whose result does not fit in i64.
+fn too_large() -> Error {
+  Error::ToSqlConversionFailure(TOO_LARGE.into())
 }
 
 /// Moves order `id` to `status_id`, taking or returning its stock. Refused for
@@ -307,6 +349,179 @@ fn change_status(connection: &Connection, id: i64, status_id: i64) -> Result<Vec
     (status_id, id),
   )?;
   move_stock(connection, &before, &held_stock(connection, id)?)
+}
+
+// ---- Shortage check (SS-258) ------------------------------------------------
+
+/// Target of a new service order line that takes stock.
+#[derive(Debug, Clone, Copy, Deserialize, TS)]
+#[ts(export)]
+pub enum StockKind {
+  Item,
+  Assembly,
+}
+
+/// A kit in stock that contains a missing item: "Unbuild N <kit>".
+#[derive(Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct KitOption {
+  assembly_id: i64,
+  name: String,
+  /// Kits in stock, 1 or more.
+  stock: i64,
+  /// Kits to unbuild: smallest N that covers `missing`, else all kits in
+  /// stock.
+  unbuild: i64,
+  /// Items that `unbuild` kits give back.
+  gives: i64,
+  /// Whether `gives` covers all of `missing`.
+  covers: bool,
+}
+
+/// An item that blocks "Build N": `needed` for N kits, `stock` in stock.
+#[derive(Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ShortItem {
+  item_id: i64,
+  name: String,
+  needed: i64,
+  stock: i64,
+}
+
+/// Stock of an item or assembly for a new line of `quantity`.
+#[derive(Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct StockCheck {
+  /// Stock now; empty stock counts as 0.
+  stock: i64,
+  /// `quantity - stock` when stock is short, else 0.
+  missing: i64,
+  /// Missing item: kits that contain it. Full covers first (by `unbuild`,
+  /// then name), then partial covers (most items first, then name).
+  kits: Vec<KitOption>,
+  /// Missing kit: kits to build (= `missing`).
+  build: i64,
+  /// Missing kit: items short for `build` kits.
+  build_short: Vec<ShortItem>,
+  /// Missing kit: assembly has no items, so it can't be built. "Build N" is
+  /// possible only when this is false and no item is short.
+  recipe_empty: bool,
+}
+
+/// Checks stock for a new line of `quantity` × item or assembly `id`, before
+/// a service order page adds it. Reads only. A new line has no held stock
+/// (each target is on an order once), so order does not count.
+#[tauri::command]
+pub(crate) fn check_line_stock(
+  kind: StockKind,
+  id: i64,
+  quantity: i64,
+) -> Result<StockCheck, String> {
+  check_stock(&open().map_err(|e| e.to_string())?, kind, id, quantity)
+}
+
+fn check_stock(
+  connection: &Connection,
+  kind: StockKind,
+  id: i64,
+  quantity: i64,
+) -> Result<StockCheck, String> {
+  check_quantity(quantity)?;
+  let stock = match kind {
+    StockKind::Item => item_stock(connection, id)?,
+    StockKind::Assembly => kit_stock(connection, id)?.1,
+  };
+  let missing = quantity.checked_sub(stock).ok_or(TOO_LARGE)?.max(0);
+  let mut check = StockCheck {
+    stock,
+    missing,
+    kits: Vec::new(),
+    build: 0,
+    build_short: Vec::new(),
+    recipe_empty: false,
+  };
+  if missing == 0 {
+    return Ok(check);
+  }
+  match kind {
+    StockKind::Item => check.kits = kits_with_item(connection, id, missing)?,
+    StockKind::Assembly => {
+      let parts = parts(connection, id)?;
+      check.build = missing;
+      check.recipe_empty = parts.is_empty();
+      check.build_short = short_parts(&parts, missing)?
+        .into_iter()
+        .map(|(part, needed)| ShortItem {
+          item_id: part.item_id,
+          name: part.name.clone(),
+          needed,
+          stock: part.stock,
+        })
+        .collect();
+    }
+  }
+  Ok(check)
+}
+
+fn item_stock(connection: &Connection, id: i64) -> Result<i64, String> {
+  connection
+    .query_row(
+      "SELECT COALESCE(quantity, 0) FROM item WHERE id = ?1",
+      (id,),
+      |row| row.get(0),
+    )
+    .optional()
+    .map_err(|e| e.to_string())?
+    .ok_or_else(|| format!("Item {id} not found"))
+}
+
+/// Kits in stock that contain item `item_id`, with what unbuild of them gives
+/// against `missing` items, in [`StockCheck::kits`] order.
+fn kits_with_item(
+  connection: &Connection,
+  item_id: i64,
+  missing: i64,
+) -> Result<Vec<KitOption>, String> {
+  let rows: Vec<(i64, String, i64, i64)> = err_wrap(|| {
+    let mut statement = connection.prepare(
+      "SELECT assembly.id, assembly.name, assembly.quantity, COALESCE(line.quantity, 1)
+       FROM junc_assembly_item AS line JOIN assembly ON assembly.id = line.assembly_id
+       WHERE line.item_id = ?1 AND assembly.quantity > 0 AND COALESCE(line.quantity, 1) > 0",
+    )?;
+    statement
+      .query_map((item_id,), |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+      })?
+      .collect()
+  })?;
+  let mut kits = Vec::new();
+  for (assembly_id, name, stock, per_kit) in rows {
+    // Smallest N with N × per_kit >= missing (missing >= 1), at most kit stock.
+    let unbuild = ((missing - 1) / per_kit + 1).min(stock);
+    let gives = unbuild.checked_mul(per_kit).ok_or(TOO_LARGE)?;
+    kits.push(KitOption {
+      assembly_id,
+      name,
+      stock,
+      unbuild,
+      gives,
+      covers: gives >= missing,
+    });
+  }
+  kits.sort_by(|a, b| {
+    b.covers.cmp(&a.covers).then_with(|| {
+      if a.covers {
+        a.unbuild.cmp(&b.unbuild)
+      } else {
+        b.gives.cmp(&a.gives)
+      }
+      .then_with(|| a.name.cmp(&b.name))
+    })
+  });
+  Ok(kits)
 }
 
 // ---- Reading and writing ----------------------------------------------------
@@ -419,8 +634,8 @@ fn delete_lines(connection: &Connection, id: i64) -> Result<(), Error> {
   Ok(())
 }
 
-/// Rejects quantities below 1 and an item, labour or assembly that occurs
-/// twice.
+/// Rejects quantities below 1 or above [`MAX_QUANTITY`] and an item, labour
+/// or assembly that occurs twice.
 fn validate_lines(order: &CompleteServiceOrderInput) -> Result<(), String> {
   for (kind, lines) in [
     ("item", &order.items),
@@ -432,6 +647,12 @@ fn validate_lines(order: &CompleteServiceOrderInput) -> Result<(), String> {
       if line.quantity < 1 {
         return Err(format!(
           "The quantity of {kind} {} must be 1 or more",
+          line.id
+        ));
+      }
+      if line.quantity > MAX_QUANTITY {
+        return Err(format!(
+          "The quantity of {kind} {} must be {MAX_QUANTITY} or less",
           line.id
         ));
       }
@@ -481,7 +702,7 @@ mod tests {
   /// An in-memory database with the real schema and a small set of data (the
   /// full test data file has unrelated failing inserts):
   /// - items 1 "B item" (stock 10) and 2 "A item" (stock 1)
-  /// - assembly 1, made of 2 × item 1
+  /// - assembly 1 "Assembly" (2 kits in stock), made of 2 × item 1
   /// - order 1 "En attente" with 2 × item 1, 3 × labour 1 and 1 × assembly 1
   fn seeded() -> Connection {
     let connection = Connection::open_in_memory().unwrap();
@@ -493,7 +714,7 @@ mod tests {
         "PRAGMA foreign_keys = ON;
          INSERT INTO item (id, name, quantity) VALUES (1, 'B item', 10), (2, 'A item', 1);
          INSERT INTO labour (id, name) VALUES (1, 'Labour');
-         INSERT INTO assembly (id, name) VALUES (1, 'Assembly');
+         INSERT INTO assembly (id, name, quantity) VALUES (1, 'Assembly', 2);
          INSERT INTO junc_assembly_item (assembly_id, item_id, quantity) VALUES (1, 1, 2);
          INSERT INTO service_order (id, date_created) VALUES (1, '2026-01-01');
          INSERT INTO junc_service_order_item (service_order_id, item_id, quantity) VALUES (1, 1, 2);
@@ -516,6 +737,45 @@ mod tests {
       .unwrap()
   }
 
+  fn kits(connection: &Connection, assembly_id: i64) -> i64 {
+    connection
+      .query_row(
+        "SELECT quantity FROM assembly WHERE id = ?1",
+        (assembly_id,),
+        |r| r.get(0),
+      )
+      .unwrap()
+  }
+
+  /// Stock of item 1, item 2 and kit 1.
+  fn all_stock(connection: &Connection) -> (i64, i64, i64) {
+    (
+      stock(connection, 1),
+      stock(connection, 2),
+      kits(connection, 1),
+    )
+  }
+
+  fn line(id: i64, quantity: i64) -> ServiceOrderLineInput {
+    ServiceOrderLineInput { id, quantity }
+  }
+
+  /// Saves order 1 with these lines and 3 × labour 1, as update command does.
+  fn save(
+    connection: &Connection,
+    items: Vec<ServiceOrderLineInput>,
+    assemblies: Vec<ServiceOrderLineInput>,
+  ) -> Vec<String> {
+    let input = CompleteServiceOrderInput {
+      service_order: read(connection, 1).service_order,
+      items,
+      labours: vec![line(1, 3)],
+      assemblies,
+    };
+    validate_lines(&input).unwrap();
+    update(connection, &input).unwrap().warnings
+  }
+
   #[test]
   fn reads_all_kinds_of_lines() {
     let connection = seeded();
@@ -529,19 +789,28 @@ mod tests {
   }
 
   #[test]
-  fn in_progress_takes_items_and_assembly_parts() {
+  fn in_progress_takes_kits_and_no_recipe_items() {
     let connection = seeded();
-    // 2 items + 1 assembly × 2 parts = 4 of item 1.
+    // 2 × item 1 for item line, 1 kit for assembly line, no recipe item.
     assert!(
       change_status(&connection, 1, STATUS_IN_PROGRESS)
         .unwrap()
         .is_empty()
     );
-    assert_eq!(stock(&connection, 1), 6);
+    assert_eq!(all_stock(&connection), (8, 1, 1));
 
     // Finishing takes nothing more.
     change_status(&connection, 1, STATUS_FINISHED).unwrap();
-    assert_eq!(stock(&connection, 1), 6);
+    assert_eq!(all_stock(&connection), (8, 1, 1));
+  }
+
+  #[test]
+  fn item_line_takes_only_its_item_and_labour_nothing() {
+    let connection = seeded();
+    save(&connection, vec![line(2, 1)], vec![]);
+    change_status(&connection, 1, STATUS_IN_PROGRESS).unwrap();
+    assert_eq!(read(&connection, 1).labours.len(), 1);
+    assert_eq!(all_stock(&connection), (10, 0, 2));
   }
 
   #[test]
@@ -549,7 +818,7 @@ mod tests {
     let connection = seeded();
     change_status(&connection, 1, STATUS_IN_PROGRESS).unwrap();
     change_status(&connection, 1, STATUS_WAITING).unwrap();
-    assert_eq!(stock(&connection, 1), 10);
+    assert_eq!(all_stock(&connection), (10, 1, 2));
   }
 
   #[test]
@@ -558,9 +827,9 @@ mod tests {
     let connection = seeded();
     change_status(&connection, 1, STATUS_IN_PROGRESS).unwrap();
     change_status(&connection, 1, STATUS_ARCHIVED).unwrap();
-    assert_eq!(stock(&connection, 1), 10);
+    assert_eq!(all_stock(&connection), (10, 1, 2));
     change_status(&connection, 1, STATUS_WAITING).unwrap();
-    assert_eq!(stock(&connection, 1), 10);
+    assert_eq!(all_stock(&connection), (10, 1, 2));
 
     change_status(&connection, 1, STATUS_FINISHED).unwrap();
     assert!(change_status(&connection, 1, STATUS_ARCHIVED).is_err());
@@ -572,29 +841,101 @@ mod tests {
     change_status(&connection, 1, STATUS_FINISHED).unwrap();
     assert!(change_status(&connection, 1, STATUS_IN_PROGRESS).is_err());
     assert!(ensure_not_finished(&connection, 1).is_err());
+    let input = CompleteServiceOrderInput {
+      service_order: read(&connection, 1).service_order,
+      items: vec![],
+      labours: vec![],
+      assemblies: vec![],
+    };
+    assert!(update(&connection, &input).is_err());
+    // Delete of a "Fini" order keeps its stock used.
+    delete(&connection, 1).unwrap();
+    assert_eq!(all_stock(&connection), (8, 1, 1));
   }
 
   #[test]
   fn editing_in_progress_moves_only_the_difference_and_warns_when_short() {
     let connection = seeded();
     change_status(&connection, 1, STATUS_IN_PROGRESS).unwrap();
-    let before = held_stock(&connection, 1).unwrap();
 
-    // Now 1 × item 1 (no assembly) and 3 × item 2, which only has 1 in stock.
-    let line = |id, quantity| ServiceOrderLineInput { id, quantity };
-    let input = CompleteServiceOrderInput {
-      service_order: read(&connection, 1).service_order,
-      items: vec![line(1, 1), line(2, 3)],
-      labours: vec![],
-      assemblies: vec![],
-    };
-    delete_lines(&connection, 1).unwrap();
-    insert_lines(&connection, 1, &input).unwrap();
-    let warnings = move_stock(&connection, &before, &held_stock(&connection, 1).unwrap()).unwrap();
+    // Now 1 × item 1, no kit, and 3 × item 2, which only has 1 in stock.
+    let warnings = save(&connection, vec![line(1, 1), line(2, 3)], vec![]);
 
-    assert_eq!(stock(&connection, 1), 9); // 4 held before, 1 now: 3 returned
-    assert_eq!(stock(&connection, 2), -2); // allowed, with a warning
+    // Item 1: 2 held before, 1 now. Kit: 1 held before, 0 now.
+    assert_eq!(all_stock(&connection), (9, -2, 2)); // allowed, with a warning
     assert_eq!(warnings, vec!["A item: -2 in stock".to_string()]);
+  }
+
+  #[test]
+  fn quantity_edit_of_kit_line_moves_only_the_difference() {
+    let connection = seeded();
+    change_status(&connection, 1, STATUS_IN_PROGRESS).unwrap();
+    assert!(save(&connection, vec![line(1, 2)], vec![line(1, 2)]).is_empty());
+    assert_eq!(all_stock(&connection), (8, 1, 0));
+    save(&connection, vec![line(1, 2)], vec![line(1, 1)]);
+    assert_eq!(all_stock(&connection), (8, 1, 1));
+  }
+
+  #[test]
+  fn kit_below_zero_gives_a_warning() {
+    let connection = seeded();
+    connection
+      .execute("UPDATE assembly SET quantity = 0 WHERE id = 1", ())
+      .unwrap();
+    let warnings = change_status(&connection, 1, STATUS_IN_PROGRESS).unwrap();
+    assert_eq!(warnings, vec!["Assembly: -1 in stock".to_string()]);
+    assert_eq!(kits(&connection, 1), -1);
+
+    // Empty kit stock counts as 0.
+    connection
+      .execute("UPDATE assembly SET quantity = NULL WHERE id = 1", ())
+      .unwrap();
+    let warnings = save(&connection, vec![line(1, 2)], vec![line(1, 2)]);
+    assert_eq!(warnings, vec!["Assembly: -1 in stock".to_string()]);
+  }
+
+  /// J8 return rule. On dev before SS-258 a return gave back current recipe.
+  #[test]
+  fn recipe_change_while_in_progress_does_not_change_return() {
+    let connection = seeded();
+    change_status(&connection, 1, STATUS_IN_PROGRESS).unwrap();
+    // Backend refuses this change (complete_assembly), so SQL makes it.
+    connection
+      .execute_batch(
+        "UPDATE junc_assembly_item SET quantity = 5 WHERE assembly_id = 1;
+         INSERT INTO junc_assembly_item (assembly_id, item_id, quantity) VALUES (1, 2, 1);",
+      )
+      .unwrap();
+    change_status(&connection, 1, STATUS_WAITING).unwrap();
+    assert_eq!(all_stock(&connection), (10, 1, 2));
+  }
+
+  /// Old order: "En cours" before SS-258, so its assembly line took 1 × 2 of
+  /// item 1 (plus 2 × item 1 of its item line). Those recipe items count as
+  /// a kit built and taken: a return gives back a kit, not items.
+  #[test]
+  fn old_line_returns_a_kit() {
+    let connection = seeded();
+    connection
+      .execute_batch(
+        "UPDATE item SET quantity = 6 WHERE id = 1;
+         UPDATE service_order SET status_id = 2 WHERE id = 1;",
+      )
+      .unwrap();
+    change_status(&connection, 1, STATUS_WAITING).unwrap();
+    assert_eq!(all_stock(&connection), (8, 1, 3));
+    // Next take uses kits.
+    change_status(&connection, 1, STATUS_IN_PROGRESS).unwrap();
+    assert_eq!(all_stock(&connection), (6, 1, 2));
+  }
+
+  #[test]
+  fn delete_of_in_progress_order_returns_its_kits() {
+    let connection = seeded();
+    change_status(&connection, 1, STATUS_IN_PROGRESS).unwrap();
+    delete(&connection, 1).unwrap();
+    assert_eq!(all_stock(&connection), (10, 1, 2));
+    assert!(read_order(&connection, 1).unwrap().is_none());
   }
 
   #[test]
@@ -611,5 +952,203 @@ mod tests {
     assert!(validate_lines(&input(vec![], vec![line(1, 1), line(1, 2)])).is_err());
     assert!(validate_lines(&input(vec![], vec![line(1, 0)])).is_err());
     assert!(validate_lines(&input(vec![line(1, 1)], vec![line(1, 2)])).is_ok());
+    assert!(validate_lines(&input(vec![line(1, MAX_QUANTITY)], vec![])).is_ok());
+    assert_eq!(
+      validate_lines(&input(vec![line(1, MAX_QUANTITY + 1)], vec![])).unwrap_err(),
+      format!("The quantity of item 1 must be {MAX_QUANTITY} or less")
+    );
+    assert!(validate_lines(&input(vec![], vec![line(1, i64::MAX)])).is_err());
+  }
+
+  /// Huge stock refuses a take and moves nothing, also in a release build
+  /// (no wrap around).
+  #[test]
+  fn huge_stock_refuses_take() {
+    let connection = seeded();
+    connection
+      .execute("UPDATE item SET quantity = ?1 WHERE id = 1", (i64::MIN,))
+      .unwrap();
+    let error = change_status(&connection, 1, STATUS_IN_PROGRESS).unwrap_err();
+    assert_eq!(error.to_string(), TOO_LARGE);
+    assert_eq!(stock(&connection, 1), i64::MIN);
+  }
+
+  // ---- check_line_stock (SS-258) ----
+
+  /// `seeded` plus kits that contain item 2 "A item" (stock 1), and item 3
+  /// "Lone item" (stock 0) in no kit.
+  fn with_kits() -> Connection {
+    let connection = seeded();
+    connection
+      .execute_batch(
+        "INSERT INTO item (id, name, quantity) VALUES (3, 'Lone item', NULL);
+         INSERT INTO assembly (id, name, quantity) VALUES
+           (2, 'Big kit', 1), (3, 'Small kit', 5), (4, 'Pair kit', 3),
+           (5, 'Another pair', 2), (6, 'Tiny kit', 1), (7, 'Zero kit', 0), (8, 'Empty kit', NULL);
+         INSERT INTO junc_assembly_item (assembly_id, item_id, quantity) VALUES
+           (2, 2, 3), (2, 1, 1), (3, 2, 1), (4, 2, 2), (5, 2, 2), (6, 2, NULL),
+           (7, 2, 1), (8, 2, 1);",
+      )
+      .unwrap();
+    connection
+  }
+
+  fn check(kind: StockKind, id: i64, quantity: i64) -> StockCheck {
+    check_stock(&with_kits(), kind, id, quantity).unwrap()
+  }
+
+  #[test]
+  fn check_line_stock_gives_0_missing_when_stock_is_enough() {
+    let item = check(StockKind::Item, 1, 10);
+    assert_eq!((item.stock, item.missing, item.kits.len()), (10, 0, 0));
+    let kit = check(StockKind::Assembly, 1, 2);
+    assert_eq!((kit.stock, kit.missing, kit.build), (2, 0, 0));
+    assert!(check_stock(&with_kits(), StockKind::Item, 1, 0).is_err());
+    assert!(check_stock(&with_kits(), StockKind::Item, 42, 1).is_err());
+  }
+
+  #[test]
+  fn check_line_stock_lists_kits_of_a_short_item_in_order() {
+    // 5 needed, 1 in stock: 4 missing.
+    let check = check(StockKind::Item, 2, 5);
+    assert_eq!((check.stock, check.missing), (1, 4));
+    let kits: Vec<(&str, i64, i64, bool)> = check
+      .kits
+      .iter()
+      .map(|kit| (kit.name.as_str(), kit.unbuild, kit.gives, kit.covers))
+      .collect();
+    assert_eq!(
+      kits,
+      vec![
+        // Full covers by smallest N, then name.
+        ("Another pair", 2, 4, true),
+        ("Pair kit", 2, 4, true),
+        ("Small kit", 4, 4, true),
+        // Partial covers: all kits in stock, most items first.
+        ("Big kit", 1, 3, false),
+        ("Tiny kit", 1, 1, false),
+      ]
+    );
+    assert_eq!((check.kits[0].assembly_id, check.kits[0].stock), (5, 2));
+  }
+
+  #[test]
+  fn check_line_stock_skips_kits_with_no_stock() {
+    let check = check(StockKind::Item, 2, 2);
+    let names: Vec<&str> = check.kits.iter().map(|kit| kit.name.as_str()).collect();
+    assert!(!names.contains(&"Zero kit"));
+    assert!(!names.contains(&"Empty kit"));
+    assert_eq!(names.len(), 5);
+  }
+
+  #[test]
+  fn check_line_stock_gives_no_kit_for_item_in_no_kit() {
+    let check = check(StockKind::Item, 3, 1);
+    assert_eq!((check.stock, check.missing), (0, 1));
+    assert!(check.kits.is_empty());
+  }
+
+  #[test]
+  fn check_line_stock_builds_missing_kits_also_below_zero() {
+    let short = check(StockKind::Assembly, 1, 5);
+    assert_eq!((short.stock, short.missing, short.build), (2, 3, 3));
+    assert!(short.build_short.is_empty());
+    assert!(short.kits.is_empty());
+    assert!(!short.recipe_empty);
+
+    let connection = with_kits();
+    connection
+      .execute("UPDATE assembly SET quantity = -2 WHERE id = 1", ())
+      .unwrap();
+    let below = check_stock(&connection, StockKind::Assembly, 1, 1).unwrap();
+    assert_eq!((below.stock, below.missing, below.build), (-2, 3, 3));
+  }
+
+  #[test]
+  fn check_line_stock_names_item_that_blocks_build() {
+    // 6 kits to build need 12 × item 1, 10 in stock.
+    let check = check(StockKind::Assembly, 1, 8);
+    assert_eq!(check.build, 6);
+    assert_eq!(
+      check.build_short,
+      vec![ShortItem {
+        item_id: 1,
+        name: "B item".into(),
+        needed: 12,
+        stock: 10,
+      }]
+    );
+  }
+
+  #[test]
+  fn check_line_stock_flags_kit_with_no_items() {
+    // "Zero kit" (7) loses its only item: no "Build N" for it.
+    let connection = with_kits();
+    connection
+      .execute("DELETE FROM junc_assembly_item WHERE assembly_id = 7", ())
+      .unwrap();
+    let empty = check_stock(&connection, StockKind::Assembly, 7, 2).unwrap();
+    assert_eq!((empty.missing, empty.build), (2, 2));
+    assert!(empty.recipe_empty);
+    assert!(empty.build_short.is_empty());
+    // Enough stock: no check of recipe.
+    let enough = check_stock(&connection, StockKind::Assembly, 2, 1).unwrap();
+    assert!(!enough.recipe_empty);
+  }
+
+  /// Huge values give an error, never a wrapped number.
+  #[test]
+  fn check_line_stock_refuses_huge_values() {
+    let connection = with_kits();
+    let error = format!("The quantity must be {MAX_QUANTITY} or less");
+    for kind in [StockKind::Item, StockKind::Assembly] {
+      assert_eq!(
+        check_stock(&connection, kind, 1, MAX_QUANTITY + 1).unwrap_err(),
+        error
+      );
+      assert_eq!(
+        check_stock(&connection, kind, 1, i64::MAX).unwrap_err(),
+        error
+      );
+    }
+
+    // quantity - stock overflows.
+    connection
+      .execute("UPDATE item SET quantity = ?1 WHERE id = 1", (i64::MIN,))
+      .unwrap();
+    assert_eq!(
+      check_stock(&connection, StockKind::Item, 1, 1).unwrap_err(),
+      TOO_LARGE
+    );
+
+    // Part quantity × kits to build overflows.
+    connection
+      .execute(
+        "UPDATE junc_assembly_item SET quantity = ?1 WHERE assembly_id = 1",
+        (i64::MAX,),
+      )
+      .unwrap();
+    assert_eq!(
+      check_stock(&connection, StockKind::Assembly, 1, 5).unwrap_err(),
+      TOO_LARGE
+    );
+
+    // A huge part quantity: 1 kit covers all.
+    connection
+      .execute(
+        "UPDATE junc_assembly_item SET quantity = ?1 WHERE assembly_id = 3",
+        (i64::MAX,),
+      )
+      .unwrap();
+    let small = check_stock(&connection, StockKind::Item, 2, MAX_QUANTITY)
+      .unwrap()
+      .kits
+      .into_iter()
+      .find(|kit| kit.name == "Small kit")
+      .unwrap();
+    assert_eq!(
+      (small.unbuild, small.gives, small.covers),
+      (1, i64::MAX, true)
+    );
   }
 }

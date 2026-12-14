@@ -138,10 +138,8 @@ CREATE TABLE IF NOT EXISTS  item (
 	quantity             INT     ,
 	discount_id          INT     ,
 	tax_class_id         INTEGER   ,
-	vendor_id            INT     ,
 	low_stock_at         INT     ,
 	FOREIGN KEY ( discount_id ) REFERENCES discount( id )  ,
-	FOREIGN KEY ( vendor_id ) REFERENCES vendor( id )  ,
 	FOREIGN KEY ( tax_class_id ) REFERENCES tax_class( id )
  );
 
@@ -159,10 +157,8 @@ CREATE TABLE IF NOT EXISTS  item_box (
 	contained_quantity   INT     ,
 	discount_id          INT     ,
 	tax_class_id         INTEGER   ,
-	vendor_id            INT     ,
 	low_stock_at         INT     ,
 	FOREIGN KEY ( discount_id ) REFERENCES discount( id )  ,
-	FOREIGN KEY ( vendor_id ) REFERENCES vendor( id )  ,
 	FOREIGN KEY ( tax_class_id ) REFERENCES tax_class( id )  ,
 	FOREIGN KEY ( contained_item_id ) REFERENCES item( id )  
  );
@@ -213,11 +209,12 @@ CREATE TABLE IF NOT EXISTS  po_status (
  );
 
 -- Backend and PO page rely on these ids, so schema creates them (not test
--- data): an existing database never loads test data again.
+-- data): an existing database never loads test data again. Row 3 was
+-- 'Received' before SS-259 (po_migration.rs renames it).
 INSERT OR IGNORE INTO po_status (id, name) VALUES
 (1, 'Pending'),
 (2, 'In Transit'),
-(3, 'Received');
+(3, 'Finished');
 
 ---------------------------------------------------
 ---               purchase_order                ---
@@ -242,6 +239,8 @@ CREATE TABLE IF NOT EXISTS  junc_purchase_order_item (
 	purchase_order_id    INTEGER NOT NULL   ,
 	item_id              INTEGER NOT NULL   ,
 	quantity             INTEGER NOT NULL DEFAULT 1   ,
+	cost                 REAL     ,
+	received_quantity    INTEGER     ,
 	CONSTRAINT pk_junc_purchase_order_item UNIQUE ( purchase_order_id, item_id ),
 	FOREIGN KEY ( purchase_order_id ) REFERENCES purchase_order( id ) ON DELETE CASCADE  ,
 	FOREIGN KEY ( item_id ) REFERENCES item( id )
@@ -255,10 +254,46 @@ CREATE TABLE IF NOT EXISTS  junc_purchase_order_item_box (
 	purchase_order_id    INTEGER NOT NULL   ,
 	item_box_id          INTEGER NOT NULL   ,
 	quantity             INTEGER NOT NULL DEFAULT 1   ,
+	cost                 REAL     ,
+	received_quantity    INTEGER     ,
 	CONSTRAINT pk_junc_purchase_order_item_box UNIQUE ( purchase_order_id, item_box_id ),
 	FOREIGN KEY ( purchase_order_id ) REFERENCES purchase_order( id ) ON DELETE CASCADE  ,
 	FOREIGN KEY ( item_box_id ) REFERENCES item_box( id )
  );
+
+---------------------------------------------------
+---     junc_item_vendor, junc_item_box_vendor      ---
+---------------------------------------------------
+-- Vendor links (SS-259): a vendor, its cost and SKU for an item or a box.
+-- One link for each vendor; at most one preferred link (partial index).
+-- Only set_vendor_links (vendor_links.rs) writes them.
+CREATE TABLE IF NOT EXISTS  junc_item_vendor (
+	id                   INTEGER PRIMARY KEY  ,
+	item_id              INTEGER NOT NULL   ,
+	vendor_id            INTEGER NOT NULL   ,
+	cost                 REAL     ,
+	vendor_sku           TEXT     ,
+	preferred            INTEGER NOT NULL DEFAULT 0   ,
+	CONSTRAINT pk_junc_item_vendor UNIQUE ( item_id, vendor_id ),
+	FOREIGN KEY ( item_id ) REFERENCES item( id )  ,
+	FOREIGN KEY ( vendor_id ) REFERENCES vendor( id )
+ );
+CREATE UNIQUE INDEX IF NOT EXISTS one_preferred_item_vendor
+	ON junc_item_vendor ( item_id ) WHERE preferred = 1;
+
+CREATE TABLE IF NOT EXISTS  junc_item_box_vendor (
+	id                   INTEGER PRIMARY KEY  ,
+	item_box_id          INTEGER NOT NULL   ,
+	vendor_id            INTEGER NOT NULL   ,
+	cost                 REAL     ,
+	vendor_sku           TEXT     ,
+	preferred            INTEGER NOT NULL DEFAULT 0   ,
+	CONSTRAINT pk_junc_item_box_vendor UNIQUE ( item_box_id, vendor_id ),
+	FOREIGN KEY ( item_box_id ) REFERENCES item_box( id )  ,
+	FOREIGN KEY ( vendor_id ) REFERENCES vendor( id )
+ );
+CREATE UNIQUE INDEX IF NOT EXISTS one_preferred_item_box_vendor
+	ON junc_item_box_vendor ( item_box_id ) WHERE preferred = 1;
 
 ---------------------------------------------------
 ---                    sale                     ---

@@ -2,6 +2,7 @@
 import type { Item } from "./Item";
 
 /**
- * One item on a purchase order and the ordered quantity.
+ * One item on a purchase order: ordered quantity, cost of one unit, and
+ * quantity counted at receipt (empty until receipt).
  */
-export type PurchaseOrderItemLine = { item: Item, quantity: number, };
+export type PurchaseOrderItemLine = { item: Item, quantity: number, cost: number | null, receivedQuantity: number | null, };

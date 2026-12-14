@@ -6,6 +6,7 @@ import "$lib/styles/buttons_inputs.css";
 import "$lib/styles/data_table.css";
 import "$lib/styles/sidebar_nav.css";
 import "$lib/styles/layout.css";
+import "$lib/styles/print.css";
 
 import { page } from "$app/state";
 import SideMenu from "$lib/components/SideMenu.svelte";

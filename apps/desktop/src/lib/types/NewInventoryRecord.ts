@@ -5,8 +5,9 @@ import type { ItemBox } from "./ItemBox";
 
 /**
  * A record in its new type, with the values of the edit form: shared fields
- * (name, SKU, price, cost, discount, tax class, vendor, stock, threshold) and
+ * (name, SKU, price, cost, discount, tax class, stock, threshold) and
  * fields of the new type. `id` is ignored. An assembly has no vendor, and its
- * cost is calculated from its lines (`complete_assembly`).
+ * cost is calculated from its lines (`complete_assembly`). Vendor links are
+ * not part of a record: `change_type` moves them.
  */
 export type NewInventoryRecord = { "item": Item } | { "box": ItemBox } | { "assembly": CompleteAssemblyInput };

@@ -1,6 +1,12 @@
 /// Account creation and login.
 pub mod account;
 
+/// Text files saved with a "Save as" dialog (SS-259).
+pub mod save_file;
+
+/// Print dialog for "Save as PDF" (SS-259).
+pub mod print;
+
 /// Database modules.
 pub mod db {
   /// Database connection handling.
@@ -20,6 +26,9 @@ pub mod db {
 
   /// Migration of stock and low-stock threshold columns of the inventory.
   pub mod inventory_migration;
+
+  /// Vendor links from old `vendor_id` columns of items and boxes (SS-259).
+  pub mod vendor_migration;
 
   /// Table modules.
   pub mod tables {
@@ -47,6 +56,9 @@ pub mod db {
     /// Rules shared by items, boxes, labour and assemblies: usage, type
     /// change, and SKU check.
     pub mod inventory;
+
+    /// Vendor links of items and boxes, written as a full list (SS-259).
+    pub mod vendor_links;
   }
 }
 

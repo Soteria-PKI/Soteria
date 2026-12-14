@@ -214,7 +214,7 @@ export const emptyForm = (): InventoryForm => ({
   duration: null,
 });
 
-/** Validated fields of each type. Discount, tax class and vendor are optional Selects. */
+/** Validated fields of each type. Discount and tax class are optional Selects. */
 export const FORM_FIELDS: Record<
   InventoryType,
   { required: FormField[]; optional: FormField[] }
@@ -244,7 +244,8 @@ const isEmpty = (value: number | null | undefined) =>
 const isWhole = (value: number, min: number) =>
   Number.isInteger(value) && value >= min;
 /** 0 or more with at most 2 decimals, same rule as manual price of services. */
-const isMoney = (value: number) => /^\d+(\.\d{1,2})?$/.test(String(value));
+export const isMoney = (value: number) =>
+  /^\d+(\.\d{1,2})?$/.test(String(value));
 
 export type NumberField =
   | "price"

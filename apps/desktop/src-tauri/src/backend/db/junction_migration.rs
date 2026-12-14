@@ -73,14 +73,14 @@ pub(crate) fn migrate_junctions(conn: &Connection) -> Result<()> {
   })
 }
 
-fn column_names(conn: &Connection, table: &str) -> Result<Vec<String>> {
+pub(crate) fn column_names(conn: &Connection, table: &str) -> Result<Vec<String>> {
   let mut statement = conn.prepare("SELECT name FROM pragma_table_info(?1) ORDER BY cid")?;
   statement.query_map((table,), |row| row.get(0))?.collect()
 }
 
 /// `CREATE TABLE <table>_new (...)` with the column list of `table` in
 /// soteria-schema.sql, so schema file stays only definition.
-fn new_table(table: &str) -> Result<String> {
+pub(crate) fn new_table(table: &str) -> Result<String> {
   const CREATE: &str = "CREATE TABLE IF NOT EXISTS";
   let missing = || Error::InvalidParameterName(format!("{table} not in soteria-schema.sql"));
   let mut from = 0;

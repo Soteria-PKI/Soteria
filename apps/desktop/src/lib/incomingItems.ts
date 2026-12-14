@@ -23,7 +23,6 @@ export type ProductData = {
   name: string;
   sku: string | null;
   quantity: Id;
-  vendorId: Id;
 };
 
 /** The fields that a purchase order has in both versions. */
@@ -177,12 +176,12 @@ export function daysBetween(from: string, to: string): number {
   );
 }
 
-const isReceived = (status: string | null) =>
-  status?.trim().toLowerCase() === "received";
+const isFinished = (status: string | null) =>
+  status?.trim().toLowerCase() === "finished";
 
 /**
  * Builds the list of items on their way to the inventory, from the lines of
- * the purchase orders that are not received yet. The list is sorted by
+ * the purchase orders that are not finished yet. The list is sorted by
  * expected arrival date (orders without a date come last).
  */
 export function findIncomingItems(
@@ -199,11 +198,9 @@ export function findIncomingItems(
     product,
     quantityOrdered,
   } of lines) {
-    if (isReceived(status)) continue;
+    if (isFinished(status)) continue;
 
-    // The vendor comes from the purchase order, or else from the product.
-    const vendorId = order.vendorId ?? product?.vendorId;
-    const vendor = vendors.find((v) => sameId(v.id, vendorId));
+    const vendor = vendors.find((v) => sameId(v.id, order.vendorId));
 
     const daysUntilArrival =
       order.arrivalDate === null

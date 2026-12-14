@@ -27,7 +27,6 @@
   import type { ItemBox } from "$lib/types/ItemBox";
   import type { Labour } from "$lib/types/Labour";
   import type { TaxClass } from "$lib/types/TaxClass";
-  import type { Vendor } from "$lib/types/Vendor";
 
   // `?type=` picks form; an unknown or missing type gives an item.
   const type = $derived(
@@ -37,7 +36,6 @@
 
   let values = $state<InventoryValues>(emptyValues());
   let items = $state<Item[]>([]);
-  let vendors = $state<Vendor[]>([]);
   let taxClasses = $state<TaxClass[]>([]);
   let discounts = $state<Discount[]>([]);
   let loading = $state(true);
@@ -51,9 +49,8 @@
 
   async function load() {
     try {
-      [items, vendors, taxClasses, discounts] = await Promise.all([
+      [items, taxClasses, discounts] = await Promise.all([
         invoke<Item[]>("read_item"),
-        invoke<Vendor[]>("read_vendor"),
         invoke<TaxClass[]>("read_tax_class"),
         invoke<Discount[]>("read_discount"),
       ]);
@@ -185,7 +182,6 @@
       typeOptions={INVENTORY_TYPES}
       ontypechange={onTypeChange}
       {items}
-      {vendors}
       {taxClasses}
       {discounts}
       bind:skuError

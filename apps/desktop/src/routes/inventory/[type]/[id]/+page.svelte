@@ -231,6 +231,14 @@
     return parts.length === 0 ? null : `Used in ${parts.join(" and ")}.`;
   });
 
+  // Vendor links of saved item or box; a type change between item and box
+  // moves them, a change to assembly drops them (Rust).
+  const vendorLinks = $derived(
+    loaded && (loaded.type === "item" || loaded.type === "box")
+      ? { kind: loaded.type, id: loaded.id }
+      : null,
+  );
+
   const typeChanged = $derived(!!loaded && chosenType !== loaded.type);
   // Text that is not a number counts as a change, so Cancel can drop it
   // while Save stays disabled.
@@ -507,6 +515,7 @@
         {linesLocked}
         {items}
         {vendors}
+        {vendorLinks}
         {taxClasses}
         {discounts}
         bind:skuError

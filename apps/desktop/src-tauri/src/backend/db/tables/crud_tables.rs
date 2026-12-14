@@ -54,34 +54,6 @@ define_table_crud! {
     title: Option<String>,
   }
 
-  pub struct Item {
-    pub(crate) sku: Option<String>,
-    pub(crate) name: String,
-    pub(crate) cost: Option<f64>,
-    pub(crate) price: Option<f64>,
-    pub(crate) quantity: Option<i64>,
-    pub(crate) discount_id: Option<i64>,
-    pub(crate) tax_class_id: Option<i64>,
-    pub(crate) vendor_id: Option<i64>,
-    /// Low-stock threshold; empty = none.
-    pub(crate) low_stock_at: Option<i64>,
-  }
-
-  pub struct ItemBox {
-    pub(crate) sku: Option<String>,
-    pub(crate) name: String,
-    pub(crate) cost: Option<f64>,
-    pub(crate) price: Option<f64>,
-    pub(crate) quantity: Option<i64>,
-    pub(crate) contained_item_id: Option<i64>,
-    pub(crate) contained_quantity: Option<i64>,
-    pub(crate) discount_id: Option<i64>,
-    pub(crate) tax_class_id: Option<i64>,
-    pub(crate) vendor_id: Option<i64>,
-    /// Low-stock threshold; empty = none.
-    pub(crate) low_stock_at: Option<i64>,
-  }
-
   pub struct Labour {
     pub(crate) sku: Option<String>,
     pub(crate) name: String,
@@ -95,15 +67,6 @@ define_table_crud! {
   /// A valid purchase order status (for example "Pending").
   pub struct PoStatus {
     name: String,
-  }
-
-  pub struct PurchaseOrder {
-    order_id: String,
-    name: String,
-    vendor_id: Option<i64>,
-    order_date: String,
-    arrival_date: Option<String>,
-    pub(crate) status_id: i64,
   }
 
   pub struct Sale {
@@ -166,10 +129,6 @@ define_table_crud! {
     amount: i64,
   }
 
-  pub struct Vendor {
-    name: String
-  }
-
   // Link tables (SS-253). A link with 2 ids is unique: a second row with the
   // same 2 ids is refused. Tag links can have a NULL id, and the UNIQUE rule
   // does not check a row with NULL, so those rows can repeat.
@@ -194,24 +153,60 @@ define_table_crud! {
     item_id: Option<i64>,
   }
 
-  pub struct JuncPurchaseOrderItem {
-    purchase_order_id: i64,
-    item_id: i64,
-    quantity: i64,
-  }
+}
 
-  pub struct JuncPurchaseOrderItemBox {
-    purchase_order_id: i64,
-    item_box_id: i64,
-    quantity: i64,
+pub use no_delete::{Item, ItemBox, Vendor};
+
+/// Tables that frontend can create, read and update but not delete: `lib.rs`
+/// registers no `delete_` command for them (SS-259). Other rows link to them
+/// (order and service lines, vendor links, box contents), so a plain delete
+/// fails with a foreign key error. Removal is a later story.
+pub mod no_delete {
+  // The macro also makes a delete command. No code uses it.
+  #![allow(dead_code)]
+
+  use crate::define_table_crud;
+
+  define_table_crud! {
+    pub struct Item {
+      pub(crate) sku: Option<String>,
+      pub(crate) name: String,
+      pub(crate) cost: Option<f64>,
+      pub(crate) price: Option<f64>,
+      pub(crate) quantity: Option<i64>,
+      pub(crate) discount_id: Option<i64>,
+      pub(crate) tax_class_id: Option<i64>,
+      /// Low-stock threshold; empty = none.
+      pub(crate) low_stock_at: Option<i64>,
+    }
+
+    pub struct ItemBox {
+      pub(crate) sku: Option<String>,
+      pub(crate) name: String,
+      pub(crate) cost: Option<f64>,
+      pub(crate) price: Option<f64>,
+      pub(crate) quantity: Option<i64>,
+      pub(crate) contained_item_id: Option<i64>,
+      pub(crate) contained_quantity: Option<i64>,
+      pub(crate) discount_id: Option<i64>,
+      pub(crate) tax_class_id: Option<i64>,
+      /// Low-stock threshold; empty = none.
+      pub(crate) low_stock_at: Option<i64>,
+    }
+
+    pub struct Vendor {
+      name: String
+    }
   }
 }
 
 /// Tables that the frontend can only read: `lib.rs` registers only their
 /// `read_` and `read_one_` commands. Writes skip rules of other commands:
 /// stock and the "Fini" lock of service orders (`complete_service_order.rs`),
-/// frozen lines of published service versions (`complete_service.rs`), and
-/// the schema version. Backend code can use the helpers (`insert`, `update`).
+/// frozen lines of published service versions (`complete_service.rs`), status
+/// rules and stock of purchase orders (`complete_purchase_order.rs`), vendor
+/// links (`vendor_links.rs`), and the schema version. Backend code can use the
+/// helpers (`insert`, `update`).
 pub mod read_only {
   // The macro also makes create, update and delete commands. No code uses them.
   #![allow(dead_code)]
@@ -270,6 +265,57 @@ pub mod read_only {
       service_order_id: i64,
       assembly_id: i64,
       quantity: i64,
+    }
+
+    /// Purchase order. `status_id` 3 (Finished) is set only by
+    /// `receive_purchase_order` (SS-259).
+    pub struct PurchaseOrder {
+      order_id: String,
+      name: String,
+      vendor_id: Option<i64>,
+      order_date: String,
+      arrival_date: Option<String>,
+      pub(crate) status_id: i64,
+    }
+
+    pub struct JuncPurchaseOrderItem {
+      purchase_order_id: i64,
+      item_id: i64,
+      quantity: i64,
+      cost: Option<f64>,
+      /// Counted at receipt; empty before receipt and on orders finished before SS-259.
+      received_quantity: Option<i64>,
+    }
+
+    pub struct JuncPurchaseOrderItemBox {
+      purchase_order_id: i64,
+      item_box_id: i64,
+      quantity: i64,
+      cost: Option<f64>,
+      /// Counted at receipt; empty before receipt and on orders finished before SS-259.
+      received_quantity: Option<i64>,
+    }
+
+    /// Vendor link of an item (SS-259). Only `set_vendor_links` writes it.
+    pub struct JuncItemVendor {
+      pub(crate) item_id: i64,
+      pub(crate) vendor_id: i64,
+      /// Cost of one unit from this vendor. Empty only on a link that migration
+      /// made from an item without cost.
+      pub(crate) cost: Option<f64>,
+      pub(crate) vendor_sku: Option<String>,
+      pub(crate) preferred: bool,
+    }
+
+    /// Vendor link of a box (SS-259). Only `set_vendor_links` writes it.
+    pub struct JuncItemBoxVendor {
+      pub(crate) item_box_id: i64,
+      pub(crate) vendor_id: i64,
+      /// Cost of one box from this vendor. Empty only on a link that migration
+      /// made from a box without cost.
+      pub(crate) cost: Option<f64>,
+      pub(crate) vendor_sku: Option<String>,
+      pub(crate) preferred: bool,
     }
   }
 

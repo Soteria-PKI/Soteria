@@ -93,13 +93,26 @@ fn sum_of_items_sql(alias: &str, column: &str) -> String {
   )
 }
 
-/// Reads all assemblies with their lines, sorted by name.
+/// Reads all assemblies with their lines, archived ones too, sorted by name.
 #[tauri::command]
 pub(crate) fn read_complete_assembly() -> Result<Vec<CompleteAssembly>, String> {
-  let connection = open()?;
+  read_list(&open()?, false)
+}
+
+/// Reads assemblies with their lines, sorted by name; without archived ones
+/// when `active_only` (SS-264).
+pub(crate) fn read_list(
+  connection: &Connection,
+  active_only: bool,
+) -> Result<Vec<CompleteAssembly>, String> {
+  let filter = if active_only {
+    "WHERE archived = 0"
+  } else {
+    ""
+  };
   let ids: Vec<i64> = sql(
     connection
-      .prepare("SELECT id FROM assembly ORDER BY name")
+      .prepare(&format!("SELECT id FROM assembly {filter} ORDER BY name"))
       .and_then(|mut statement| {
         statement
           .query_map([], |row| row.get(0))?
@@ -108,7 +121,7 @@ pub(crate) fn read_complete_assembly() -> Result<Vec<CompleteAssembly>, String> 
   )?;
   ids
     .into_iter()
-    .map(|id| read(&connection, id)?.ok_or_else(|| not_found(id)))
+    .map(|id| read(connection, id)?.ok_or_else(|| not_found(id)))
     .collect()
 }
 
@@ -432,7 +445,7 @@ fn build(connection: &Connection, id: i64, quantity: i64) -> Result<i64, String>
   move_kits(connection, id, stock, &parts, quantity)
 }
 
-fn unbuild(connection: &Connection, id: i64, quantity: i64) -> Result<i64, String> {
+pub(crate) fn unbuild(connection: &Connection, id: i64, quantity: i64) -> Result<i64, String> {
   check_quantity(quantity)?;
   let (name, stock) = kit_stock(connection, id)?;
   if quantity > stock {

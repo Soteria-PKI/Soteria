@@ -173,7 +173,7 @@ fn live_links(table: &str) -> String {
 
 /// Deletes tags without a live link, with their other links (NULL or
 /// deleted owner). Returns the number of deleted tags.
-fn delete_unused(connection: &Connection) -> rusqlite::Result<usize> {
+pub(crate) fn delete_unused(connection: &Connection) -> rusqlite::Result<usize> {
   let unused = OWNER_TABLES
     .map(|table| {
       format!(

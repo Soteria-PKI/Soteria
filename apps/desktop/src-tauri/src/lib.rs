@@ -2,7 +2,7 @@ pub mod backend;
 pub use backend::db::{
   database_connection::connect_database,
   tables::{
-    complete_appointment, complete_assembly, complete_purchase_order, complete_service,
+    archive, complete_appointment, complete_assembly, complete_purchase_order, complete_service,
     complete_service_order, crud_tables, inventory, reorder_list, tags, vendor_links,
   },
 };
@@ -121,6 +121,15 @@ pub fn run() {
       // SS-262: tags, written by set_tags only (no generic tag commands).
       tags::read_tags,
       tags::set_tags,
+      // SS-264: archive, restore, delete; reads without archived records.
+      archive::archive_inventory,
+      archive::restore_inventory,
+      archive::delete_inventory,
+      archive::read_active_item,
+      archive::read_active_item_box,
+      archive::read_active_labour,
+      archive::read_active_assembly,
+      archive::read_active_complete_assembly,
       backend::save_file::save_text_file,
       backend::print::print_window,
       backend::account::read_password_requirements,

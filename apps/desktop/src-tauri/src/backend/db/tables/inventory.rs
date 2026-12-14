@@ -264,7 +264,7 @@ pub(crate) fn change_type(
 }
 
 /// Vendor link table of a type (SS-259). Labour and assemblies have none.
-fn vendor_links(kind: InventoryType) -> Option<&'static str> {
+pub(crate) fn vendor_links(kind: InventoryType) -> Option<&'static str> {
   match kind {
     InventoryType::Item => Some("junc_item_vendor"),
     InventoryType::ItemBox => Some("junc_item_box_vendor"),

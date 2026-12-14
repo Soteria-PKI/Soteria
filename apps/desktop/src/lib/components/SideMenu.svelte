@@ -82,15 +82,16 @@ async function logOut() {
           href={route.path}
           class={["nav-item", { active: isActive(route.path) }]}
           aria-current={isActive(route.path) ? "page" : undefined}
-          aria-label={collapsed ? route.name : undefined}
         >
-          {#if collapsed}
+          <span class="nav-icon">
             <Icon name={route.icon as IconName} size="md" />
+          </span>
+          <!-- Stays in collapsed rail too (faded out), so it names link -->
+          <span class="nav-label">{route.name}</span>
+          {#if collapsed}
             <span class="tooltip nav-tooltip" aria-hidden="true"
               >{route.name}</span
             >
-          {:else}
-            <span class="nav-label">{route.name}</span>
           {/if}
         </a>
       </li>

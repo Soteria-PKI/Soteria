@@ -21,9 +21,9 @@
   width: var(--sidebar-expanded-width);
 }
 
+/* Same padding as expanded, so nav icons keep their x position */
 .sidebar-collapsed {
   width: var(--sidebar-collapsed-width);
-  padding: var(--space-16) var(--space-10);
 }
 
 /* Header & Brand */
@@ -88,11 +88,12 @@
   flex: 1;
 }
 
+/* Icon column has rail item width, so icon stays put while sidebar width
+   animates; label is clipped by item and fades. */
 .nav-item {
   display: flex;
   align-items: center;
-  gap: var(--space-10);
-  padding: var(--space-8) var(--space-10);
+  padding: var(--space-8) 0;
   border-radius: var(--radius-md);
   color: var(--text-body);
   text-decoration: none;
@@ -115,11 +116,28 @@
   font-weight: var(--font-weight-semibold);
 }
 
+.sidebar-expanded .nav-item {
+  padding-right: var(--space-10);
+}
+
+.nav-icon {
+  display: flex;
+  justify-content: center;
+  flex-shrink: 0;
+  width: calc(var(--sidebar-collapsed-width) - 2 * var(--space-12));
+}
+
 .nav-label {
   flex: 1;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  transition: opacity var(--duration-layout) var(--ease-standard);
+}
+
+.sidebar-collapsed .nav-label {
+  opacity: 0;
 }
 
 /* Collapsed rail (D39): logo above expand button, icon-only nav items with
@@ -135,11 +153,6 @@
   flex-direction: column;
   gap: var(--space-8);
   padding: 0;
-}
-
-.sidebar-collapsed .nav-item {
-  justify-content: center;
-  padding: var(--space-10) 0;
 }
 
 .nav-tooltip {
@@ -163,7 +176,7 @@
 /* Left edge 8px right of rail (footer sits inside rail padding), bottom
    aligned with user chip, same width as expanded panel. */
 .sidebar-collapsed .user-menu {
-  left: calc(100% + var(--space-10) + var(--space-8));
+  left: calc(100% + var(--space-12) + var(--space-8));
   right: auto;
   bottom: 0;
   width: calc(var(--sidebar-expanded-width) - 2 * var(--space-12));

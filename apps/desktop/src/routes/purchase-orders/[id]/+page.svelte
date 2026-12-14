@@ -583,8 +583,24 @@
     saveError = null;
   }
 
+  // After a reload: counts of lines still on order stay, a new line starts
+  // empty. Not In Transit any more ends receipt.
+  function keepCounts() {
+    if (!inTransit) {
+      cancelReceipt();
+      return;
+    }
+    const next: Record<string, Count> = {};
+    for (const l of savedLines) {
+      const key = lineKey(l.kind, l.id);
+      next[key] = counts[key] ?? { received: null, counted: false };
+    }
+    counts = next;
+  }
+
   async function confirmReceipt() {
     if (!po || !receiving || !allCounted) return;
+    const id = Number(po.id);
     const linesOf = (kind: LineKind) =>
       savedLines
         .filter((l) => l.kind === kind)
@@ -594,15 +610,19 @@
     try {
       await invoke("receive_purchase_order", {
         receipt: {
-          purchaseOrderId: Number(po.id),
+          purchaseOrderId: id,
           items: linesOf("item"),
           itemBoxes: linesOf("itemBox"),
         },
       });
       cancelReceipt();
-      await load(Number(po.id));
+      await load(id);
     } catch (e) {
-      saveError = e instanceof Error ? e.message : String(e);
+      const refused = e instanceof Error ? e.message : String(e);
+      // Order may have changed (lines, status) since it was read.
+      await load(id);
+      keepCounts();
+      saveError = refused;
     } finally {
       saving = false;
     }

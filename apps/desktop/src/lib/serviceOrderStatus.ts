@@ -48,6 +48,10 @@ export const nextStatus = (id: number) => ORDER[ORDER.indexOf(id) + 1];
 export const previousStatus = (id: number) =>
   id === STATUS_FINISHED ? undefined : ORDER[ORDER.indexOf(id) - 1];
 
+// Statuses whose orders hold stock: `holds_stock` in complete_service_order.rs.
+export const takesStock = (id: number) =>
+  id === STATUS_IN_PROGRESS || id === STATUS_FINISHED;
+
 /** Target of an order line and its quantity (null: input is empty). */
 export type StockLine = { kind: string; id: number; quantity: number | null };
 

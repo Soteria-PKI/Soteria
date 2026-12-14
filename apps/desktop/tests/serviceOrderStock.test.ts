@@ -1,13 +1,28 @@
-// Tests for stock that a service order save takes (SS-258 K2).
+// Tests for stock that a service order save takes (SS-258 K2, K5).
 // Run them from apps/desktop with: deno task test
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { neededStock, type StockLine } from "../src/lib/serviceOrderStatus";
+import {
+  neededStock,
+  STATUS_ARCHIVED,
+  STATUS_FINISHED,
+  STATUS_IN_PROGRESS,
+  STATUS_WAITING,
+  type StockLine,
+  takesStock,
+} from "../src/lib/serviceOrderStatus";
 
 const line = (kind: string, id: number, quantity: number | null): StockLine => ({
   kind,
   id,
   quantity,
+});
+
+test("only En cours and Fini take stock", () => {
+  assert.equal(takesStock(STATUS_WAITING), false);
+  assert.equal(takesStock(STATUS_IN_PROGRESS), true);
+  assert.equal(takesStock(STATUS_FINISHED), true);
+  assert.equal(takesStock(STATUS_ARCHIVED), false);
 });
 
 test("new line needs its full quantity", () => {

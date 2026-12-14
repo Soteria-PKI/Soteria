@@ -5,12 +5,12 @@
   import { invoke } from "@tauri-apps/api/core";
   import {
     STATUS_FINISHED,
-    STATUS_IN_PROGRESS,
     STATUS_WAITING,
     loadSoStatuses,
     neededStock,
     statusName,
     statusVariantOf,
+    takesStock,
   } from "$lib/serviceOrderStatus";
   import { soNotice } from "$lib/state/serviceOrderNotice.svelte";
   import Banner from "$lib/components/Banner.svelte";
@@ -373,11 +373,13 @@
 
   /**
    * Why a line gets a check. "add": line is not on draft yet, a check adds
-   * it. "raise": Cancel sets quantity back to `before`.
+   * it. "raise" and "status": Cancel sets quantity or draft status back to
+   * `before`.
    */
   type Cause =
     | { kind: "add" }
-    | { kind: "raise"; before: number | null };
+    | { kind: "raise"; before: number | null }
+    | { kind: "status"; before: number };
   type CheckTask = { line: Line; cause: Cause };
 
   /** A line beyond stock: dialog shows it. */
@@ -414,14 +416,11 @@
     runChecks();
   }
 
-  /** Lines that saved order holds (En cours and Fini). */
-  function heldLines(): Line[] {
-    const saved = complete?.serviceOrder.statusId;
-    if (isNew || !complete) return [];
-    return saved === STATUS_IN_PROGRESS || saved === STATUS_FINISHED
+  /** Lines that saved order holds: none unless its status takes stock. */
+  const heldLines = (): Line[] =>
+    !isNew && complete && takesStock(complete.serviceOrder.statusId)
       ? toLines(complete)
       : [];
-  }
 
   /**
    * Stock check of `task` with draft as it is now. Null: no check needed or
@@ -432,7 +431,7 @@
   ): Promise<Shortage | null | undefined> {
     const { line, cause } = task;
     const kind = STOCK_KIND[line.kind];
-    if (!kind || !draft) return null;
+    if (!kind || !draft || !takesStock(draft.statusId)) return null;
     // A line removed while it waited needs no check.
     if (cause.kind !== "add" && !draft.lines.includes(line)) return null;
     const lines = cause.kind === "add" ? [...draft.lines, line] : draft.lines;
@@ -486,6 +485,23 @@
     enqueue([{ line, cause: { kind: "raise", before } }]);
   }
 
+  /**
+   * New draft status. From a status without stock to one that takes stock,
+   * each item and assembly line gets a check (one per line in queue).
+   */
+  function changeStatus(next: number) {
+    if (!draft) return;
+    const before = draft.statusId;
+    draft.statusId = next;
+    if (takesStock(before) || !takesStock(next)) return;
+    queue = queue.filter((task) => task.cause.kind !== "status");
+    enqueue(
+      draft.lines
+        .filter((line) => STOCK_KIND[line.kind])
+        .map((line) => ({ line, cause: { kind: "status", before } })),
+    );
+  }
+
   const shortKits = $derived(shortage?.check.kits ?? []);
   const chosenKit = $derived(
     shortKits.find((k) => k.assemblyId === kitId) ?? shortKits[0] ?? null,
@@ -510,10 +526,15 @@
     runChecks();
   }
 
+  // Cancel of a status check sets status back and drops its other checks.
   function cancelShortage() {
     if (!shortage) return;
     const { line, cause } = shortage;
     if (cause.kind === "raise") line.quantity = cause.before;
+    if (cause.kind === "status" && draft) {
+      draft.statusId = cause.before;
+      queue = queue.filter((task) => task.cause.kind !== "status");
+    }
     shortage = null;
     runChecks();
   }
@@ -716,9 +737,7 @@
                   options={statusOptions}
                   value={draft.statusId}
                   disabled={locked}
-                  onchange={(v) => {
-                    if (draft) draft.statusId = Number(v);
-                  }}
+                  onchange={(v) => changeStatus(Number(v))}
                 />
               </dd>
 

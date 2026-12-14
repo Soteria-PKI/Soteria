@@ -169,7 +169,6 @@
     quantity: stock(v),
     discountId: v.discountId,
     taxClassId: v.taxClassId,
-    vendorId: v.vendorId,
     lowStockAt: num(v.lowStockAt),
   });
 

@@ -21,6 +21,7 @@
 //!
 //! A "Fini" order is locked: it can't be edited or moved to another status.
 
+use super::complete_assembly::{kit_stock, parts, short_parts};
 use super::crud_tables::{Assembly, Item, Labour, ServiceOrder};
 use rusqlite::{Connection, Error, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
@@ -334,6 +335,171 @@ fn change_status(connection: &Connection, id: i64, status_id: i64) -> Result<Vec
     (status_id, id),
   )?;
   move_stock(connection, &before, &held_stock(connection, id)?)
+}
+
+// ---- Shortage check (SS-258) ------------------------------------------------
+
+/// Target of a new service order line that takes stock.
+#[derive(Debug, Clone, Copy, Deserialize, TS)]
+#[ts(export)]
+pub enum StockKind {
+  Item,
+  Assembly,
+}
+
+/// A kit in stock that contains a missing item: "Unbuild N <kit>".
+#[derive(Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct KitOption {
+  assembly_id: i64,
+  name: String,
+  /// Kits in stock, 1 or more.
+  stock: i64,
+  /// Kits to unbuild: smallest N that covers `missing`, else all kits in
+  /// stock.
+  unbuild: i64,
+  /// Items that `unbuild` kits give back.
+  gives: i64,
+  /// Whether `gives` covers all of `missing`.
+  covers: bool,
+}
+
+/// An item that blocks "Build N": `needed` for N kits, `stock` in stock.
+#[derive(Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ShortItem {
+  item_id: i64,
+  name: String,
+  needed: i64,
+  stock: i64,
+}
+
+/// Stock of an item or assembly for a new line of `quantity`.
+#[derive(Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct StockCheck {
+  /// Stock now; empty stock counts as 0.
+  stock: i64,
+  /// `quantity - stock` when stock is short, else 0.
+  missing: i64,
+  /// Missing item: kits that contain it. Full covers first (by `unbuild`,
+  /// then name), then partial covers (most items first, then name).
+  kits: Vec<KitOption>,
+  /// Missing kit: kits to build (= `missing`).
+  build: i64,
+  /// Missing kit: items short for `build` kits. Empty: "Build N" is possible.
+  build_short: Vec<ShortItem>,
+}
+
+/// Checks stock for a new line of `quantity` × item or assembly `id`, before
+/// a service order page adds it. Reads only. A new line has no held stock
+/// (each target is on an order once), so order does not count.
+#[tauri::command]
+pub(crate) fn check_line_stock(
+  kind: StockKind,
+  id: i64,
+  quantity: i64,
+) -> Result<StockCheck, String> {
+  check_stock(&open().map_err(|e| e.to_string())?, kind, id, quantity)
+}
+
+fn check_stock(
+  connection: &Connection,
+  kind: StockKind,
+  id: i64,
+  quantity: i64,
+) -> Result<StockCheck, String> {
+  if quantity < 1 {
+    return Err("The quantity must be 1 or more".into());
+  }
+  let stock = match kind {
+    StockKind::Item => item_stock(connection, id)?,
+    StockKind::Assembly => kit_stock(connection, id)?.1,
+  };
+  let missing = (quantity - stock).max(0);
+  let mut check = StockCheck {
+    stock,
+    missing,
+    kits: Vec::new(),
+    build: 0,
+    build_short: Vec::new(),
+  };
+  if missing == 0 {
+    return Ok(check);
+  }
+  match kind {
+    StockKind::Item => check.kits = kits_with_item(connection, id, missing)?,
+    StockKind::Assembly => {
+      check.build = missing;
+      check.build_short = short_parts(&parts(connection, id)?, missing)
+        .into_iter()
+        .map(|(part, needed)| ShortItem {
+          item_id: part.item_id,
+          name: part.name.clone(),
+          needed,
+          stock: part.stock,
+        })
+        .collect();
+    }
+  }
+  Ok(check)
+}
+
+fn item_stock(connection: &Connection, id: i64) -> Result<i64, String> {
+  connection
+    .query_row(
+      "SELECT COALESCE(quantity, 0) FROM item WHERE id = ?1",
+      (id,),
+      |row| row.get(0),
+    )
+    .optional()
+    .map_err(|e| e.to_string())?
+    .ok_or_else(|| format!("Item {id} not found"))
+}
+
+/// Kits in stock that contain item `item_id`, with what unbuild of them gives
+/// against `missing` items, in [`StockCheck::kits`] order.
+fn kits_with_item(
+  connection: &Connection,
+  item_id: i64,
+  missing: i64,
+) -> Result<Vec<KitOption>, String> {
+  let mut kits = err_wrap(|| {
+    let mut statement = connection.prepare(
+      "SELECT assembly.id, assembly.name, assembly.quantity, COALESCE(line.quantity, 1)
+       FROM junc_assembly_item AS line JOIN assembly ON assembly.id = line.assembly_id
+       WHERE line.item_id = ?1 AND assembly.quantity > 0 AND COALESCE(line.quantity, 1) > 0",
+    )?;
+    statement
+      .query_map((item_id,), |row| {
+        let (stock, per_kit): (i64, i64) = (row.get(2)?, row.get(3)?);
+        // Smallest N with N × per_kit >= missing, at most kit stock.
+        let unbuild = ((missing + per_kit - 1) / per_kit).min(stock);
+        Ok(KitOption {
+          assembly_id: row.get(0)?,
+          name: row.get(1)?,
+          stock,
+          unbuild,
+          gives: unbuild * per_kit,
+          covers: unbuild * per_kit >= missing,
+        })
+      })?
+      .collect::<Result<Vec<_>, _>>()
+  })?;
+  kits.sort_by(|a, b| {
+    b.covers.cmp(&a.covers).then_with(|| {
+      if a.covers {
+        a.unbuild.cmp(&b.unbuild)
+      } else {
+        b.gives.cmp(&a.gives)
+      }
+      .then_with(|| a.name.cmp(&b.name))
+    })
+  });
+  Ok(kits)
 }
 
 // ---- Reading and writing ----------------------------------------------------
@@ -758,5 +924,111 @@ mod tests {
     assert!(validate_lines(&input(vec![], vec![line(1, 1), line(1, 2)])).is_err());
     assert!(validate_lines(&input(vec![], vec![line(1, 0)])).is_err());
     assert!(validate_lines(&input(vec![line(1, 1)], vec![line(1, 2)])).is_ok());
+  }
+
+  // ---- check_line_stock (SS-258) ----
+
+  /// `seeded` plus kits that contain item 2 "A item" (stock 1), and item 3
+  /// "Lone item" (stock 0) in no kit.
+  fn with_kits() -> Connection {
+    let connection = seeded();
+    connection
+      .execute_batch(
+        "INSERT INTO item (id, name, quantity) VALUES (3, 'Lone item', NULL);
+         INSERT INTO assembly (id, name, quantity) VALUES
+           (2, 'Big kit', 1), (3, 'Small kit', 5), (4, 'Pair kit', 3),
+           (5, 'Another pair', 2), (6, 'Tiny kit', 1), (7, 'Zero kit', 0), (8, 'Empty kit', NULL);
+         INSERT INTO junc_assembly_item (assembly_id, item_id, quantity) VALUES
+           (2, 2, 3), (2, 1, 1), (3, 2, 1), (4, 2, 2), (5, 2, 2), (6, 2, NULL),
+           (7, 2, 1), (8, 2, 1);",
+      )
+      .unwrap();
+    connection
+  }
+
+  fn check(kind: StockKind, id: i64, quantity: i64) -> StockCheck {
+    check_stock(&with_kits(), kind, id, quantity).unwrap()
+  }
+
+  #[test]
+  fn check_line_stock_gives_0_missing_when_stock_is_enough() {
+    let item = check(StockKind::Item, 1, 10);
+    assert_eq!((item.stock, item.missing, item.kits.len()), (10, 0, 0));
+    let kit = check(StockKind::Assembly, 1, 2);
+    assert_eq!((kit.stock, kit.missing, kit.build), (2, 0, 0));
+    assert!(check_stock(&with_kits(), StockKind::Item, 1, 0).is_err());
+    assert!(check_stock(&with_kits(), StockKind::Item, 42, 1).is_err());
+  }
+
+  #[test]
+  fn check_line_stock_lists_kits_of_a_short_item_in_order() {
+    // 5 needed, 1 in stock: 4 missing.
+    let check = check(StockKind::Item, 2, 5);
+    assert_eq!((check.stock, check.missing), (1, 4));
+    let kits: Vec<(&str, i64, i64, bool)> = check
+      .kits
+      .iter()
+      .map(|kit| (kit.name.as_str(), kit.unbuild, kit.gives, kit.covers))
+      .collect();
+    assert_eq!(
+      kits,
+      vec![
+        // Full covers by smallest N, then name.
+        ("Another pair", 2, 4, true),
+        ("Pair kit", 2, 4, true),
+        ("Small kit", 4, 4, true),
+        // Partial covers: all kits in stock, most items first.
+        ("Big kit", 1, 3, false),
+        ("Tiny kit", 1, 1, false),
+      ]
+    );
+    assert_eq!((check.kits[0].assembly_id, check.kits[0].stock), (5, 2));
+  }
+
+  #[test]
+  fn check_line_stock_skips_kits_with_no_stock() {
+    let check = check(StockKind::Item, 2, 2);
+    let names: Vec<&str> = check.kits.iter().map(|kit| kit.name.as_str()).collect();
+    assert!(!names.contains(&"Zero kit"));
+    assert!(!names.contains(&"Empty kit"));
+    assert_eq!(names.len(), 5);
+  }
+
+  #[test]
+  fn check_line_stock_gives_no_kit_for_item_in_no_kit() {
+    let check = check(StockKind::Item, 3, 1);
+    assert_eq!((check.stock, check.missing), (0, 1));
+    assert!(check.kits.is_empty());
+  }
+
+  #[test]
+  fn check_line_stock_builds_missing_kits_also_below_zero() {
+    let short = check(StockKind::Assembly, 1, 5);
+    assert_eq!((short.stock, short.missing, short.build), (2, 3, 3));
+    assert!(short.build_short.is_empty());
+    assert!(short.kits.is_empty());
+
+    let connection = with_kits();
+    connection
+      .execute("UPDATE assembly SET quantity = -2 WHERE id = 1", ())
+      .unwrap();
+    let below = check_stock(&connection, StockKind::Assembly, 1, 1).unwrap();
+    assert_eq!((below.stock, below.missing, below.build), (-2, 3, 3));
+  }
+
+  #[test]
+  fn check_line_stock_names_item_that_blocks_build() {
+    // 6 kits to build need 12 × item 1, 10 in stock.
+    let check = check(StockKind::Assembly, 1, 8);
+    assert_eq!(check.build, 6);
+    assert_eq!(
+      check.build_short,
+      vec![ShortItem {
+        item_id: 1,
+        name: "B item".into(),
+        needed: 12,
+        stock: 10,
+      }]
+    );
   }
 }

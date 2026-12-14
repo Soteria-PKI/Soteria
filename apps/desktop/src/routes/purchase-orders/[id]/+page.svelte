@@ -53,6 +53,8 @@
   let itemBoxes = $state<ItemBox[]>([]);
   let saving = $state(false);
   let saveError = $state<string | null>(null);
+  // Vendor, item and box list load error; cancel() keeps it.
+  let loadError = $state<string | null>(null);
 
   const num = (v: number | null | undefined) =>
     v === null || v === undefined ? null : Number(v);
@@ -194,6 +196,7 @@
   $effect(() => {
     if (!editable || optionsLoaded) return;
     optionsLoaded = true;
+    loadError = null;
     Promise.all([
       invoke<Vendor[]>("read_vendor"),
       invoke<Item[]>("read_item"),
@@ -206,7 +209,7 @@
       })
       .catch((e) => {
         optionsLoaded = false;
-        saveError = String(e);
+        loadError = String(e);
       });
   });
 
@@ -556,6 +559,9 @@
       {actions}
     />
 
+    {#if loadError}
+      <Banner tone="error">{loadError}</Banner>
+    {/if}
     {#if saveError}
       <Banner tone="error">{saveError}</Banner>
     {/if}

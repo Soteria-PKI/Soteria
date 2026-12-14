@@ -25,6 +25,7 @@ import {
   visibleRows,
 } from "../src/lib/reorderList";
 import type { NeedDateSource } from "../src/lib/types/NeedDateSource";
+import type { OnOrderStatus } from "../src/lib/types/OnOrderStatus";
 import type { ReorderKind } from "../src/lib/types/ReorderKind";
 import type { ReorderNeed } from "../src/lib/types/ReorderNeed";
 import type { ReorderOnOrder } from "../src/lib/types/ReorderOnOrder";
@@ -243,17 +244,23 @@ const soNeed = (
   quantity: number,
 ): ReorderNeed => ({ serviceOrderId, neededBy, dateSource, quantity });
 
+// Status by default: no date, counts, else too late.
 const poLine = (
   arrivalDate: string | null,
   quantity: number,
   countedQuantity: number,
+  status: OnOrderStatus = arrivalDate === null
+    ? "noDate"
+    : countedQuantity > 0
+      ? "counts"
+      : "tooLate",
 ): ReorderOnOrder => ({
   purchaseOrderId: 6,
   orderId: "PO-2026-006",
   arrivalDate,
   quantity,
   countedQuantity,
-  counts: countedQuantity > 0,
+  status,
 });
 
 test("need text names order, quantity, date and its source", () => {
@@ -270,7 +277,7 @@ test("need text names order, quantity, date and its source", () => {
   );
 });
 
-test("open order text and status: counts, too late, no arrival date", () => {
+test("open order text and status: counts, extra, too late, no arrival date", () => {
   const inTime = poLine("2026-12-16", 3, 3);
   assert.equal(orderLabel(inTime), "PO-2026-006 · 3");
   assert.equal(orderDateText(inTime), "arrives Dec 16");
@@ -282,6 +289,11 @@ test("open order text and status: counts, too late, no arrival date", () => {
   assert.deepEqual(orderStatus(poLine("2026-12-20", 10, 2)), {
     text: "counts 2",
     tone: "completed",
+  });
+  // In time, but stock already covers needs.
+  assert.deepEqual(orderStatus(poLine("2026-12-16", 4, 0, "extra")), {
+    text: "extra",
+    tone: "neutral",
   });
   const undated = poLine(null, 5, 0);
   assert.equal(orderDateText(undated), "no arrival date");

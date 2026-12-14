@@ -212,18 +212,31 @@ export const orderDateText = (order: ReorderOnOrder) =>
     ? "no arrival date"
     : `arrives ${dateText(order.arrivalDate)}`;
 
-export type SourceStatus = { text: string; tone: "completed" | "awaiting" };
+export type SourceStatus = {
+  text: string;
+  tone: "completed" | "neutral" | "awaiting";
+};
 
-// No status without an arrival date. Only a part counts when rest of order
-// arrives after a need that stays short.
+// Status from backend: "counts" (needs take it; "counts 2" when they take
+// only a part), "extra" (in time but not needed), "too late" (after every
+// need still short), none without an arrival date.
 export function orderStatus(order: ReorderOnOrder): SourceStatus | null {
-  if (order.arrivalDate === null) return null;
-  if (!order.counts) return { text: "too late", tone: "awaiting" };
-  const text =
-    order.countedQuantity === order.quantity
-      ? "counts"
-      : `counts ${order.countedQuantity}`;
-  return { text, tone: "completed" };
+  switch (order.status) {
+    case "counts":
+      return {
+        text:
+          order.countedQuantity === order.quantity
+            ? "counts"
+            : `counts ${order.countedQuantity}`,
+        tone: "completed",
+      };
+    case "extra":
+      return { text: "extra", tone: "neutral" };
+    case "tooLate":
+      return { text: "too late", tone: "awaiting" };
+    case "noDate":
+      return null;
+  }
 }
 
 // "Stock 2 − needs 6 + on order 5 = 1, 1 not covered in time → suggested 3

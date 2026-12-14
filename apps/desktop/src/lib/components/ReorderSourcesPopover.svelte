@@ -192,4 +192,8 @@
     font-size: var(--text-xs);
     color: var(--text-muted);
   }
+  /* Status text (S2) has no neutral tone: "extra" takes neutral pill text. */
+  .status-text-neutral {
+    color: var(--text-muted);
+  }
 </style>

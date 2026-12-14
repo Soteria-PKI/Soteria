@@ -83,8 +83,22 @@ pub struct ReorderOnOrder {
   quantity: i64,
   /// Part of `quantity` that needs take: it arrives in time for them.
   counted_quantity: i64,
-  /// `counted_quantity > 0`; false = needs take none of it.
-  counts: bool,
+  status: OnOrderStatus,
+}
+
+/// What an open order line does for needs of its row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum OnOrderStatus {
+  /// Needs take some of it (`counted_quantity > 0`).
+  Counts,
+  /// Arrives in time, but stock and earlier orders already cover needs.
+  Extra,
+  /// Arrives after every need that stays short.
+  TooLate,
+  /// No arrival date: never counts.
+  NoDate,
 }
 
 /// An item or a box to order.
@@ -357,7 +371,7 @@ fn open_orders(
         arrival_date: row.get(3)?,
         quantity: row.get(4)?,
         counted_quantity: 0,
-        counts: false,
+        status: OnOrderStatus::NoDate,
       },
     ))
   })?;
@@ -451,12 +465,19 @@ fn count_on_order(
       order.counted_quantity = order.quantity - left;
     }
   }
-  for order in orders.iter_mut() {
-    order.counts = order.counted_quantity > 0;
-  }
-  short
+  let shortage = short
     .iter()
-    .fold(0, |sum: i64, quantity| sum.saturating_add(*quantity))
+    .fold(0, |sum: i64, quantity| sum.saturating_add(*quantity));
+  for order in orders.iter_mut() {
+    order.status = match order.arrival_date {
+      None => OnOrderStatus::NoDate,
+      Some(_) if order.counted_quantity > 0 => OnOrderStatus::Counts,
+      // Needs take none of it, so each need still short is before arrival.
+      Some(_) if shortage > 0 => OnOrderStatus::TooLate,
+      Some(_) => OnOrderStatus::Extra,
+    };
+  }
+  shortage
 }
 
 /// Vendor links of a record, preferred first, and its preferred vendor id.
@@ -717,17 +738,61 @@ mod tests {
       arrival_date: arrival_date.map(Into::into),
       quantity,
       counted_quantity: 0,
-      counts: false,
+      status: OnOrderStatus::NoDate,
     }
   }
 
   /// Counted quantity of each order after `count_on_order`.
-  fn counted(stock: i64, needs: &[ReorderNeed], mut orders: Vec<ReorderOnOrder>) -> Vec<i64> {
+  fn counted(stock: i64, needs: &[ReorderNeed], orders: Vec<ReorderOnOrder>) -> Vec<i64> {
+    counted_and_status(stock, needs, orders)
+      .into_iter()
+      .map(|(quantity, _)| quantity)
+      .collect()
+  }
+
+  fn counted_and_status(
+    stock: i64,
+    needs: &[ReorderNeed],
+    mut orders: Vec<ReorderOnOrder>,
+  ) -> Vec<(i64, OnOrderStatus)> {
     count_on_order(stock, TODAY, needs, &mut orders);
     for order in &orders {
-      assert_eq!(order.counts, order.counted_quantity > 0);
+      assert_eq!(
+        order.status == OnOrderStatus::Counts,
+        order.counted_quantity > 0
+      );
     }
-    orders.iter().map(|order| order.counted_quantity).collect()
+    orders
+      .iter()
+      .map(|order| (order.counted_quantity, order.status))
+      .collect()
+  }
+
+  #[test]
+  fn status_tells_extra_from_too_late() {
+    use OnOrderStatus::{Counts, Extra, NoDate, TooLate};
+    // Stock covers SO 13: PO 6 arrives in time but is not needed.
+    let needs = [need(13, "2026-12-18", 4)];
+    let orders = vec![order(6, Some("2026-12-16"), 3), order(7, None, 2)];
+    assert_eq!(
+      counted_and_status(4, &needs, orders),
+      [(0, Extra), (0, NoDate)]
+    );
+    // PO 6 covers SO 13, PO 7 is extra: no need stays short.
+    let orders = vec![
+      order(6, Some("2026-12-16"), 4),
+      order(7, Some("2026-12-17"), 2),
+    ];
+    assert_eq!(
+      counted_and_status(0, &needs, orders),
+      [(4, Counts), (0, Extra)]
+    );
+    // SO 13 stays short and PO 6 arrives after it.
+    let orders = vec![order(6, Some("2026-12-19"), 4)];
+    assert_eq!(counted_and_status(0, &needs, orders), [(0, TooLate)]);
+    // Low stock row without needs: every dated order is extra.
+    let orders = vec![order(6, Some("2027-03-01"), 3)];
+    assert_eq!(counted_and_status(3, &[], orders), [(0, Extra)]);
   }
 
   #[test]
@@ -967,7 +1032,7 @@ mod tests {
     let filter = row(&rows, Item, 10);
     // Stock 2 - needs 6 + on order 5 = 1, SO 15 misses 1 (PO 7 is late for
     // it) -> suggested 3 (threshold 4).
-    let summary: Vec<(i64, Option<&str>, i64, bool)> = filter
+    let summary: Vec<(i64, Option<&str>, i64, OnOrderStatus)> = filter
       .open_orders
       .iter()
       .map(|o| {
@@ -975,16 +1040,16 @@ mod tests {
           o.purchase_order_id,
           o.arrival_date.as_deref(),
           o.counted_quantity,
-          o.counts,
+          o.status,
         )
       })
       .collect();
     assert_eq!(
       summary,
       vec![
-        (6, Some("2026-12-16"), 3, true),
-        (7, Some("2026-12-30"), 0, false),
-        (8, None, 0, false),
+        (6, Some("2026-12-16"), 3, OnOrderStatus::Counts),
+        (7, Some("2026-12-30"), 0, OnOrderStatus::TooLate),
+        (8, None, 0, OnOrderStatus::NoDate),
       ]
     );
     assert_eq!(filter.open_orders[0].order_id, "PO-2026-006");
@@ -1005,7 +1070,8 @@ mod tests {
     // Plug box: its order has no arrival date.
     let plug_box = row(&rows, ItemBox, 10);
     assert_eq!((plug_box.on_order, plug_box.covered), (0, false));
-    assert!(!plug_box.open_orders[0].counts);
+    assert_eq!(plug_box.open_orders[0].status, OnOrderStatus::NoDate);
+    assert_eq!(plug.open_orders[0].status, OnOrderStatus::Extra);
     // At threshold with nothing on order is not covered.
     let bolt = row(&rows, Item, 2);
     assert_eq!(
@@ -1045,6 +1111,9 @@ mod tests {
     assert_eq!(json["needs"][0]["neededBy"], "2026-12-18");
     assert_eq!(json["openOrders"][0]["orderId"], "PO-2026-006");
     assert_eq!(json["openOrders"][0]["countedQuantity"], 3);
+    assert_eq!(json["openOrders"][0]["status"], "counts");
+    assert_eq!(json["openOrders"][1]["status"], "tooLate");
+    assert_eq!(json["openOrders"][2]["status"], "noDate");
     assert_eq!(json["onOrder"], 5);
     assert_eq!(json["shortage"], 1);
     assert_eq!(json["covered"], false);

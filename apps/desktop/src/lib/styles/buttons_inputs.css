@@ -166,6 +166,16 @@ button:focus-visible,
   font-size: var(--text-xs);
 }
 
+/* Button "Icon only" (B1): square, needs an aria-label */
+.btn-icon-only {
+  width: var(--control-height-md);
+  padding: 0;
+}
+
+.btn-sm.btn-icon-only {
+  width: var(--control-height-sm);
+}
+
 /* Icon button (B2): icon only, for row actions, collapse, close, remove, sort
    and status steps. Kind: ghost or outline. Size: xs (Icon size xs) or sm
    (Icon size md). Needs an aria-label. */

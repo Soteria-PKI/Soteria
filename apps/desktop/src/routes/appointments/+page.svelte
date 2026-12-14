@@ -232,7 +232,7 @@
       <div class="period-nav">
         <button
           type="button"
-          class="btn btn-secondary btn-sm period-step"
+          class="btn btn-secondary btn-sm btn-icon-only"
           aria-label={view === "week" ? "Previous week" : "Previous month"}
           onclick={() => step(-1)}><Icon name="chevron-left" /></button
         >
@@ -246,7 +246,7 @@
         >
         <button
           type="button"
-          class="btn btn-secondary btn-sm period-step"
+          class="btn btn-secondary btn-sm btn-icon-only"
           aria-label={view === "week" ? "Next week" : "Next month"}
           onclick={() => step(1)}><Icon name="chevron-right" /></button
         >
@@ -408,19 +408,6 @@
     background: var(--bg-page);
   }
 
-  /* Title for screen readers only: list pages show no page header. */
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-    border: 0;
-  }
-
   .period-label {
     margin: 0;
     font-size: var(--text-lg);
@@ -431,11 +418,6 @@
   .period-nav {
     display: flex;
     gap: var(--space-6);
-  }
-  /* Icon-only button: square. */
-  .period-step {
-    width: var(--control-height-sm);
-    padding: 0;
   }
 
   .appointments-banner {

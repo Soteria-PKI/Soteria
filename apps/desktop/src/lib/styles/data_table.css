@@ -15,16 +15,6 @@
   font-family: var(--font-sans);
 }
 
-/* Toolbar & Filter Bar */
-.table-toolbar {
-  padding: var(--space-12) var(--space-16);
-  display: flex;
-  align-items: center;
-  gap: var(--space-12);
-  background: var(--surface-main);
-  border-bottom: var(--border-width) solid var(--border-color);
-}
-
 /* Page-top toolbar (C11) of a list page: full width, pinned to top of its
    scroll container. Order: view filter, calendar filter, period, period nav,
    search (fills), filter bar, switch, action. */
@@ -43,7 +33,20 @@
   border-bottom: var(--border-width) solid var(--border-color);
 }
 
-/* Search field fills free toolbar space */
+/* Items keep their natural width; on a narrow row they wrap to a next line
+   instead of shrinking under their content and overlapping. */
+.page-toolbar > * {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+/* Action stays at end of its line, also after a wrap */
+.page-toolbar > .btn:last-child {
+  margin-left: auto;
+}
+
+/* Search field fills free toolbar space, never under its min width */
+.page-toolbar > .search-input-wrapper,
 .search-input-wrapper {
   flex: 1 1 var(--search-min-width);
   min-width: var(--search-min-width);
@@ -90,8 +93,8 @@
   color: var(--text-placeholder);
 }
 
-/* Filter bar (C10) hugs its segments. Fill: equal segments
-   (--segment-fill-width). Compact: add .status-filter-bar-compact. */
+/* Filter bar (C10) hugs its segments. Fill: segments at least
+   --segment-fill-width. Compact: add .status-filter-bar-compact. */
 .status-filter-bar {
   flex: 0 0 auto;
   display: flex;
@@ -102,8 +105,12 @@
   gap: var(--space-4);
 }
 
+/* Min width, not flex basis: a bar takes its width from segment content, so
+   a wider basis made segments spill out of bar over next toolbar item. */
 .filter-btn {
-  flex: 0 0 var(--segment-fill-width);
+  flex: 0 0 auto;
+  min-width: var(--segment-fill-width);
+  white-space: nowrap;
   padding: 0 var(--space-6);
   height: var(--control-height-sm);
   border: none;
@@ -123,7 +130,7 @@
 }
 
 .status-filter-bar-compact .filter-btn {
-  flex: 0 0 auto;
+  min-width: 0;
 }
 
 .filter-btn:hover {

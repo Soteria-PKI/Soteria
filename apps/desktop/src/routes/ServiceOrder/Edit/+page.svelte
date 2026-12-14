@@ -177,6 +177,7 @@
 
   async function load(id: number) {
     const token = ++loadToken;
+    dropChecks();
     loading = true;
     error = null;
     try {
@@ -201,6 +202,7 @@
 
   function initNew() {
     ++loadToken; // drop any in-flight load
+    dropChecks();
     complete = blankOrder();
     draft = toDraft(complete);
     resetDates();
@@ -331,8 +333,8 @@
     ),
   );
 
-  async function addLine() {
-    if (!draft || !newLineKind || !canAdd || checking) return;
+  function addLine() {
+    if (!draft || !newLineKind || !canAdd || stockBusy) return;
     const kind = newLineKind;
     const id = Number(newLine.split(":")[1]);
     const source = options[kind].find((o) => o.id === id);
@@ -345,14 +347,11 @@
       sku: source.sku,
       quantity: newLineQuantity,
     };
-    const found = await shortageOf(line, newLineQuantity);
-    if (found === undefined) return;
-    if (found) shortage = { ...found, line, raise: false, before: null };
-    else pushLine(line);
+    enqueue([{ line, cause: { kind: "add" } }]);
   }
 
   function pushLine(line: Line) {
-    if (!draft) return;
+    if (!draft || onOrder.has(lineKey(line.kind, line.id))) return;
     draft.lines.push(line);
     // Keep table order of a loaded order: items, labour, assemblies.
     draft.lines.sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
@@ -372,27 +371,47 @@
   };
 
   /**
-   * New line, or raised quantity of a line, beyond stock. `raise`: line is
-   * on draft already, and Cancel sets its quantity back to `before`.
+   * Why a line gets a check. "add": line is not on draft yet, a check adds
+   * it. "raise": Cancel sets quantity back to `before`.
    */
-  type Shortage = {
-    line: Line;
-    needed: number;
-    check: StockCheck;
-    raise: boolean;
-    before: number | null;
-  };
+  type Cause =
+    | { kind: "add" }
+    | { kind: "raise"; before: number | null };
+  type CheckTask = { line: Line; cause: Cause };
+
+  /** A line beyond stock: dialog shows it. */
+  type Shortage = CheckTask & { needed: number; check: StockCheck };
 
   let shortage = $state<Shortage | null>(null);
+  /** A check runs or waits for its turn. */
   let checking = $state(false);
   let shortBusy = $state(false);
   let shortError = $state<string | null>(null);
-  // Save waits until no check runs and no dialog is open.
-  const stockBusy = $derived(checking || shortage !== null);
   /** Kit of "Kit to unbuild" Select; null picks first kit. */
   let kitId = $state<number | null>(null);
   /** Quantity of a line when its input got focus. */
   let quantityBefore: number | null = null;
+  // Checks run one at a time, in order. Cancel and a new load clear queue
+  // and change token, so a check that ends after them does nothing.
+  let queue: CheckTask[] = [];
+  let running = false;
+  let checkToken = 0;
+
+  // Save and Cancel wait until no check runs and no dialog is open.
+  const stockBusy = $derived(checking || shortage !== null);
+
+  function dropChecks() {
+    checkToken++;
+    queue = [];
+    running = false;
+    checking = false;
+    shortage = null;
+  }
+
+  function enqueue(tasks: CheckTask[]) {
+    queue.push(...tasks);
+    runChecks();
+  }
 
   /** Quantity of a line that saved order holds (En cours and Fini). */
   function held(line: Line): number {
@@ -407,42 +426,65 @@
   }
 
   /**
-   * Stock check of `line` at `quantity`. Null: stock is enough (or labour).
-   * Undefined: check failed, error shows in Banner.
+   * Stock check of `task` with draft as it is now. Null: no check needed or
+   * stock is enough. Undefined: check failed, error shows in Banner.
    */
   async function shortageOf(
-    line: Line,
-    quantity: number,
-  ): Promise<{ needed: number; check: StockCheck } | null | undefined> {
+    task: CheckTask,
+  ): Promise<Shortage | null | undefined> {
+    const { line, cause } = task;
     const kind = STOCK_KIND[line.kind];
-    const needed = quantity - held(line);
-    if (!kind || needed < 1) return null;
-    checking = true;
+    if (!kind || !draft) return null;
+    // A line removed while it waited needs no check.
+    if (cause.kind !== "add" && !draft.lines.includes(line)) return null;
+    const needed = (line.quantity ?? 0) - held(line);
+    if (needed < 1) return null;
     try {
       const check = await invoke<StockCheck>("check_line_stock", {
         kind,
         id: line.id,
         quantity: needed,
       });
-      kitId = null;
-      shortError = null;
-      return check.missing > 0 ? { needed, check } : null;
+      return check.missing > 0 ? { ...task, needed, check } : null;
     } catch (e) {
       saveError = e instanceof Error ? e.message : String(e);
       return undefined;
-    } finally {
-      checking = false;
     }
   }
 
-  async function checkRaise(line: Line) {
+  /** Runs queued checks until queue is empty or a dialog opens. */
+  async function runChecks() {
+    if (running || shortage) return;
+    const token = checkToken;
+    running = true;
+    checking = true;
+    while (queue.length > 0) {
+      const task = queue[0];
+      queue = queue.slice(1);
+      const found = await shortageOf(task);
+      if (token !== checkToken) return;
+      if (found === undefined) {
+        queue = [];
+      } else if (found) {
+        kitId = null;
+        shortError = null;
+        shortage = found;
+        break;
+      } else if (task.cause.kind === "add") {
+        pushLine(task.line);
+      }
+    }
+    running = false;
+    checking = queue.length > 0;
+  }
+
+  function checkRaise(line: Line) {
     const before = quantityBefore;
     quantityBefore = line.quantity;
     const quantity = line.quantity;
     if (quantity === null || !quantityValid(quantity)) return;
     if (before !== null && quantity <= before) return;
-    const found = await shortageOf(line, quantity);
-    if (found) shortage = { ...found, line, raise: true, before };
+    enqueue([{ line, cause: { kind: "raise", before } }]);
   }
 
   const shortKits = $derived(shortage?.check.kits ?? []);
@@ -462,32 +504,60 @@
       !shortage.check.recipeEmpty,
   );
 
-  // "Add anyway", and end of Unbuild N or Build N: keep line.
+  // "Add anyway", and end of Unbuild N or Build N: keep line, next check.
   function keepLine() {
-    if (shortage && !shortage.raise) pushLine(shortage.line);
+    if (shortage?.cause.kind === "add") pushLine(shortage.line);
     shortage = null;
+    runChecks();
   }
 
   function cancelShortage() {
-    if (shortage?.raise) shortage.line.quantity = shortage.before;
+    if (!shortage) return;
+    const { line, cause } = shortage;
+    if (cause.kind === "raise") line.quantity = cause.before;
     shortage = null;
+    runChecks();
   }
 
-  /** Builds or unbuilds kits, then keeps line. Stock move stays without Save. */
+  /**
+   * Builds or unbuilds kits, then keeps line. Stock move stays without Save.
+   * After a refusal, dialog shows stock as it is now.
+   */
   async function moveKits(
     command: "build_assembly" | "unbuild_assembly",
     id: number,
     quantity: number,
   ) {
+    const token = checkToken;
     shortBusy = true;
     shortError = null;
     try {
       await invoke<number>(command, { id, quantity });
-      keepLine();
+      if (token === checkToken) keepLine();
     } catch (e) {
       shortError = e instanceof Error ? e.message : String(e);
+      await refreshShortage(token);
     } finally {
       shortBusy = false;
+    }
+  }
+
+  /** Reads stock of open dialog again; its error stays in dialog. */
+  async function refreshShortage(token: number) {
+    const open = shortage;
+    const kind = open && STOCK_KIND[open.line.kind];
+    if (!open || !kind) return;
+    try {
+      const check = await invoke<StockCheck>("check_line_stock", {
+        kind,
+        id: open.line.id,
+        quantity: open.needed,
+      });
+      if (token === checkToken && shortage === open) {
+        shortage = { ...open, check };
+      }
+    } catch (e) {
+      shortError = e instanceof Error ? e.message : String(e);
     }
   }
 
@@ -558,6 +628,8 @@
 
   // New: back to the list. Existing: drop the changes.
   function cancel() {
+    if (stockBusy) return;
+    dropChecks();
     if (isNew) {
       goto("/ServiceOrder");
     } else if (complete) {
@@ -601,7 +673,7 @@
             <button
               type="button"
               class="btn btn-danger"
-              disabled={saving}
+              disabled={saving || stockBusy}
               onclick={cancel}
             >
               Cancel
@@ -779,7 +851,7 @@
                       <button
                         type="button"
                         class="btn btn-secondary btn-sm"
-                        disabled={!canAdd || checking}
+                        disabled={!canAdd || stockBusy}
                         onclick={addLine}
                       >
                         Add

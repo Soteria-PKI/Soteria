@@ -320,7 +320,7 @@
         return {
           value: key,
           label: o.name,
-          hint: o.sku ?? undefined,
+          hint: o.sku?.trim() || undefined,
           group: GROUP_LABEL[kind],
           disabled: onOrder.has(key),
         };
@@ -342,6 +342,8 @@
       sku: source.sku,
       quantity: newLineQuantity,
     });
+    // Keep table order of a loaded order: items, labour, assemblies.
+    draft.lines.sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
     newLine = "";
     newLineQuantity = 1;
   }

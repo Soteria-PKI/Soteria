@@ -15,13 +15,15 @@
     formatDuration,
     formatMoney,
     type LineKind,
+    type LineSource,
+    lineSources,
     lineTotal,
     SERVICE_STATUS,
     toEditLines,
     totals,
   } from "$lib/services";
-  import type { Assembly } from "$lib/types/Assembly";
   import type { Category } from "$lib/types/Category";
+  import type { CompleteAssembly } from "$lib/types/CompleteAssembly";
   import type { CompleteService } from "$lib/types/CompleteService";
   import type { CompleteServiceInput } from "$lib/types/CompleteServiceInput";
   import type { Employee } from "$lib/types/Employee";
@@ -44,6 +46,11 @@
     item: "Item",
     assembly: "Assembly",
   };
+  const GROUP_LABEL: Record<LineKind, string> = {
+    labour: "Labour",
+    item: "Items",
+    assembly: "Assemblies",
+  };
   const KIND_ORDER: LineKind[] = ["labour", "item", "assembly"];
 
   let complete = $state<CompleteService | null>(null);
@@ -59,9 +66,8 @@
 
   let categories = $state<Category[]>([]);
   let employees = $state<Employee[]>([]);
-  let labours = $state<Labour[]>([]);
-  let items = $state<Item[]>([]);
-  let assemblies = $state<Assembly[]>([]);
+  // Labour, items and assemblies that add row offers, with their unit price.
+  let sources = $state<LineSource[]>([]);
 
   // "<kind>:<id>" picked in add row, and quantity to add.
   let newLine = $state<string | null>(null);
@@ -115,13 +121,16 @@
     error = null;
     restoredFrom = null;
     try {
+      let labours: Labour[], items: Item[], assemblies: CompleteAssembly[];
       [categories, employees, labours, items, assemblies] = await Promise.all([
         invoke<Category[]>("read_category"),
         invoke<Employee[]>("read_employee"),
         invoke<Labour[]>("read_labour"),
         invoke<Item[]>("read_item"),
-        invoke<Assembly[]>("read_assembly"),
+        // Complete read: an assembly without manual price has a calculated price.
+        invoke<CompleteAssembly[]>("read_complete_assembly"),
       ]);
+      sources = lineSources(labours, items, assemblies);
       if (id === "new") {
         complete = null;
         draft = emptyDraft();
@@ -203,25 +212,16 @@
     { value: null, label: "None" },
     ...employees.map((e) => ({ value: e.id, label: e.name })),
   ]);
-  const lineOptions = $derived.by(() => {
-    const option = (
-      kind: LineKind,
-      group: string,
-      target: { id: number; name: string; sku: string | null },
-    ): ComboOption => ({
-      value: `${kind}:${target.id}`,
-      label: target.name,
-      hint: target.sku ?? undefined,
-      group,
-      disabled: onService.has(`${kind}:${target.id}`),
+  const lineOptions = $derived<ComboOption[]>(
+    sources.map((s) => ({
+      value: lineKey(s),
+      label: s.name,
+      hint: s.sku?.trim() || undefined,
+      group: GROUP_LABEL[s.kind],
+      disabled: onService.has(lineKey(s)),
       disabledHint: "on service",
-    });
-    return [
-      ...labours.map((l) => option("labour", "Labour", l)),
-      ...items.map((i) => option("item", "Items", i)),
-      ...assemblies.map((a) => option("assembly", "Assemblies", a)),
-    ];
-  });
+    })),
+  );
   const categoryName = (id: number | null) =>
     categories.find((c) => c.id === id)?.name ?? "—";
   const employeeName = (id: number | null) =>
@@ -229,24 +229,9 @@
 
   function addLine() {
     if (!draft || !newLine || !quantityValid(newQuantity)) return;
-    const [kind, rawId] = newLine.split(":") as [LineKind, string];
-    const id = Number(rawId);
-    const source =
-      kind === "labour"
-        ? labours.find((l) => l.id === id)
-        : kind === "item"
-          ? items.find((i) => i.id === id)
-          : assemblies.find((a) => a.id === id);
+    const source = sources.find((s) => lineKey(s) === newLine);
     if (!source || onService.has(newLine)) return;
-    draft.lines.push({
-      kind,
-      id,
-      name: source.name,
-      sku: source.sku,
-      unitPrice: source.price ?? 0,
-      duration: kind === "labour" ? ((source as Labour).duration ?? 0) : 0,
-      quantity: newQuantity,
-    });
+    draft.lines.push({ ...source, quantity: newQuantity });
     // Keep table order: labour, items, assemblies.
     draft.lines.sort(
       (a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind),

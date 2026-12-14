@@ -7,6 +7,8 @@
     unmetPasswordRequirements,
   } from "$lib/account";
   import AccountBrand from "$lib/components/AccountBrand.svelte";
+  import Banner from "$lib/components/Banner.svelte";
+  import Icon from "$lib/components/Icon.svelte";
   import type { PasswordRequirements } from "$lib/types/PasswordRequirements";
   import "$lib/styles/account.css";
 
@@ -114,7 +116,8 @@
               {#each allRequirements as requirement (requirement)}
                 {@const met = !unmetRequirements.includes(requirement)}
                 <li class:met>
-                  {met ? "✓" : "•"} Must contain {requirement}
+                  <Icon name={met ? "check" : "dot"} size="xs" />
+                  Must contain {requirement}
                 </li>
               {/each}
             </ul>
@@ -139,7 +142,7 @@
         </div>
 
         {#if error}
-          <p class="account-message failure" role="alert">{error}</p>
+          <Banner tone="error">{error}</Banner>
         {/if}
 
         <button type="submit" class="btn btn-primary" disabled={submitting}>
@@ -156,3 +159,12 @@
 
   <AccountBrand />
 </main>
+
+<style>
+  /* Help text met and unmet (F10): icon before rule text */
+  .password-requirements li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-4);
+  }
+</style>

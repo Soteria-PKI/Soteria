@@ -3,6 +3,7 @@
   import { page } from "$app/state";
   import { login } from "$lib/account";
   import AccountBrand from "$lib/components/AccountBrand.svelte";
+  import Banner from "$lib/components/Banner.svelte";
   import { session } from "$lib/state/session.svelte";
   import "$lib/styles/account.css";
 
@@ -54,9 +55,9 @@
         <p class="account-subtitle">Enter your username and password.</p>
 
         {#if justRegistered && !loginFailed}
-          <p class="account-message success">
+          <Banner tone="success">
             Your account was created. You can now log in.
-          </p>
+          </Banner>
         {/if}
 
         <div class="input-group">
@@ -93,7 +94,7 @@
         </div>
 
         {#if error}
-          <p class="account-message failure" role="alert">{error}</p>
+          <Banner tone="error">{error}</Banner>
         {/if}
 
         <button type="submit" class="btn btn-primary" disabled={submitting}>

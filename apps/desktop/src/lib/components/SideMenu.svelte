@@ -10,10 +10,9 @@ import { appRoutes } from "../routes.js";
 let collapsed = $state(false);
 
 // Detail pages (/purchase-orders/12, /ServiceOrder/Edit) keep their list
-// item active. "/" would match every page, so Home needs an exact match.
+// item active.
 function isActive(path: string): boolean {
   const current = page.url.pathname;
-  if (path === "/") return current === "/";
   return current === path || current.startsWith(`${path}/`);
 }
 

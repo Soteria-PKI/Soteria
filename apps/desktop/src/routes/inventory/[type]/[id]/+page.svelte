@@ -339,7 +339,7 @@
   {/if}
 {/snippet}
 
-<section class="inventory-edit">
+<section class="inventory-screen">
   {#if loading || loadError || !loaded || !draft}
     <div class="inventory-state">
       <PageHeader
@@ -376,16 +376,24 @@
 </section>
 
 <style>
-  .inventory-edit {
-    box-sizing: border-box;
+  /* Own scroll container and page background, as SO edit and service detail;
+     InventoryForm gives page shell padding and width. */
+  .inventory-screen {
     width: 100%;
-    padding: var(--layout-page-padding) var(--layout-page-gutter);
+    height: 100vh;
+    height: 100dvh;
+    overflow-x: hidden;
+    overflow-y: auto;
+    box-sizing: border-box;
+    background: var(--bg-page);
   }
   .inventory-state {
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
     gap: var(--space-16);
     max-width: var(--layout-detail-max-width);
     margin: 0 auto;
+    padding: var(--layout-page-padding) var(--layout-page-gutter);
   }
 </style>

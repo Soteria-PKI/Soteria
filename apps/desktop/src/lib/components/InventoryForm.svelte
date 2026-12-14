@@ -656,24 +656,24 @@
     {/if}
 
     {#if type === "assembly"}
-      <div class="card contents">
-        <h2 class="card-title contents-title">Contents</h2>
+      <div class="contents-card">
+        <h2 class="card-title">Contents</h2>
         <table class="data-table contents-table">
           <thead>
             <tr>
               <th>Name</th>
-              <th class="c-sku">SKU</th>
-              <th class="c-qty">Qty</th>
-              <th class="c-money cell-money">Unit price</th>
-              <th class="c-money cell-money">Cost</th>
-              <th class="c-money cell-money">Total</th>
-              <th class="c-action"></th>
+              <th class="col-sku">SKU</th>
+              <th class="col-qty">Qty</th>
+              <th class="col-money cell-money">Unit price</th>
+              <th class="col-money cell-money">Cost</th>
+              <th class="col-money cell-money">Total</th>
+              <th class="col-action"></th>
             </tr>
           </thead>
           <tbody>
             {#if !linesLocked}
               <tr class="add-row">
-                <td colspan="2" class="add-picker">
+                <td colspan="2">
                   <Combobox
                     ariaLabel="Item to add"
                     placeholder="Add an item…"
@@ -681,9 +681,9 @@
                     bind:value={newLine}
                   />
                 </td>
-                <td>
+                <td class="col-qty">
                   <input
-                    class="form-input qty-input qty-input-sm"
+                    class="form-input qty-input-sm"
                     type="number"
                     min="1"
                     step="1"
@@ -701,7 +701,7 @@
                 <td></td>
                 <td></td>
                 <td></td>
-                <td class="c-action">
+                <td class="col-action">
                   <button
                     type="button"
                     class="btn btn-secondary btn-sm"
@@ -715,12 +715,12 @@
               <tr>
                 <td><span class="cell-primary-text">{line.name}</span></td>
                 <td class="cell-sub-text">{line.sku?.trim() || "—"}</td>
-                <td class={{ "qty-text": linesLocked }}>
+                <td class="col-qty">
                   {#if linesLocked}
                     {line.quantity}
                   {:else}
                     <input
-                      class="form-input qty-input qty-input-sm"
+                      class="form-input qty-input-sm"
                       type="number"
                       min="1"
                       step="1"
@@ -736,7 +736,7 @@
                 <td class="cell-money">
                   {formatMoney((line.price ?? 0) * (num(line.quantity) ?? 0))}
                 </td>
-                <td class="c-action">
+                <td class="col-action">
                   {#if !linesLocked}
                     <button
                       type="button"
@@ -800,7 +800,7 @@
       </div>
       <hr />
       <dl class="price-rows">
-        <div class="price-final">
+        <div class="price-new">
           <dt>Price</dt>
           <dd>{formatMoney(finalPrice)}</dd>
         </div>
@@ -810,14 +810,17 @@
 </div>
 
 <style>
-  /* Page shell detail; detail-with-panel for assembly */
+  /* Page shell detail, as SO edit; detail-with-panel for assembly, as service
+     detail. Page gives scroll container and page background. */
   .inv-body {
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
     gap: var(--space-16);
     width: 100%;
     max-width: var(--layout-detail-max-width);
     margin: 0 auto;
+    padding: var(--layout-page-padding) var(--layout-page-gutter);
   }
   .inv-top,
   .inv-main {
@@ -835,6 +838,7 @@
       "main panel";
     align-items: start;
     max-width: none;
+    padding: var(--layout-page-padding);
   }
   .with-panel .inv-top {
     grid-area: top;
@@ -906,63 +910,6 @@
   .qty-input {
     text-align: right;
   }
-  .qty-text {
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-  }
-  .qty-input-sm {
-    width: var(--field-qty-width);
-    height: var(--control-height-sm);
-  }
-
-  /* Help text (F10) */
-  .help-text {
-    font-size: var(--text-xs);
-    line-height: var(--line-height-normal);
-    color: var(--text-muted);
-  }
-  .help-text-error {
-    color: var(--status-critical);
-  }
-
-  /* Contents table (C16): own card look; no overflow clip, so picker list
-     can open over lines */
-  .contents {
-    padding-top: var(--space-16);
-  }
-  .contents-title {
-    margin: 0 0 var(--space-10) var(--space-16);
-  }
-  .contents-table {
-    table-layout: fixed;
-  }
-  .c-sku {
-    width: var(--table-col-sku-width);
-  }
-  .c-qty,
-  .c-action {
-    width: var(--table-col-narrow-width);
-  }
-  .c-money {
-    width: var(--table-col-money-width);
-  }
-  .c-action {
-    text-align: right;
-  }
-  .add-row td {
-    padding-top: var(--space-8);
-    padding-bottom: var(--space-8);
-  }
-  .add-row .add-picker {
-    padding-left: 0;
-  }
-  .contents-table .add-row:hover,
-  .contents-table .state-row:hover {
-    background: none;
-  }
-  .state-row td {
-    padding: var(--space-12);
-  }
 
   /* Price panel (C18) */
   .price-panel {
@@ -994,7 +941,7 @@
     color: var(--text-title);
     font-variant-numeric: tabular-nums;
   }
-  .price-final dd {
+  .price-new dd {
     font-weight: var(--font-weight-bold);
     color: var(--status-awaiting-strong);
   }

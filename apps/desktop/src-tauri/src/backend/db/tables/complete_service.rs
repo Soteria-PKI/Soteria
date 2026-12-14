@@ -544,6 +544,29 @@ fn newest_version(connection: &Connection, id: i64) -> Result<Option<Service>, S
   )
 }
 
+/// Newest version of a published service (SS-266): `id` is its working copy
+/// or one of its versions. `None` when that working copy is not published
+/// (draft or archived) or has no version.
+pub(crate) fn newest_published_version(
+  connection: &Connection,
+  id: i64,
+) -> rusqlite::Result<Option<i64>> {
+  connection
+    .query_row(
+      &format!(
+        "SELECT version.id FROM service AS working
+         JOIN service AS version
+           ON version.version_of = working.id AND version.status_id = {STATUS_VERSION}
+         WHERE working.id = COALESCE((SELECT version_of FROM service WHERE id = ?1), ?1)
+           AND working.status_id = {STATUS_PUBLISHED}
+         ORDER BY version.version_number DESC LIMIT 1"
+      ),
+      (id,),
+      |row| row.get(0),
+    )
+    .optional()
+}
+
 /// Lines of one kind, joined with their target and sorted by target name.
 fn lines<T>(
   connection: &Connection,
@@ -1087,6 +1110,21 @@ mod tests {
     // Archived service 12 has v1, but is refused.
     assert!(restore_version(&connection, 12, 1).is_err());
     assert_eq!(one(&connection, 14).labours.len(), 2);
+  }
+
+  /// SS-266: newest version of a published service, found from its working
+  /// copy or any version; none for a draft or an archived service.
+  #[test]
+  fn finds_newest_published_version() {
+    let connection = seeded();
+    // Service 14 has v1 (15) and v2 (16).
+    for id in [14, 15, 16] {
+      assert_eq!(newest_published_version(&connection, id).unwrap(), Some(16));
+    }
+    // Draft 11 has no version; archived 12 and restored draft 19 have v1.
+    for id in [11, 12, 19, 9999] {
+      assert_eq!(newest_published_version(&connection, id).unwrap(), None);
+    }
   }
 
   #[test]

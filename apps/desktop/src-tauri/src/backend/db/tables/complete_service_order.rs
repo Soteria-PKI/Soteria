@@ -16,6 +16,10 @@
 //! Stock may go below zero; commands then return a warning for each item or
 //! kit that is short, but still save.
 //!
+//! A service line (SS-266) points to a frozen service version and takes
+//! items and kits of that version, each part quantity × line quantity (labour
+//! nothing). A version never changes, so a return gives back what it took.
+//!
 //! Lines saved before SS-258 took recipe items: those items count as kits
 //! built and then taken, so their return gives back kits.
 //!
@@ -24,7 +28,9 @@
 use super::complete_assembly::{
   MAX_QUANTITY, TOO_LARGE, check_quantity, kit_stock, parts, short_parts,
 };
-use super::crud_tables::{Assembly, Item, Labour, ServiceOrder};
+use super::complete_service::newest_published_version;
+use super::crud_tables::{Assembly, Item, Labour, Service, ServiceOrder};
+use crate::backend::db::service_migration::STATUS_VERSION;
 use rusqlite::{Connection, Error, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
@@ -54,10 +60,16 @@ pub(crate) fn orders_holding_assembly(
   connection: &Connection,
   assembly_id: i64,
 ) -> Result<i64, Error> {
+  // Service lines (SS-266) hold kits of their version too.
   connection.query_row(
     &format!(
       "SELECT COUNT(DISTINCT line.service_order_id)
-       FROM junc_service_order_assembly AS line
+       FROM (SELECT service_order_id, assembly_id FROM junc_service_order_assembly
+             UNION ALL
+             SELECT service_line.service_order_id, part.assembly_id
+             FROM junc_service_order_service AS service_line
+             JOIN junc_service_assembly AS part ON part.service_id = service_line.service_id)
+         AS line
        JOIN {} AS service_order ON service_order.id = line.service_order_id
        WHERE line.assembly_id = ?1 AND service_order.status_id = ?2",
       ServiceOrder::TABLE
@@ -94,7 +106,49 @@ pub struct ServiceOrderAssemblyLine {
   quantity: i64,
 }
 
-/// A service order with all of its item, labour and assembly lines.
+/// Kind of a part of a service line: a line of its service version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum PartKind {
+  Labour,
+  Item,
+  Assembly,
+}
+
+/// One part of a service line, read-only on order.
+#[derive(Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ServicePart {
+  kind: PartKind,
+  /// Id of labour, item or assembly.
+  id: i64,
+  name: String,
+  sku: Option<String>,
+  /// Quantity in one service.
+  quantity: i64,
+  /// `quantity` × quantity of service line.
+  total_quantity: i64,
+}
+
+/// One service on a service order (SS-266): a frozen service version, its
+/// quantity, and its parts.
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ServiceOrderServiceLine {
+  /// Service version row (`statusId` 4): name, `versionNumber`, final `price`.
+  service: Service,
+  quantity: i64,
+  /// Labour, then items, then assemblies, each sorted by name.
+  parts: Vec<ServicePart>,
+  /// Newest version of this service while it is published; "Reset prices"
+  /// moves line there. Empty: service is not published now.
+  newest_version_id: Option<i64>,
+}
+
+/// A service order with all of its item, labour, assembly and service lines.
 #[derive(Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -103,11 +157,14 @@ pub struct CompleteServiceOrder {
   items: Vec<ServiceOrderItemLine>,
   labours: Vec<ServiceOrderLabourLine>,
   assemblies: Vec<ServiceOrderAssemblyLine>,
+  /// Service lines (SS-266). Always sent; optional in TypeScript only.
+  #[ts(optional)]
+  services: Option<Vec<ServiceOrderServiceLine>>,
 }
 
-/// An item, labour or assembly line to write to a service order. `id` is the
-/// id of the item, labour or assembly, depending on the list that contains the
-/// line.
+/// An item, labour, assembly or service line to write to a service order.
+/// `id` is id of item, labour, assembly or service version, depending on
+/// list that contains line.
 #[derive(Debug, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -126,6 +183,11 @@ pub struct CompleteServiceOrderInput {
   items: Vec<ServiceOrderLineInput>,
   labours: Vec<ServiceOrderLineInput>,
   assemblies: Vec<ServiceOrderLineInput>,
+  /// Service lines (SS-266), `id` = service version id. Left out: an update
+  /// keeps service lines of order, a create makes none.
+  #[serde(default)]
+  #[ts(optional)]
+  services: Option<Vec<ServiceOrderLineInput>>,
 }
 
 /// Result of a change: the order's id and one message per item whose stock
@@ -203,7 +265,7 @@ fn update(
   let before = held_stock(connection, id)?;
 
   order.service_order.update(connection)?;
-  delete_lines(connection, id)?;
+  delete_lines(connection, id, order.services.is_some())?;
   insert_lines(connection, id, order)?;
 
   let warnings = move_stock(connection, &before, &held_stock(connection, id)?)?;
@@ -236,7 +298,7 @@ fn delete(connection: &Connection, id: i64) -> Result<(), Error> {
   if order.status_id != STATUS_FINISHED {
     move_stock(connection, &held_stock(connection, id)?, &Stock::new())?;
   }
-  delete_lines(connection, id)?;
+  delete_lines(connection, id, true)?;
   connection.execute(
     &format!("DELETE FROM {} WHERE id = ?1", ServiceOrder::TABLE),
     (id,),
@@ -282,6 +344,21 @@ fn held_stock(connection: &Connection, id: i64) -> Result<Stock, Error> {
     let rows = statement.query_map((id,), |row| Ok((row.get(0)?, row.get(1)?)))?;
     for row in rows {
       let (target_id, quantity): (i64, i64) = row?;
+      let held = stock.entry((kind, target_id)).or_default();
+      *held = held.checked_add(quantity).ok_or_else(too_large)?;
+    }
+
+    // Service lines: items and kits of their version, part by part.
+    let mut statement = connection.prepare(&format!(
+      "SELECT part.{table}_id, part.quantity, line.quantity
+       FROM junc_service_order_service AS line
+       JOIN junc_service_{table} AS part ON part.service_id = line.service_id
+       WHERE line.service_order_id = ?1"
+    ))?;
+    let rows = statement.query_map((id,), |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+    for row in rows {
+      let (target_id, per_service, services): (i64, i64, i64) = row?;
+      let quantity = per_service.checked_mul(services).ok_or_else(too_large)?;
       let held = stock.entry((kind, target_id)).or_default();
       *held = held.checked_add(quantity).ok_or_else(too_large)?;
     }
@@ -354,7 +431,7 @@ fn change_status(connection: &Connection, id: i64, status_id: i64) -> Result<Vec
 // ---- Shortage check (SS-258) ------------------------------------------------
 
 /// Target of a new service order line that takes stock.
-#[derive(Debug, Clone, Copy, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize, TS)]
 #[ts(export)]
 pub enum StockKind {
   Item,
@@ -421,6 +498,56 @@ pub(crate) fn check_line_stock(
   quantity: i64,
 ) -> Result<StockCheck, String> {
   check_stock(&open().map_err(|e| e.to_string())?, kind, id, quantity)
+}
+
+/// Stock check of one item or assembly part of a new service line.
+#[derive(Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ServicePartStock {
+  kind: StockKind,
+  /// Id of item or assembly.
+  id: i64,
+  name: String,
+  /// Part quantity × service line quantity.
+  quantity: i64,
+  check: StockCheck,
+}
+
+/// Checks stock of each item and assembly part of a new service line of
+/// `quantity` × service version `id`, same as [`check_line_stock`] for each
+/// part (SS-266). Labour parts take no stock and are left out. Reads only.
+#[tauri::command]
+pub(crate) fn check_service_line_stock(
+  id: i64,
+  quantity: i64,
+) -> Result<Vec<ServicePartStock>, String> {
+  check_service_stock(&open().map_err(|e| e.to_string())?, id, quantity)
+}
+
+fn check_service_stock(
+  connection: &Connection,
+  id: i64,
+  quantity: i64,
+) -> Result<Vec<ServicePartStock>, String> {
+  check_quantity(quantity)?;
+  ensure_version(connection, id).map_err(|e| e.to_string())?;
+  let mut checks = Vec::new();
+  for part in read_parts(connection, id, quantity).map_err(|e| e.to_string())? {
+    let kind = match part.kind {
+      PartKind::Labour => continue,
+      PartKind::Item => StockKind::Item,
+      PartKind::Assembly => StockKind::Assembly,
+    };
+    checks.push(ServicePartStock {
+      kind,
+      id: part.id,
+      check: check_stock(connection, kind, part.id, part.total_quantity)?,
+      name: part.name,
+      quantity: part.total_quantity,
+    });
+  }
+  Ok(checks)
 }
 
 fn check_stock(
@@ -547,7 +674,7 @@ fn ensure_not_finished(connection: &Connection, id: i64) -> Result<(), Error> {
   Ok(())
 }
 
-/// Reads the item, labour and assembly lines of `order`.
+/// Reads item, labour, assembly and service lines of `order`.
 fn with_lines(connection: &Connection, order: ServiceOrder) -> Result<CompleteServiceOrder, Error> {
   Ok(CompleteServiceOrder {
     items: read_lines(connection, order.id, "item", |row| {
@@ -568,6 +695,7 @@ fn with_lines(connection: &Connection, order: ServiceOrder) -> Result<CompleteSe
         quantity: row.get("line_quantity")?,
       })
     })?,
+    services: Some(read_service_lines(connection, order.id)?),
     service_order: order,
   })
 }
@@ -594,6 +722,77 @@ fn read_lines<T>(
     .collect::<Result<Vec<_>, _>>()
 }
 
+/// Service lines of order `id` with their parts, sorted by service name.
+fn read_service_lines(
+  connection: &Connection,
+  id: i64,
+) -> Result<Vec<ServiceOrderServiceLine>, Error> {
+  let read: Vec<(Service, i64)> = read_lines(connection, id, "service", |row| {
+    Ok((Service::from_row(row)?, row.get("line_quantity")?))
+  })?;
+  read
+    .into_iter()
+    .map(|(service, quantity)| {
+      Ok(ServiceOrderServiceLine {
+        parts: read_parts(connection, service.id, quantity)?,
+        newest_version_id: newest_published_version(connection, service.id)?,
+        service,
+        quantity,
+      })
+    })
+    .collect()
+}
+
+/// Lines of service version `id` as parts of a service line of `quantity`:
+/// labour, then items, then assemblies, each sorted by name.
+fn read_parts(connection: &Connection, id: i64, quantity: i64) -> Result<Vec<ServicePart>, Error> {
+  let mut parts = Vec::new();
+  for (kind, table) in [
+    (PartKind::Labour, "labour"),
+    (PartKind::Item, "item"),
+    (PartKind::Assembly, "assembly"),
+  ] {
+    let mut statement = connection.prepare(&format!(
+      "SELECT target.id, target.name, target.sku, part.quantity
+       FROM junc_service_{table} AS part JOIN {table} AS target ON target.id = part.{table}_id
+       WHERE part.service_id = ?1 ORDER BY target.name"
+    ))?;
+    let rows = statement.query_map((id,), |row| {
+      Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+    })?;
+    for row in rows {
+      let (part_id, name, sku, per_service): (i64, String, Option<String>, i64) = row?;
+      parts.push(ServicePart {
+        kind,
+        id: part_id,
+        name,
+        sku,
+        quantity: per_service,
+        total_quantity: per_service.checked_mul(quantity).ok_or_else(too_large)?,
+      });
+    }
+  }
+  Ok(parts)
+}
+
+/// Fails unless service `id` is a frozen version (status 4): a service line
+/// never points to a working copy, whose lines change.
+fn ensure_version(connection: &Connection, id: i64) -> Result<(), Error> {
+  let status: Option<i64> = connection
+    .query_row(
+      "SELECT status_id FROM service WHERE id = ?1",
+      (id,),
+      |row| row.get(0),
+    )
+    .optional()?;
+  if status != Some(STATUS_VERSION) {
+    return Err(Error::ToSqlConversionFailure(
+      format!("Service {id} is not a published service version").into(),
+    ));
+  }
+  Ok(())
+}
+
 /// Inserts the lines of `order` for the service order `id`.
 fn insert_lines(
   connection: &Connection,
@@ -616,16 +815,29 @@ fn insert_lines(
       statement.execute((id, line.id, line.quantity))?;
     }
   }
+  for line in order.services.iter().flatten() {
+    ensure_version(connection, line.id)?;
+    connection.execute(
+      "INSERT INTO junc_service_order_service (service_order_id, service_id, quantity)
+       VALUES (?1, ?2, ?3)",
+      (id, line.id, line.quantity),
+    )?;
+  }
   Ok(())
 }
 
-/// Deletes all lines of the service order `id`.
-fn delete_lines(connection: &Connection, id: i64) -> Result<(), Error> {
-  for table in [
+/// Deletes all item, labour and assembly lines of service order `id`,
+/// and its service lines when `services` is true.
+fn delete_lines(connection: &Connection, id: i64, services: bool) -> Result<(), Error> {
+  let mut tables = vec![
     "junc_service_order_item",
     "junc_service_order_labour",
     "junc_service_order_assembly",
-  ] {
+  ];
+  if services {
+    tables.push("junc_service_order_service");
+  }
+  for table in tables {
     connection.execute(
       &format!("DELETE FROM {table} WHERE service_order_id = ?1"),
       (id,),
@@ -634,13 +846,15 @@ fn delete_lines(connection: &Connection, id: i64) -> Result<(), Error> {
   Ok(())
 }
 
-/// Rejects quantities below 1 or above [`MAX_QUANTITY`] and an item, labour
-/// or assembly that occurs twice.
+/// Rejects quantities below 1 or above [`MAX_QUANTITY`] and an item, labour,
+/// assembly or service version that occurs twice.
 fn validate_lines(order: &CompleteServiceOrderInput) -> Result<(), String> {
+  let no_services = Vec::new();
   for (kind, lines) in [
     ("item", &order.items),
     ("labour", &order.labours),
     ("assembly", &order.assemblies),
+    ("service", order.services.as_ref().unwrap_or(&no_services)),
   ] {
     let mut seen = HashSet::new();
     for line in lines {
@@ -771,6 +985,7 @@ mod tests {
       items,
       labours: vec![line(1, 3)],
       assemblies,
+      services: None,
     };
     validate_lines(&input).unwrap();
     update(connection, &input).unwrap().warnings
@@ -846,6 +1061,7 @@ mod tests {
       items: vec![],
       labours: vec![],
       assemblies: vec![],
+      services: None,
     };
     assert!(update(&connection, &input).is_err());
     // Delete of a "Fini" order keeps its stock used.
@@ -946,6 +1162,7 @@ mod tests {
       items,
       labours,
       assemblies: vec![],
+      services: None,
     };
     assert!(validate_lines(&input(vec![line(1, 0)], vec![])).is_err());
     assert!(validate_lines(&input(vec![line(1, 1), line(1, 2)], vec![])).is_err());
@@ -1150,5 +1367,194 @@ mod tests {
       (small.unbuild, small.gives, small.covers),
       (1, i64::MAX, true)
     );
+  }
+
+  // ---- Service lines (SS-266) ----
+
+  /// `seeded` plus published service 1 "Brake job" with version 2: 1 × labour
+  /// 1, 3 × item 1 and 1 × assembly 1 (kit of 2 × item 1).
+  fn with_service() -> Connection {
+    let connection = seeded();
+    connection
+      .execute_batch(
+        "INSERT INTO service (id, name, status_id) VALUES (1, 'Brake job', 2);
+         INSERT INTO service (id, name, status_id, price, version_of, version_number)
+           VALUES (2, 'Brake job', 4, 150.0, 1, 1);
+         INSERT INTO junc_service_labour (service_id, labour_id, quantity, unit_price) VALUES (2, 1, 1, 80.0);
+         INSERT INTO junc_service_item (service_id, item_id, quantity, unit_price) VALUES (2, 1, 3, 10.0);
+         INSERT INTO junc_service_assembly (service_id, assembly_id, quantity, unit_price)
+           VALUES (2, 1, 1, 40.0);",
+      )
+      .unwrap();
+    connection
+  }
+
+  /// Saves order 1 with only these service lines (`None`: keeps them).
+  fn save_services(
+    connection: &Connection,
+    services: Option<Vec<ServiceOrderLineInput>>,
+  ) -> Vec<String> {
+    let input = CompleteServiceOrderInput {
+      service_order: read(connection, 1).service_order,
+      items: vec![],
+      labours: vec![],
+      assemblies: vec![],
+      services,
+    };
+    validate_lines(&input).unwrap();
+    update(connection, &input).unwrap().warnings
+  }
+
+  #[test]
+  fn reads_service_line_with_parts() {
+    let connection = with_service();
+    save_services(&connection, Some(vec![line(2, 2)]));
+    let services = read(&connection, 1).services.unwrap();
+    assert_eq!(services.len(), 1);
+    let service = &services[0];
+    assert_eq!(
+      (
+        service.service.id,
+        service.quantity,
+        service.newest_version_id
+      ),
+      (2, 2, Some(2))
+    );
+    let parts: Vec<(PartKind, i64, i64, i64)> = service
+      .parts
+      .iter()
+      .map(|part| (part.kind, part.id, part.quantity, part.total_quantity))
+      .collect();
+    assert_eq!(
+      parts,
+      vec![
+        (PartKind::Labour, 1, 1, 2),
+        (PartKind::Item, 1, 3, 6),
+        (PartKind::Assembly, 1, 1, 2),
+      ]
+    );
+  }
+
+  #[test]
+  fn service_line_takes_items_and_kits_part_by_part() {
+    let connection = with_service();
+    save_services(&connection, Some(vec![line(2, 2)]));
+    // 2 services: 6 × item 1 and 2 kits; labour takes nothing.
+    assert!(
+      change_status(&connection, 1, STATUS_IN_PROGRESS)
+        .unwrap()
+        .is_empty()
+    );
+    assert_eq!(all_stock(&connection), (4, 1, 0));
+    assert_eq!(orders_holding_assembly(&connection, 1).unwrap(), 1);
+
+    // Return gives back exactly what it took.
+    change_status(&connection, 1, STATUS_WAITING).unwrap();
+    assert_eq!(all_stock(&connection), (10, 1, 2));
+    assert_eq!(orders_holding_assembly(&connection, 1).unwrap(), 0);
+  }
+
+  #[test]
+  fn service_line_adds_to_item_line_of_same_item_and_warns_when_short() {
+    let connection = with_service();
+    let input = CompleteServiceOrderInput {
+      service_order: read(&connection, 1).service_order,
+      items: vec![line(1, 2)],
+      labours: vec![],
+      assemblies: vec![],
+      services: Some(vec![line(2, 3)]),
+    };
+    update(&connection, &input).unwrap();
+    // 2 + 3 × 3 = 11 × item 1 (10 in stock), 3 kits (2 in stock).
+    let warnings = change_status(&connection, 1, STATUS_IN_PROGRESS).unwrap();
+    assert_eq!(all_stock(&connection), (-1, 1, -1));
+    assert_eq!(
+      warnings,
+      vec![
+        "B item: -1 in stock".to_string(),
+        "Assembly: -1 in stock".to_string()
+      ]
+    );
+  }
+
+  #[test]
+  fn quantity_edit_of_service_line_moves_only_the_difference() {
+    let connection = with_service();
+    save_services(&connection, Some(vec![line(2, 1)]));
+    change_status(&connection, 1, STATUS_IN_PROGRESS).unwrap();
+    assert_eq!(all_stock(&connection), (7, 1, 1));
+    save_services(&connection, Some(vec![line(2, 2)]));
+    assert_eq!(all_stock(&connection), (4, 1, 0));
+    // Line left out of input: kept, no stock moves.
+    save_services(&connection, None);
+    assert_eq!(all_stock(&connection), (4, 1, 0));
+    assert_eq!(read(&connection, 1).services.unwrap()[0].quantity, 2);
+    // Empty list: line removed, stock back.
+    save_services(&connection, Some(vec![]));
+    assert_eq!(all_stock(&connection), (10, 1, 2));
+    // Delete of an "En cours" order gives back its service parts.
+    save_services(&connection, Some(vec![line(2, 1)]));
+    delete(&connection, 1).unwrap();
+    assert_eq!(all_stock(&connection), (10, 1, 2));
+  }
+
+  #[test]
+  fn service_line_needs_a_version() {
+    let connection = with_service();
+    let input = |id| CompleteServiceOrderInput {
+      service_order: read(&connection, 1).service_order,
+      items: vec![],
+      labours: vec![],
+      assemblies: vec![],
+      services: Some(vec![line(id, 1)]),
+    };
+    // Working copy 1 and unknown 9 are refused.
+    assert!(update(&connection, &input(1)).is_err());
+    assert!(update(&connection, &input(9)).is_err());
+    // Same version twice, or quantity 0, is refused.
+    let mut twice = input(2);
+    twice.services = Some(vec![line(2, 1), line(2, 2)]);
+    assert!(validate_lines(&twice).is_err());
+    let mut zero = input(2);
+    zero.services = Some(vec![line(2, 0)]);
+    assert!(validate_lines(&zero).is_err());
+  }
+
+  #[test]
+  fn check_service_line_stock_checks_each_part() {
+    let connection = with_service();
+    // 4 services: 12 × item 1 (10 in stock), 4 kits (2 in stock).
+    let checks = check_service_stock(&connection, 2, 4).unwrap();
+    let rows: Vec<(StockKind, i64, i64, i64, i64)> = checks
+      .iter()
+      .map(|part| {
+        (
+          part.kind,
+          part.id,
+          part.quantity,
+          part.check.stock,
+          part.check.missing,
+        )
+      })
+      .collect();
+    assert_eq!(
+      rows,
+      vec![
+        (StockKind::Item, 1, 12, 10, 2),
+        (StockKind::Assembly, 1, 4, 2, 2),
+      ]
+    );
+    // Missing kits: build 2, which needs 4 × item 1.
+    assert_eq!(checks[1].check.build, 2);
+    // Enough stock: nothing missing.
+    assert!(
+      check_service_stock(&connection, 2, 1)
+        .unwrap()
+        .iter()
+        .all(|part| part.check.missing == 0)
+    );
+    // Not a version; bad quantity.
+    assert!(check_service_stock(&connection, 1, 1).is_err());
+    assert!(check_service_stock(&connection, 2, 0).is_err());
   }
 }

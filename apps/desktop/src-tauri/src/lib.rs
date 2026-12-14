@@ -112,6 +112,7 @@ pub fn run() {
       complete_assembly::build_assembly,
       complete_assembly::unbuild_assembly,
       complete_service_order::check_line_stock,
+      complete_service_order::check_service_line_stock,
       inventory::read_inventory_usage,
       inventory::change_inventory_type,
       inventory::sku_in_use,

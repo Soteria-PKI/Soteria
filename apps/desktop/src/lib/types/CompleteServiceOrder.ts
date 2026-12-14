@@ -3,8 +3,13 @@ import type { ServiceOrder } from "./ServiceOrder";
 import type { ServiceOrderAssemblyLine } from "./ServiceOrderAssemblyLine";
 import type { ServiceOrderItemLine } from "./ServiceOrderItemLine";
 import type { ServiceOrderLabourLine } from "./ServiceOrderLabourLine";
+import type { ServiceOrderServiceLine } from "./ServiceOrderServiceLine";
 
 /**
- * A service order with all of its item, labour and assembly lines.
+ * A service order with all of its item, labour, assembly and service lines.
  */
-export type CompleteServiceOrder = { serviceOrder: ServiceOrder, items: Array<ServiceOrderItemLine>, labours: Array<ServiceOrderLabourLine>, assemblies: Array<ServiceOrderAssemblyLine>, };
+export type CompleteServiceOrder = { serviceOrder: ServiceOrder, items: Array<ServiceOrderItemLine>, labours: Array<ServiceOrderLabourLine>, assemblies: Array<ServiceOrderAssemblyLine>, 
+/**
+ * Service lines (SS-266). Always sent; optional in TypeScript only.
+ */
+services?: Array<ServiceOrderServiceLine>, };

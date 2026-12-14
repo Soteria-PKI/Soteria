@@ -22,6 +22,7 @@
     type InventoryType,
     newPath,
     tagOwner,
+    typedTag,
     TYPE_LABEL,
   } from "$lib/inventory";
   import type { Discount } from "$lib/types/Discount";
@@ -42,6 +43,8 @@
   let taxClasses = $state<TaxClass[]>([]);
   let discounts = $state<Discount[]>([]);
   let tagOptions = $state<string[]>([]);
+  /** Typed text of Tags field; Create adds it as a tag (`typedTag`). */
+  let tagQuery = $state("");
   let loading = $state(true);
   let loadError = $state<string | null>(null);
   let saving = $state(false);
@@ -137,6 +140,11 @@
 
   async function create() {
     if (!canCreate) return;
+    const pendingTag = typedTag(tagQuery, tagOptions, values.tags);
+    if (pendingTag !== null) {
+      values.tags = [...values.tags, pendingTag];
+      tagQuery = "";
+    }
     saving = true;
     saveError = null;
     try {
@@ -209,6 +217,7 @@
       {taxClasses}
       {discounts}
       {tagOptions}
+      bind:tagQuery
       bind:skuError
       bind:badInputs
       {header}

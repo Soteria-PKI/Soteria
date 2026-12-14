@@ -31,6 +31,7 @@
     tagOwner,
     tagsByRow,
     tagsSnapshot,
+    typedTag,
     TYPE_LABEL,
   } from "$lib/inventory";
   import type { CompleteAssembly } from "$lib/types/CompleteAssembly";
@@ -67,6 +68,8 @@
   let discounts = $state<Discount[]>([]);
   /** Names of all tags, for Tags field. */
   let tagOptions = $state<string[]>([]);
+  /** Typed text of Tags field; Save adds it as a tag (`typedTag`). */
+  let tagQuery = $state("");
   let loading = $state(true);
   let loadError = $state<string | null>(null);
   let saving = $state(false);
@@ -158,6 +161,7 @@
       tags: [...found.values.tags],
     };
     chosenType = found.type;
+    tagQuery = "";
     skuError = null;
     badInputs = [];
     shown++;
@@ -257,12 +261,16 @@
   );
 
   const typeChanged = $derived(!!loaded && chosenType !== loaded.type);
+  const pendingTag = $derived(
+    draft ? typedTag(tagQuery, tagOptions, draft.tags) : null,
+  );
   // Text that is not a number counts as a change, so Cancel can drop it
   // while Save stays disabled.
   const dirty = $derived(
     !!loaded &&
       !!draft &&
       (typeChanged ||
+        pendingTag !== null ||
         badInputs.length > 0 ||
         snapshot(chosenType, draft) !== snapshot(chosenType, loaded.values)),
   );
@@ -352,6 +360,10 @@
 
   async function save() {
     if (!loaded || !draft || !canSave) return;
+    if (pendingTag !== null) {
+      draft.tags = [...draft.tags, pendingTag];
+      tagQuery = "";
+    }
     saving = true;
     saveError = null;
     notice = null;
@@ -570,6 +582,7 @@
         {taxClasses}
         {discounts}
         {tagOptions}
+        bind:tagQuery
         bind:skuError
         bind:badInputs
         {header}

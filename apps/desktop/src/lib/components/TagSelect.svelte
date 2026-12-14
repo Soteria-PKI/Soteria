@@ -11,6 +11,7 @@
   let {
     options,
     value = $bindable([]),
+    query = $bindable(""),
     allowNew = false,
     placeholder = "",
     id,
@@ -20,6 +21,11 @@
     options: string[];
     /** Picked names, in order of pick. */
     value?: string[];
+    /**
+     * Typed text, not yet a tag. A page can add it on save (`typedTag`),
+     * as Save can be clicked before field loses focus.
+     */
+    query?: string;
     allowNew?: boolean;
     placeholder?: string;
     /** For a label element with a for attribute. */
@@ -31,7 +37,6 @@
 
   const listId = `tags-${Math.random().toString(36).slice(2)}`;
   let open = $state(false);
-  let query = $state("");
   let active = $state(0);
   let input: HTMLInputElement | undefined = $state();
   let list: HTMLUListElement | undefined = $state();
@@ -148,7 +153,6 @@
       }}
       onblur={() => {
         open = false;
-        // Save button takes focus, so a typed name is in value before save.
         const typed = allowNew ? typedTag(query, options, value) : null;
         if (typed !== null) value = [...value, typed];
         query = "";

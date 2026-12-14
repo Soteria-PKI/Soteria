@@ -304,6 +304,7 @@
     vendors = [],
     vendorLinks = null,
     tagOptions = [],
+    tagQuery = $bindable(""),
     taxClasses,
     discounts,
     skuError = $bindable(null),
@@ -332,6 +333,8 @@
     vendorLinks?: { kind: "item" | "box"; id: number } | null;
     /** Names of existing tags, for Tags field. */
     tagOptions?: string[];
+    /** Typed text of Tags field, not yet a tag (see TagSelect `query`). */
+    tagQuery?: string;
     taxClasses: TaxClass[];
     discounts: Discount[];
     /** Duplicate SKU error; typing in SKU clears it. */
@@ -612,6 +615,7 @@
             id="inv-tags"
             options={tagOptions}
             bind:value={values.tags}
+            bind:query={tagQuery}
             allowNew
             placeholder="Add a tag…"
           />

@@ -34,7 +34,8 @@ const TABLES: [&str; 14] = [
 pub(crate) fn migrate_junctions(conn: &Connection) -> Result<()> {
   let mut old = Vec::new();
   for table in TABLES {
-    if table_exists(conn, table)? && !has_column(conn, table, "id")? {
+    // Schema runs before this migration, so each table exists.
+    if !has_column(conn, table, "id")? {
       old.push(table);
     }
   }
@@ -70,14 +71,6 @@ pub(crate) fn migrate_junctions(conn: &Connection) -> Result<()> {
     }
     Ok(())
   })
-}
-
-fn table_exists(conn: &Connection, table: &str) -> Result<bool> {
-  conn.query_row(
-    "SELECT COUNT(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = ?1",
-    (table,),
-    |row| row.get(0),
-  )
 }
 
 fn column_names(conn: &Connection, table: &str) -> Result<Vec<String>> {
@@ -226,27 +219,27 @@ mod tests {
   fn leaves_new_database_unchanged() {
     let conn = Connection::open_in_memory().unwrap();
     conn.execute_batch(SCHEMA).unwrap();
-    let before = count(
-      &conn,
-      "SELECT COUNT(*) FROM sqlite_master WHERE sql LIKE '%\\_new%' ESCAPE '\\'",
-    );
-    let tag_sql: String = conn
-      .query_row(
-        "SELECT sql FROM sqlite_master WHERE name = 'junc_item_tag'",
-        (),
-        |r| r.get(0),
-      )
-      .unwrap();
+    let tables = |conn: &Connection| -> String {
+      conn
+        .query_row(
+          "SELECT group_concat(name || ':' || sql, ';') FROM
+             (SELECT name, sql FROM sqlite_master WHERE type = 'table' ORDER BY name)",
+          (),
+          |row| row.get(0),
+        )
+        .unwrap()
+    };
+    let before = tables(&conn);
     migrate_junctions(&conn).unwrap();
-    let after_sql: String = conn
-      .query_row(
-        "SELECT sql FROM sqlite_master WHERE name = 'junc_item_tag'",
-        (),
-        |r| r.get(0),
-      )
-      .unwrap();
-    assert_eq!(tag_sql, after_sql);
-    assert_eq!(before, 0);
+
+    assert_eq!(before, tables(&conn));
+    assert_eq!(
+      count(
+        &conn,
+        "SELECT COUNT(*) FROM sqlite_master WHERE name LIKE '%\\_new' ESCAPE '\\'"
+      ),
+      0
+    );
   }
 
   #[test]

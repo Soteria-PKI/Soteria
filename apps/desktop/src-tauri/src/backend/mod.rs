@@ -50,6 +50,9 @@ pub mod db {
     /// Rules shared by items, boxes, labour and assemblies: usage, type
     /// change, and SKU check.
     pub mod inventory;
+
+    /// Vendor links of items and boxes, written as a full list (SS-259).
+    pub mod vendor_links;
   }
 }
 

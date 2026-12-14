@@ -3,7 +3,7 @@ pub use backend::db::{
   database_connection::connect_database,
   tables::{
     complete_appointment, complete_assembly, complete_purchase_order, complete_service,
-    complete_service_order, crud_tables, inventory,
+    complete_service_order, crud_tables, inventory, vendor_links,
   },
 };
 use std::fs;
@@ -82,6 +82,8 @@ pub fn run() {
       inventory::change_inventory_type,
       inventory::sku_in_use,
       inventory::inventory_id_by_sku,
+      // SS-259: vendors and receiving.
+      vendor_links::set_vendor_links,
       backend::account::read_password_requirements,
       backend::account::create_account,
       backend::account::login,

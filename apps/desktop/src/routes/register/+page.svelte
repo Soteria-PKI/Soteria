@@ -77,8 +77,10 @@
   <section class="account-side">
     <div class="account-content">
       <form class="account-form" onsubmit={submit} novalidate>
-        <h1>Create an account</h1>
-        <p class="account-subtitle">Choose a username and a password.</p>
+        <div class="account-heading">
+          <h1>Create an account</h1>
+          <p class="account-subtitle">Choose a username and a password.</p>
+        </div>
 
         <div class="input-group">
           <label class="input-label" for="username">Username</label>

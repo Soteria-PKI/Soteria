@@ -40,14 +40,17 @@
 
 .account-form h1 {
   margin: 0;
-  font-size: var(--text-xl);
-  font-weight: var(--font-weight-bold);
-  color: var(--text-title);
+}
+
+/* h1 and subtitle */
+.account-heading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
 }
 
 .account-subtitle {
-  /* 8px under h1, inside form gap */
-  margin: calc(var(--space-8) - var(--space-24)) 0 0;
+  margin: 0;
   font-size: var(--text-base);
   color: var(--text-muted);
 }
@@ -62,23 +65,6 @@
   color: var(--status-critical);
 }
 
-.account-message {
-  margin: 0;
-  padding: var(--space-10) var(--space-12);
-  border-radius: var(--radius-md);
-  font-size: var(--text-sm);
-}
-
-.account-message.failure {
-  color: var(--status-critical-strong);
-  background: var(--status-critical-bg);
-}
-
-.account-message.success {
-  color: var(--status-completed-strong);
-  background: var(--status-completed-bg);
-}
-
 .account-form .btn-primary {
   width: 100%;
   margin-top: var(--space-4);
@@ -86,7 +72,6 @@
 
 .account-form .btn-primary:disabled {
   cursor: wait;
-  opacity: var(--opacity-disabled);
 }
 
 /* Password requirements checklist (register page) */

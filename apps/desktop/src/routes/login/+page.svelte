@@ -51,8 +51,10 @@
   <section class="account-side">
     <div class="account-content">
       <form class="account-form" onsubmit={submit} novalidate>
-        <h1>Login to Soteria</h1>
-        <p class="account-subtitle">Enter your username and password.</p>
+        <div class="account-heading">
+          <h1>Login to Soteria</h1>
+          <p class="account-subtitle">Enter your username and password.</p>
+        </div>
 
         {#if justRegistered && !loginFailed}
           <Banner tone="success">

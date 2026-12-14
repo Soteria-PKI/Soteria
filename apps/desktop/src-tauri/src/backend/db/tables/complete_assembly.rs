@@ -14,7 +14,7 @@
 use super::complete_service::{in_transaction, open, sql};
 use super::complete_service_order::orders_holding_assembly;
 use super::crud_tables::{Assembly, Item};
-use super::inventory::{InventoryType, check_sku_free};
+use super::inventory::{InventoryType, archived_item, check_sku_free};
 use rusqlite::{Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -203,6 +203,7 @@ pub(crate) fn create(
   except: Option<(InventoryType, i64)>,
 ) -> Result<i64, String> {
   validate(&input)?;
+  refuse_new_archived_items(connection, None, &input.items)?;
   check_sku_free(connection, &input.assembly.sku, except)?;
   let mut assembly = input.assembly;
   assembly.sku = assembly.sku.map(|sku| sku.trim().to_string());
@@ -223,6 +224,7 @@ fn update(connection: &Connection, input: CompleteAssemblyInput) -> Result<(), S
   if !exists {
     return Err(not_found(id));
   }
+  refuse_new_archived_items(connection, Some(id), &input.items)?;
   check_sku_free(
     connection,
     &input.assembly.sku,
@@ -318,6 +320,32 @@ fn validate(input: &CompleteAssemblyInput) -> Result<(), String> {
         "The item {} is on the assembly more than once",
         line.item_id
       ));
+    }
+  }
+  Ok(())
+}
+
+/// Refuses a line of an archived item that assembly `id` (`None`: a new
+/// assembly) does not have yet (SS-264). Stored lines of archived items stay
+/// valid.
+fn refuse_new_archived_items(
+  connection: &Connection,
+  id: Option<i64>,
+  lines: &[AssemblyLineInput],
+) -> Result<(), String> {
+  for line in lines {
+    let archived: Option<String> = sql(
+      connection
+        .query_row(
+          "SELECT name FROM item WHERE id = ?1 AND archived = 1 AND NOT EXISTS
+             (SELECT 1 FROM junc_assembly_item WHERE assembly_id = ?2 AND item_id = ?1)",
+          (line.item_id, id),
+          |row| row.get(0),
+        )
+        .optional(),
+    )?;
+    if let Some(name) = archived {
+      return Err(archived_item(&name));
     }
   }
   Ok(())
@@ -977,6 +1005,33 @@ mod tests {
       stocks(&connection, id),
       (Some(i64::MAX), Some(10), Some(i64::MAX))
     );
+  }
+
+  #[test]
+  fn archived_item_only_on_stored_lines() {
+    let connection = database();
+    let id = create(&connection, input(vec![line(1, 2)]), None).unwrap();
+    connection
+      .execute("UPDATE item SET archived = 1", ())
+      .unwrap();
+    assert_eq!(
+      create(&connection, input(vec![line(2, 1)]), None).unwrap_err(),
+      "Clip is archived."
+    );
+
+    // Stored line of Pad stays valid; a new line of Clip does not.
+    let mut kept = input(vec![line(1, 3)]);
+    kept.assembly.id = id;
+    update(&connection, kept).unwrap();
+    let mut added = input(vec![line(1, 3), line(2, 1)]);
+    added.assembly.id = id;
+    assert_eq!(update(&connection, added).unwrap_err(), "Clip is archived.");
+    let lines: Vec<(i64, i64)> = one(&connection, id)
+      .items
+      .iter()
+      .map(|l| (l.item.id, l.quantity))
+      .collect();
+    assert_eq!(lines, vec![(1, 3)]);
   }
 
   #[test]

@@ -38,10 +38,11 @@ pub fn run() {
       crud_tables::no_delete::read_item,
       crud_tables::no_delete::read_one_item,
       crud_tables::no_delete::update_item,
-      crud_tables::no_delete::create_item_box,
+      // SS-264: box writes refuse a new archived item inside.
+      inventory::create_box,
       crud_tables::no_delete::read_item_box,
       crud_tables::no_delete::read_one_item_box,
-      crud_tables::no_delete::update_item_box,
+      inventory::update_box,
       crud_tables::no_delete::create_labour,
       crud_tables::no_delete::read_labour,
       crud_tables::no_delete::read_one_labour,

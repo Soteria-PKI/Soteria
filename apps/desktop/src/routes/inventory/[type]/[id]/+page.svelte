@@ -357,7 +357,7 @@
       if (type === "item") {
         await invoke("update_item", { with: toItem(id, values) });
       } else if (type === "box") {
-        await invoke("update_item_box", { with: toBox(id, values) });
+        await invoke("update_box", { itemBox: toBox(id, values) });
       } else {
         await invoke("update_labour", { with: toLabour(id, values) });
       }

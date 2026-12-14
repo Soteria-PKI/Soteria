@@ -214,6 +214,7 @@ pub(crate) fn change_type(
     }
     NewInventoryRecord::ItemBox(mut item_box) => {
       check_box(&item_box)?;
+      refuse_archived_box_item(connection, &item_box, None)?;
       check_sku_free(connection, &item_box.sku, Some((kind, id)))?;
       item_box.sku = trimmed(item_box.sku);
       sql(item_box.insert(connection))?
@@ -298,6 +299,61 @@ fn check_box(item_box: &ItemBox) -> Result<(), String> {
   {
     return Err("Items per box must be 1 or more".into());
   }
+  Ok(())
+}
+
+/// Error of a new assembly line or new box contents with archived item
+/// `name` (SS-264).
+pub(crate) fn archived_item(name: &str) -> String {
+  format!("{name} is archived.")
+}
+
+/// Refuses an archived item inside `item_box` when it is new: a new box
+/// (`stored_id` is `None`), or another item than stored box `stored_id`
+/// holds. A box keeps its archived item (SS-264).
+pub(crate) fn refuse_archived_box_item(
+  connection: &Connection,
+  item_box: &ItemBox,
+  stored_id: Option<i64>,
+) -> Result<(), String> {
+  let archived: Option<String> = sql(
+    connection
+      .query_row(
+        "SELECT name FROM item WHERE id = ?1 AND archived = 1
+           AND id IS NOT (SELECT contained_item_id FROM item_box WHERE id = ?2)",
+        (item_box.contained_item_id, stored_id),
+        |row| row.get(0),
+      )
+      .optional(),
+  )?;
+  match archived {
+    Some(name) => Err(archived_item(&name)),
+    None => Ok(()),
+  }
+}
+
+/// Creates a box, as generic `create_item_box` does, but refused when its item inside
+/// is archived (SS-264).
+#[tauri::command]
+pub(crate) fn create_box(item_box: ItemBox) -> Result<(), String> {
+  in_transaction(|connection| insert_box(connection, &item_box).map(|_| ()))
+}
+
+/// Saves a box, as generic `update_item_box` does, but refused when it gets an archived
+/// item inside (SS-264).
+#[tauri::command]
+pub(crate) fn update_box(item_box: ItemBox) -> Result<(), String> {
+  in_transaction(|connection| save_box(connection, &item_box))
+}
+
+pub(crate) fn insert_box(connection: &Connection, item_box: &ItemBox) -> Result<i64, String> {
+  refuse_archived_box_item(connection, item_box, None)?;
+  sql(item_box.insert(connection))
+}
+
+pub(crate) fn save_box(connection: &Connection, item_box: &ItemBox) -> Result<(), String> {
+  refuse_archived_box_item(connection, item_box, Some(item_box.id))?;
+  sql(item_box.update(connection))?;
   Ok(())
 }
 
@@ -1062,5 +1118,58 @@ mod type_change_tests {
 
     no_stock(&connection, "assembly", 1);
     assert!(change(&connection, InventoryType::Assembly, 1, item()).is_ok());
+  }
+
+  /// Box 1 holds item 2 (Clip); item 1 (Pad) and item 2 are archived.
+  #[test]
+  fn box_refuses_new_archived_item_inside() {
+    let connection = database();
+    connection
+      .execute("UPDATE item SET archived = 1", ())
+      .unwrap();
+    let mut clip_box = row(&connection, "item_box", 1, ItemBox::from_row).unwrap();
+
+    // Box keeps its archived item.
+    clip_box.name = "Clip box 2".into();
+    save_box(&connection, &clip_box).unwrap();
+    clip_box.contained_item_id = Some(1);
+    assert_eq!(
+      save_box(&connection, &clip_box).unwrap_err(),
+      "Pad is archived."
+    );
+    let stored = row(&connection, "item_box", 1, ItemBox::from_row).unwrap();
+    assert_eq!(
+      (stored.name.as_str(), stored.contained_item_id),
+      ("Clip box 2", Some(2))
+    );
+
+    clip_box.sku = Some("B2".into());
+    assert_eq!(
+      insert_box(&connection, &clip_box).unwrap_err(),
+      "Pad is archived."
+    );
+    clip_box.contained_item_id = Some(2);
+    assert_eq!(
+      insert_box(&connection, &clip_box).unwrap_err(),
+      "Clip is archived."
+    );
+    clip_box.contained_item_id = None;
+    assert!(insert_box(&connection, &clip_box).is_ok());
+
+    // A type change makes a new box.
+    no_stock(&connection, "assembly", 1);
+    let refused = change(
+      &connection,
+      InventoryType::Assembly,
+      1,
+      NewInventoryRecord::ItemBox(ItemBox {
+        sku: Some("NEW".into()),
+        name: "Moved".into(),
+        contained_item_id: Some(2),
+        contained_quantity: Some(1),
+        ..Default::default()
+      }),
+    );
+    assert_eq!(refused.unwrap_err(), "Clip is archived.");
   }
 }

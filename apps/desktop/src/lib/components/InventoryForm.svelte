@@ -327,6 +327,7 @@
     selfItemId?: number | null;
     /** Assembly Contents read-only (see LINES_HELD, KITS_IN_STOCK). */
     linesLocked?: boolean;
+    /** All items, archived ones too; pickers offer active ones only. */
     items: Item[];
     /** Vendors of Vendors card. */
     vendors?: Vendor[];
@@ -427,13 +428,25 @@
       hint: `${t.amount}%`,
     })),
   ]);
-  const otherItems = $derived(items.filter((i) => i.id !== selfItemId));
+  // Pickers offer active items only (SS-264); a box keeps its archived item.
+  const archivedIds = $derived(
+    new Set(items.filter((i) => i.archived).map((i) => i.id)),
+  );
+  const otherItems = $derived(
+    items.filter((i) => i.id !== selfItemId && !i.archived),
+  );
   const boxItemOptions = $derived<SelectOption[]>(
-    otherItems.map((i) => ({
-      value: i.id,
-      label: i.name,
-      hint: i.sku ?? undefined,
-    })),
+    items
+      .filter(
+        (i) =>
+          i.id !== selfItemId &&
+          (!i.archived || i.id === values.containedItemId),
+      )
+      .map((i) => ({
+        value: i.id,
+        label: i.name,
+        hint: i.archived ? "Archived" : (i.sku ?? undefined),
+      })),
   );
 
   // Assembly Contents table: add line at top (user rule).
@@ -763,7 +776,16 @@
             {/if}
             {#each values.lines as line (line.itemId)}
               <tr>
-                <td><span class="cell-primary-text">{line.name}</span></td>
+                <td>
+                  <span class="line-name">
+                    <span class="cell-primary-text">{line.name}</span>
+                    {#if archivedIds.has(line.itemId)}
+                      <span class="status-text status-text-awaiting"
+                        >Archived</span
+                      >
+                    {/if}
+                  </span>
+                </td>
                 <td class="col-sku cell-sub-text">{line.sku?.trim() || "—"}</td>
                 <td class="col-qty">
                   {#if locked}
@@ -861,6 +883,13 @@
 </div>
 
 <style>
+  /* Line name, then "Archived" (SS-264), as service lines */
+  .line-name {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-8);
+  }
+
   /* Page shell detail at full page width, as list pages; detail-with-panel
      for assembly, as service detail. Page gives scroll container and page
      background. */

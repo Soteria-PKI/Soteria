@@ -460,3 +460,26 @@ INSERT INTO junc_service_order_labour (service_order_id, labour_id, quantity) VA
 (12, 8, 1);
 INSERT INTO junc_service_order_assembly (service_order_id, assembly_id, quantity) VALUES
 (12, 7, 1);
+
+--------------------------------------------------- -- SS-258: KIT STOCK FOR BUILD, UNBUILD AND SHORTAGE DIALOGS ---------------------------------------------------
+-- QA cases on a new order (line quantities in brackets):
+-- * Item, 1 kit: Ceramic Brake Pad Set [26] (24 in stock) -> "Unbuild 1 Front
+--   Brake Kit" (2 kits in stock; Front Suspension Kit has none).
+-- * Item, several kits: Wiper Blade Pair [4] (2 in stock) -> "Kit to unbuild":
+--   Wiper Twin Pack (1 kit gives 2), Wiper Service Kit (2 kits give 2).
+--   [6]: both kits cover only a part.
+-- * Item in no kit in stock: Cabin Air Filter [1] (0 in stock).
+-- * Kit at 0, items enough: Front Suspension Kit [1] -> "Build 1".
+-- * Kit at 0, item short: Cabin Filter Kit [1] -> Build 1 disabled, names
+--   Cabin Air Filter.
+-- * Kit without items: Seasonal Check Kit [1] -> Build 1 disabled.
+-- Assembly edit screen: Wiper Service Kit (3 in stock) has read-only items
+-- and Unbuild; Build 3 of it names Wiper Blade Pair.
+UPDATE assembly SET quantity = 3 WHERE id = 6;
+INSERT INTO assembly (id, sku, name, cost, price, discount_id, tax_class_id, quantity) VALUES
+(8, 'ASM-WIP-002', 'Wiper Twin Pack', 18.00, 44.99, NULL, NULL, 1),
+(9, 'ASM-CAB-001', 'Cabin Filter Kit', 20.00, 49.99, NULL, 2, 0),
+(10, 'ASM-SEA-001', 'Seasonal Check Kit', 0.00, 19.99, NULL, NULL, 0);
+INSERT INTO junc_assembly_item (assembly_id, item_id, quantity) VALUES
+(8, 11, 2),
+(9, 12, 1), (9, 11, 1);

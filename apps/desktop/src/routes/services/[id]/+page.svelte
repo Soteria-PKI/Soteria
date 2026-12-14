@@ -636,7 +636,7 @@
                 <tr>
                   <td class="cell-sub-text">{KIND_LABEL[line.kind]}</td>
                   <td><span class="cell-primary-text">{line.name}</span></td>
-                  <td class="cell-sub-text">{line.sku?.trim() || "—"}</td>
+                  <td class="col-sku cell-sub-text">{line.sku?.trim() || "—"}</td>
                   <td class="col-qty">
                     {#if mode === "edit"}
                       <input
@@ -838,6 +838,15 @@
     .price-panel {
       justify-self: end;
       width: var(--layout-side-panel-width);
+    }
+    /* SKU column at width 0 and hidden, so Name gets its width. Column
+       stays in table, so colspans stay correct. Line picker hint shows SKU. */
+    .contents-table .col-sku {
+      width: 0;
+      padding: 0;
+      overflow: hidden;
+      white-space: nowrap;
+      visibility: hidden;
     }
   }
 

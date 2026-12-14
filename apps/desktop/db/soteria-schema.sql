@@ -499,6 +499,12 @@ CREATE TABLE IF NOT EXISTS  junc_service_order_assembly (
 	FOREIGN KEY ( assembly_id ) REFERENCES assembly( id )
  );
 
+-- SS-258: a line takes quantity x assembly_id kits from assembly.quantity while
+-- its order holds stock (status 2 or 3), and a return gives back those kits.
+-- A line saved before SS-258 took recipe items instead: those items count as
+-- kits built and then taken, so upgrade moves no stock and changes no row
+-- (test in database_connection.rs).
+
 ---------------------------------------------------
 ---                   account                   ---
 ---------------------------------------------------

@@ -257,6 +257,13 @@
    */
   export const LINES_HELD =
     "Finish or return the service orders that use this assembly to change its items.";
+
+  /** Error text of Rust when assembly lines change while kits are in stock. */
+  export const KITS_IN_STOCK = "Unbuild all kits to change the items.";
+
+  /** Error text of Rust when a record with stock changes type (SS-258). */
+  export const STOCK_NOT_ZERO =
+    "Set the stock to 0 before you change the type.";
 </script>
 
 <script lang="ts">
@@ -283,6 +290,7 @@
     values = $bindable(),
     mode,
     typeOptions = null,
+    typeLocked = null,
     ontypechange,
     selfItemId = null,
     linesLocked = false,
@@ -293,6 +301,8 @@
     skuError = $bindable(null),
     badInputs = $bindable([]),
     header,
+    stockActions,
+    stockHelp = null,
   }: {
     /** Type whose fields show. */
     type: InventoryType;
@@ -300,10 +310,12 @@
     mode: FormMode;
     /** Choices of Type Select; null shows read-only Type field with pill. */
     typeOptions?: InventoryType[] | null;
+    /** Reason Type Select is disabled; shown as help text under it. */
+    typeLocked?: string | null;
     ontypechange?: (type: InventoryType) => void;
     /** Item on edit: it can not be inside a box or on an assembly. */
     selfItemId?: number | null;
-    /** Assembly Contents read-only (see LINES_HELD). */
+    /** Assembly Contents read-only (see LINES_HELD, KITS_IN_STOCK). */
     linesLocked?: boolean;
     items: Item[];
     vendors: Vendor[];
@@ -318,6 +330,10 @@
     badInputs?: string[];
     /** Page header and Banners, over main column. */
     header: Snippet;
+    /** Buttons after stock fields of Inventory card (assembly Build, Unbuild). */
+    stockActions?: Snippet;
+    /** Help text under stockActions. */
+    stockHelp?: string | null;
   } = $props();
 
   const withPanel = $derived(type === "assembly");
@@ -542,8 +558,12 @@
               id="inv-type"
               options={typeSelectOptions}
               value={type}
+              disabled={!!typeLocked}
               onchange={(t) => ontypechange?.(t as InventoryType)}
             />
+            {#if typeLocked}
+              <span class="help-text">{typeLocked}</span>
+            {/if}
           {:else}
             <span class="input-label" id="inv-type-label">Type</span>
             <div class="read-only-field" aria-labelledby="inv-type-label">
@@ -628,6 +648,16 @@
             mode === "create" ? 0 : undefined,
           )}
           {@render wholeField("lowStockAt", "Low stock at (optional)", 0)}
+          {#if stockActions}
+            <div class="field field-hug">
+              <!-- Empty label keeps buttons in line with inputs -->
+              <span class="input-label" aria-hidden="true">&nbsp;</span>
+              <div class="stock-actions">{@render stockActions()}</div>
+              {#if stockHelp}
+                <span class="help-text">{stockHelp}</span>
+              {/if}
+            </div>
+          {/if}
           {#if hasVendor}
             <div class="field">
               <label class="input-label" for="inv-vendor"
@@ -655,24 +685,24 @@
     {/if}
 
     {#if type === "assembly"}
-      <div class="card contents">
-        <h2 class="card-title contents-title">Contents</h2>
+      <div class="contents-card">
+        <h2 class="card-title">Contents</h2>
         <table class="data-table contents-table">
           <thead>
             <tr>
               <th>Name</th>
-              <th class="c-sku">SKU</th>
-              <th class="c-qty">Qty</th>
-              <th class="c-money cell-money">Unit price</th>
-              <th class="c-money cell-money">Cost</th>
-              <th class="c-money cell-money">Total</th>
-              <th class="c-action"></th>
+              <th class="col-sku">SKU</th>
+              <th class="col-qty">Qty</th>
+              <th class="col-money cell-money">Unit price</th>
+              <th class="col-money cell-money">Cost</th>
+              <th class="col-money cell-money">Total</th>
+              <th class="col-action"></th>
             </tr>
           </thead>
           <tbody>
             {#if !linesLocked}
               <tr class="add-row">
-                <td colspan="2" class="add-picker">
+                <td colspan="2">
                   <Combobox
                     ariaLabel="Item to add"
                     placeholder="Add an item…"
@@ -680,9 +710,9 @@
                     bind:value={newLine}
                   />
                 </td>
-                <td>
+                <td class="col-qty">
                   <input
-                    class="form-input qty-input qty-input-sm"
+                    class="form-input qty-input-sm"
                     type="number"
                     min="1"
                     step="1"
@@ -700,7 +730,7 @@
                 <td></td>
                 <td></td>
                 <td></td>
-                <td class="c-action">
+                <td class="col-action">
                   <button
                     type="button"
                     class="btn btn-secondary btn-sm"
@@ -714,12 +744,12 @@
               <tr>
                 <td><span class="cell-primary-text">{line.name}</span></td>
                 <td class="cell-sub-text">{line.sku?.trim() || "—"}</td>
-                <td class={{ "qty-text": linesLocked }}>
+                <td class="col-qty">
                   {#if linesLocked}
                     {line.quantity}
                   {:else}
                     <input
-                      class="form-input qty-input qty-input-sm"
+                      class="form-input qty-input-sm"
                       type="number"
                       min="1"
                       step="1"
@@ -735,7 +765,7 @@
                 <td class="cell-money">
                   {formatMoney((line.price ?? 0) * (num(line.quantity) ?? 0))}
                 </td>
-                <td class="c-action">
+                <td class="col-action">
                   {#if !linesLocked}
                     <button
                       type="button"
@@ -799,7 +829,7 @@
       </div>
       <hr />
       <dl class="price-rows">
-        <div class="price-final">
+        <div class="price-new">
           <dt>Price</dt>
           <dd>{formatMoney(finalPrice)}</dd>
         </div>
@@ -809,14 +839,17 @@
 </div>
 
 <style>
-  /* Page shell detail; detail-with-panel for assembly */
+  /* Page shell detail, as SO edit; detail-with-panel for assembly, as service
+     detail. Page gives scroll container and page background. */
   .inv-body {
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
     gap: var(--space-16);
     width: 100%;
     max-width: var(--layout-detail-max-width);
     margin: 0 auto;
+    padding: var(--layout-page-padding) var(--layout-page-gutter);
   }
   .inv-top,
   .inv-main {
@@ -834,12 +867,29 @@
       "main panel";
     align-items: start;
     max-width: none;
+    padding: var(--layout-page-padding);
   }
   .with-panel .inv-top {
     grid-area: top;
   }
   .with-panel .inv-main {
     grid-area: main;
+  }
+  /* Contents needs 6 fixed columns + name min (722) beside panel: sidebar
+     240 + padding 32 + scrollbar 12 + 722 + gap 16 + panel 280 = 1302.
+     Narrower window: Price panel goes under Contents, right-aligned. */
+  @media (max-width: 1309px) {
+    .with-panel {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas:
+        "top"
+        "main"
+        "panel";
+    }
+    .with-panel .price-panel {
+      justify-self: end;
+      width: var(--layout-side-panel-width);
+    }
   }
 
   /* Form grid layout=row: stacked fields side by side */
@@ -905,62 +955,10 @@
   .qty-input {
     text-align: right;
   }
-  .qty-text {
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-  }
-  .qty-input-sm {
-    width: var(--field-qty-width);
-    height: var(--control-height-sm);
-  }
 
-  /* Help text (F10) */
-  .help-text {
-    font-size: var(--text-xs);
-    line-height: var(--line-height-normal);
-    color: var(--text-muted);
-  }
-  .help-text-error {
-    color: var(--status-critical);
-  }
-
-  /* Contents table (C16): own card look; no overflow clip, so picker list
-     can open over lines */
-  .contents {
-    padding-top: var(--space-16);
-  }
-  .contents-title {
-    margin: 0 0 var(--space-10) var(--space-16);
-  }
-  .contents-table {
-    table-layout: fixed;
-  }
-  .c-sku {
-    width: var(--table-col-sku-width);
-  }
-  .c-qty,
-  .c-action {
-    width: var(--table-col-narrow-width);
-  }
-  .c-money {
-    width: var(--table-col-money-width);
-  }
-  .c-action {
-    text-align: right;
-  }
-  .add-row td {
-    padding-top: var(--space-8);
-    padding-bottom: var(--space-8);
-  }
-  .add-row .add-picker {
-    padding-left: 0;
-  }
-  .contents-table .add-row:hover,
-  .contents-table .state-row:hover {
-    background: none;
-  }
-  .state-row td {
-    padding: var(--space-12);
+  .stock-actions {
+    display: flex;
+    gap: var(--space-8);
   }
 
   /* Price panel (C18) */
@@ -993,7 +991,7 @@
     color: var(--text-title);
     font-variant-numeric: tabular-nums;
   }
-  .price-final dd {
+  .price-new dd {
     font-weight: var(--font-weight-bold);
     color: var(--status-awaiting-strong);
   }

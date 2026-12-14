@@ -135,18 +135,6 @@
     margin: var(--layout-page-padding) var(--layout-page-gutter);
     box-sizing: border-box;
   }
-  .list-results :global(.table-scroll-wrap) {
-    overflow-x: hidden;
-  }
-  .list-results :global(.data-table) {
-    table-layout: fixed;
-  }
-  .list-results :global(.data-table th),
-  .list-results :global(.data-table td) {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   /* Banner and empty text wrap; padding keeps Banner off row edges */
   .list-results .list-message {
     padding: var(--space-12);

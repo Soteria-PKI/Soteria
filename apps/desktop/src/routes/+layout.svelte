@@ -31,7 +31,6 @@ const isAccountPage = $derived(accountPaths.includes(page.url.pathname));
 
 <style>
   :global(body) {
-    margin: 0;
     padding: 0;
     font-family: var(--font-sans);
     line-height: var(--line-height-normal);
@@ -43,13 +42,22 @@ const isAccountPage = $derived(accountPaths.includes(page.url.pathname));
   :global(textarea) {
     font: inherit;
   }
+  /* Window-high shell: side menu stays put, only a page's .page-scroll
+     scrolls */
   .container {
     display: flex;
     flex-direction: row;
+    height: 100%;
+    overflow: hidden;
   }
-  /* Fill the space beside the side menu so pages can center their content */
+  /* Fill the space beside the side menu so pages can center their content.
+     Column, so .page-scroll of a page takes the remaining height. */
   .page {
     flex: 1 1 0;
     min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
   }
 </style>

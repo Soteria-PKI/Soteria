@@ -198,18 +198,6 @@
     margin: var(--layout-page-padding) var(--layout-page-gutter);
     box-sizing: border-box;
   }
-  .po-results :global(.table-scroll-wrap) {
-    overflow-x: hidden;
-  }
-  .po-results :global(.data-table) {
-    table-layout: fixed;
-  }
-  .po-results :global(.data-table th),
-  .po-results :global(.data-table td) {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
 
   /* Token widths (decision 5); Name and Contents share free width */
   .col-sku {

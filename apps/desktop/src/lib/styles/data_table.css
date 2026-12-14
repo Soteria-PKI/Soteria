@@ -144,10 +144,22 @@
   box-shadow: var(--shadow-sm);
 }
 
-/* Table Architecture */
+/* List table: fixed layout and ellipsis, so a wide table never scrolls
+   sideways (page scroll container scrolls only vertically). */
 .table-scroll-wrap {
   width: 100%;
-  overflow-x: auto;
+  overflow-x: hidden;
+}
+
+.table-scroll-wrap > .data-table {
+  table-layout: fixed;
+}
+
+.table-scroll-wrap > .data-table th,
+.table-scroll-wrap > .data-table td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .data-table {
@@ -291,6 +303,19 @@
 
 .contents-table {
   table-layout: fixed;
+}
+
+/* Column tokens include cell padding (D40), so fixed columns fit card.
+   Name column takes rest; long words break instead of widening table.
+   Pages keep name column at least --table-col-narrow-width. */
+.contents-table th,
+.contents-table td {
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+
+.contents-table .qty-input-sm {
+  max-width: 100%;
 }
 
 .contents-table .col-type {

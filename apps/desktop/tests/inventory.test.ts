@@ -14,6 +14,7 @@ import {
   isFormValid,
   lineQuantityError,
   matchingRows,
+  MAX_LINE_QUANTITY,
   rowKey,
   rowsOfTab,
   sortRows,
@@ -393,4 +394,14 @@ test("assembly line quantity is 1 or more", () => {
   assert.equal(lineQuantityError(1), null);
   assert.equal(lineQuantityError(0), "Enter 1 or more.");
   assert.equal(lineQuantityError(null), "Enter 1 or more.");
+});
+
+test("assembly line quantity is 1000000 or less, same as Rust", () => {
+  assert.equal(MAX_LINE_QUANTITY, 1000000);
+  assert.equal(lineQuantityError(MAX_LINE_QUANTITY), null);
+  assert.equal(
+    lineQuantityError(MAX_LINE_QUANTITY + 1),
+    "Enter 1000000 or less.",
+  );
+  assert.equal(lineQuantityError(1.5), "Enter 1 or more.");
 });

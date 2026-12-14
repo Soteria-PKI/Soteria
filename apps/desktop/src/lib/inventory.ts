@@ -321,6 +321,17 @@ export function validateForm(
 export const isFormValid = (type: InventoryType, form: InventoryForm) =>
   Object.keys(validateForm(type, form)).length === 0;
 
+/**
+ * Largest quantity of one assembly Contents line. Same as `MAX_QUANTITY` in
+ * `complete_assembly.rs`, which refuses a larger line at save.
+ */
+export const MAX_LINE_QUANTITY = 1000000;
+
 /** Quantity of one assembly Contents line. */
-export const lineQuantityError = (quantity: number | null) =>
-  !isEmpty(quantity) && isWhole(quantity!, 1) ? null : "Enter 1 or more.";
+export function lineQuantityError(quantity: number | null): string | null {
+  if (isEmpty(quantity) || !isWhole(quantity!, 1)) return "Enter 1 or more.";
+  if (quantity! > MAX_LINE_QUANTITY) {
+    return `Enter ${MAX_LINE_QUANTITY} or less.`;
+  }
+  return null;
+}

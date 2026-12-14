@@ -1,4 +1,5 @@
 <script module lang="ts">
+  import { invoke } from "@tauri-apps/api/core";
   import {
     type FieldErrors,
     FORM_FIELDS,
@@ -220,6 +221,23 @@
 
   /** Error text of Rust when another record has a SKU. */
   export const SKU_IN_USE = "This SKU is already in use.";
+
+  /**
+   * Throws SKU_IN_USE when a record other than `exceptId` of `exceptType`
+   * has `sku`. Generic create and update commands do not check it.
+   */
+  export async function checkSku(
+    sku: string,
+    exceptType: InventoryType | null,
+    exceptId: number | null,
+  ) {
+    const taken = await invoke<boolean>("sku_in_use", {
+      sku,
+      exceptType,
+      exceptId,
+    });
+    if (taken) throw new Error(SKU_IN_USE);
+  }
 </script>
 
 <script lang="ts">

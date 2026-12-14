@@ -5,6 +5,7 @@
   import Banner from "$lib/components/Banner.svelte";
   import InventoryForm, {
     type AssemblyLine,
+    checkSku,
     type InventoryValues,
     isValid,
     SKU_IN_USE,
@@ -239,6 +240,7 @@
         assembly: toAssemblyInput(id, values),
       });
     } else {
+      await checkSku(values.sku, type, id);
       if (type === "item") {
         await invoke("update_item", { with: toItem(id, values) });
       } else if (type === "box") {

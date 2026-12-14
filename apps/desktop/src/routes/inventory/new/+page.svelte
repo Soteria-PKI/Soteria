@@ -4,6 +4,7 @@
   import { page } from "$app/state";
   import Banner from "$lib/components/Banner.svelte";
   import InventoryForm, {
+    checkSku,
     emptyValues,
     type InventoryValues,
     isValid,
@@ -90,6 +91,7 @@
         assembly: toAssemblyInput(0, values),
       });
     }
+    await checkSku(values.sku, null, null);
     if (type === "item") {
       await invoke("create_item", { item: toItem(0, values) });
       return idBySku("read_item", values.sku);

@@ -387,6 +387,8 @@
   let checking = $state(false);
   let shortBusy = $state(false);
   let shortError = $state<string | null>(null);
+  // Save waits until no check runs and no dialog is open.
+  const stockBusy = $derived(checking || shortage !== null);
   /** Kit of "Kit to unbuild" Select; null picks first kit. */
   let kitId = $state<number | null>(null);
   /** Quantity of a line when its input got focus. */
@@ -548,7 +550,7 @@
   }
 
   function save() {
-    if (saving) return;
+    if (saving || stockBusy) return;
     if (draft?.statusId === STATUS_FINISHED && (isNew || dirty) && valid)
       confirmingFini = true;
     else write();
@@ -608,7 +610,7 @@
               type="submit"
               form="so-form"
               class="btn btn-success"
-              disabled={saving || !valid || (!isNew && !dirty)}
+              disabled={saving || stockBusy || !valid || (!isNew && !dirty)}
             >
               {saving ? "Saving…" : isNew ? "Create" : "Save"}
             </button>

@@ -1,0 +1,306 @@
+// Inventory (SS-210): list rows, search, low stock and form rules of items,
+// boxes, labour and assemblies.
+
+import { formatDuration } from "./services";
+
+export type InventoryType = "item" | "box" | "labour" | "assembly";
+
+/** Order of type tabs in list Filter bar (after "All"). */
+export const INVENTORY_TYPES: InventoryType[] = [
+  "item",
+  "box",
+  "assembly",
+  "labour",
+];
+
+export const TYPE_LABEL: Record<InventoryType, string> = {
+  item: "Item",
+  box: "Box",
+  labour: "Labour",
+  assembly: "Assembly",
+};
+
+export const TAB_LABEL: Record<InventoryType, string> = {
+  item: "Items",
+  box: "Boxes",
+  labour: "Labour",
+  assembly: "Assemblies",
+};
+
+export type PillTone = "awaiting" | "progress" | "completed" | "type-violet";
+
+export const TYPE_TONE: Record<InventoryType, PillTone> = {
+  item: "awaiting",
+  box: "progress",
+  labour: "completed",
+  assembly: "type-violet",
+};
+
+export const editPath = (type: InventoryType, id: number) =>
+  `/inventory/${type}/${id}`;
+export const newPath = (type: InventoryType) => `/inventory/new?type=${type}`;
+
+// ----- List rows -----
+
+/**
+ * Fields that Item, ItemBox, Labour and Assembly share. `quantity` and
+ * `lowStockAt` are optional: labour has neither, and older generated types
+ * do not have them yet.
+ */
+export type InventoryRecord = {
+  id: number;
+  sku: string | null;
+  name: string;
+  cost: number | null;
+  price: number | null;
+  quantity?: number | null;
+  lowStockAt?: number | null;
+};
+
+export type InventoryRow = {
+  /** Unique across all 4 tables, because ids repeat between them. */
+  key: string;
+  type: InventoryType;
+  id: number;
+  sku: string | null;
+  name: string;
+  price: number | null;
+  cost: number | null;
+  /** Stock; null for labour. An empty stock counts as 0. */
+  quantity: number | null;
+  /** Low-stock threshold; null = no threshold. */
+  lowStockAt: number | null;
+  details: string | null;
+};
+
+export const rowKey = (type: InventoryType, id: number) => `${type}-${id}`;
+
+export function toRow(
+  type: InventoryType,
+  record: InventoryRecord,
+  details: string | null = null,
+): InventoryRow {
+  return {
+    key: rowKey(type, record.id),
+    type,
+    id: record.id,
+    sku: record.sku,
+    name: record.name,
+    price: record.price,
+    cost: record.cost,
+    quantity: type === "labour" ? null : (record.quantity ?? 0),
+    lowStockAt: type === "labour" ? null : (record.lowStockAt ?? null),
+    details,
+  };
+}
+
+/** "4 × Ceramic Brake Pad Set". */
+export function boxDetails(
+  box: { containedItemId: number | null; containedQuantity: number | null },
+  itemNames: Map<number, string>,
+): string | null {
+  if (box.containedItemId === null) return null;
+  const name = itemNames.get(box.containedItemId) ?? "Unknown item";
+  return `${box.containedQuantity ?? 0} × ${name}`;
+}
+
+export const labourDetails = (duration: number | null) =>
+  duration === null ? null : formatDuration(duration);
+
+/** By name, then type tab order, then id. */
+export function sortRows(rows: InventoryRow[]): InventoryRow[] {
+  return [...rows].sort(
+    (a, b) =>
+      a.name.localeCompare(b.name) ||
+      INVENTORY_TYPES.indexOf(a.type) - INVENTORY_TYPES.indexOf(b.type) ||
+      a.id - b.id,
+  );
+}
+
+// ----- Low stock -----
+
+export type StockStatus = "low" | "below-zero";
+
+export const STOCK_TONE: Record<StockStatus, "awaiting" | "critical"> = {
+  low: "awaiting",
+  "below-zero": "critical",
+};
+
+/** Below zero wins over low. A row without a threshold is never low. */
+export function stockStatus(row: InventoryRow): StockStatus | null {
+  if (row.quantity === null) return null;
+  if (row.quantity < 0) return "below-zero";
+  if (row.lowStockAt !== null && row.quantity <= row.lowStockAt) return "low";
+  return null;
+}
+
+// ----- Search, filter and counts -----
+
+export type TypeTab = "all" | InventoryType;
+
+// Local substring match until shared fuzzy helper (`lib/fuzzy.ts`, plan 007
+// S15) exists; then swap this function for it.
+export function matchesSearch(row: InventoryRow, query: string): boolean {
+  const text = query.trim().toLowerCase();
+  if (text === "") return true;
+  return (
+    row.name.toLowerCase().includes(text) ||
+    (row.sku ?? "").toLowerCase().includes(text)
+  );
+}
+
+/** Rows that match search and "Low stock only", before tab filter. */
+export function matchingRows(
+  rows: InventoryRow[],
+  query: string,
+  lowStockOnly: boolean,
+): InventoryRow[] {
+  return rows.filter(
+    (row) =>
+      matchesSearch(row, query) && (!lowStockOnly || stockStatus(row) !== null),
+  );
+}
+
+export function countByTab(rows: InventoryRow[]): Record<TypeTab, number> {
+  const counts: Record<TypeTab, number> = {
+    all: rows.length,
+    item: 0,
+    box: 0,
+    labour: 0,
+    assembly: 0,
+  };
+  for (const row of rows) counts[row.type] += 1;
+  return counts;
+}
+
+export const rowsOfTab = (rows: InventoryRow[], tab: TypeTab) =>
+  tab === "all" ? rows : rows.filter((row) => row.type === tab);
+
+// ----- Form rules -----
+
+export type FormField =
+  | "name"
+  | "sku"
+  | "price"
+  | "cost"
+  | "quantity"
+  | "lowStockAt"
+  | "containedItemId"
+  | "containedQuantity"
+  | "duration";
+
+/**
+ * Values of a create or edit form. Number inputs give null while empty.
+ * On assembly form, `price` is "Manual price"; `quantity` is "Starting
+ * quantity" (create) or "In stock" (edit).
+ */
+export type InventoryForm = {
+  name: string;
+  sku: string;
+  price: number | null;
+  cost: number | null;
+  quantity: number | null;
+  lowStockAt: number | null;
+  containedItemId: number | null;
+  containedQuantity: number | null;
+  duration: number | null;
+};
+
+export const emptyForm = (): InventoryForm => ({
+  name: "",
+  sku: "",
+  price: null,
+  cost: null,
+  quantity: null,
+  lowStockAt: null,
+  containedItemId: null,
+  containedQuantity: null,
+  duration: null,
+});
+
+/** Validated fields of each type. Discount, tax class and vendor are optional Selects. */
+export const FORM_FIELDS: Record<
+  InventoryType,
+  { required: FormField[]; optional: FormField[] }
+> = {
+  item: {
+    required: ["name", "sku"],
+    optional: ["price", "cost", "quantity", "lowStockAt"],
+  },
+  box: {
+    required: ["name", "sku", "containedItemId", "containedQuantity"],
+    optional: ["price", "cost", "quantity", "lowStockAt"],
+  },
+  labour: {
+    required: ["name", "sku", "duration"],
+    optional: ["price", "cost"],
+  },
+  assembly: {
+    required: ["name", "sku"],
+    optional: ["price", "quantity", "lowStockAt"],
+  },
+};
+
+export type FieldErrors = Partial<Record<FormField, string>>;
+
+const isEmpty = (value: number | null | undefined) =>
+  value === null || value === undefined || Number.isNaN(value);
+const isWhole = (value: number, min: number) =>
+  Number.isInteger(value) && value >= min;
+
+// An empty optional field is never an error; a typed value must be valid.
+function fieldError(field: FormField, form: InventoryForm): string | null {
+  switch (field) {
+    case "name":
+      return form.name.trim() === "" ? "Enter a name." : null;
+    case "sku":
+      return form.sku.trim() === "" ? "Enter a SKU." : null;
+    case "price":
+      return isEmpty(form.price) || form.price! >= 0
+        ? null
+        : "Enter a price such as 89.99, or leave the field empty.";
+    case "cost":
+      return isEmpty(form.cost) || form.cost! >= 0
+        ? null
+        : "Enter a cost such as 55.00, or leave the field empty.";
+    case "quantity":
+      return isEmpty(form.quantity) || Number.isInteger(form.quantity)
+        ? null
+        : "Enter a whole number, or leave the field empty.";
+    case "lowStockAt":
+      return isEmpty(form.lowStockAt) || isWhole(form.lowStockAt!, 0)
+        ? null
+        : "Enter a whole number, 0 or more, or leave the field empty.";
+    case "containedItemId":
+      return form.containedItemId === null ? "Choose an item." : null;
+    case "containedQuantity":
+      return !isEmpty(form.containedQuantity) &&
+        isWhole(form.containedQuantity!, 1)
+        ? null
+        : "Enter 1 or more.";
+    case "duration":
+      return !isEmpty(form.duration) && isWhole(form.duration!, 1)
+        ? null
+        : "Enter a duration of 1 minute or more.";
+  }
+}
+
+export function validateForm(
+  type: InventoryType,
+  form: InventoryForm,
+): FieldErrors {
+  const errors: FieldErrors = {};
+  const { required, optional } = FORM_FIELDS[type];
+  for (const field of [...required, ...optional]) {
+    const error = fieldError(field, form);
+    if (error !== null) errors[field] = error;
+  }
+  return errors;
+}
+
+export const isFormValid = (type: InventoryType, form: InventoryForm) =>
+  Object.keys(validateForm(type, form)).length === 0;
+
+/** Quantity of one assembly Contents line. */
+export const lineQuantityError = (quantity: number | null) =>
+  !isEmpty(quantity) && isWhole(quantity!, 1) ? null : "Enter 1 or more.";

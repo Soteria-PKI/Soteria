@@ -11,10 +11,12 @@ import {
   lineNeedsReorder,
   neededForOrdersKeys,
   reasonText,
+  reorderCount,
   reorderPurchaseOrder,
   rowKey,
   type RowState,
   selectedVendorId,
+  visibleRows,
 } from "../src/lib/reorderList";
 import type { ReorderKind } from "../src/lib/types/ReorderKind";
 import type { ReorderRow } from "../src/lib/types/ReorderRow";
@@ -212,4 +214,14 @@ test("reorder on item line, on kit with a needed part, never on labour", () => {
   assert.equal(needs("assembly", 8), false);
   assert.equal(needs("assembly", 9), false);
   assert.equal(needs("labour", 1), false);
+});
+
+test("covered rows hide, start unchecked and do not count", () => {
+  const plug: ReorderRow = { ...row("item", 5, [zed(1)]), covered: true };
+  const all = [pad, plug];
+  assert.deepEqual(visibleRows(all, false), [pad]);
+  assert.deepEqual(visibleRows(all, true), all);
+  assert.equal(initialRowState(plug).checked, false);
+  assert.equal(initialRowState(pad).checked, true);
+  assert.equal(reorderCount(all), 1);
 });

@@ -25,11 +25,20 @@ export const rowKey = (row: { kind: ReorderKind; id: number }) =>
 // Page state of one row, not saved.
 export type RowState = { checked: boolean; quantity: number | null };
 
-// Rows are checked when view opens, with suggested quantity.
+// Rows are checked when view opens, with suggested quantity. A covered row
+// (SS-263) has nothing left to order, so it starts unchecked.
 export const initialRowState = (row: ReorderRow): RowState => ({
-  checked: true,
+  checked: !row.covered,
   quantity: row.suggestedQuantity,
 });
+
+// Covered rows show only with "Show covered" on.
+export const visibleRows = (rows: ReorderRow[], showCovered: boolean) =>
+  showCovered ? rows : rows.filter((r) => !r.covered);
+
+// Count of "To reorder" view: rows with something left to order.
+export const reorderCount = (rows: ReorderRow[]) =>
+  rows.filter((r) => !r.covered).length;
 
 export const stateOf = (row: ReorderRow, states: Map<string, RowState>) =>
   states.get(rowKey(row)) ?? initialRowState(row);

@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  assemblyDetails,
   boxDetails,
   countByTab,
   emptyForm,
@@ -160,6 +161,17 @@ test("box details name item inside", () => {
   );
 });
 
+test("assembly details give one entry per line", () => {
+  assert.deepEqual(
+    assemblyDetails([
+      { item: { name: "Ceramic Brake Pad Set" }, quantity: 4 },
+      { item: { name: "Front Brake Rotor" }, quantity: 2 },
+    ]),
+    ["4 × Ceramic Brake Pad Set", "2 × Front Brake Rotor"],
+  );
+  assert.deepEqual(assemblyDetails([]), []);
+});
+
 test("low stock at or below threshold, any stock below zero, none without threshold", () => {
   assert.equal(stockStatus(row(5, 5)), "low");
   assert.equal(stockStatus(row(4, 5)), "low");
@@ -177,13 +189,16 @@ test("low stock at or below threshold, any stock below zero, none without thresh
 
 test('search "brake" counts: All 7, Items 3, Boxes 1, Assemblies 1, Labour 2', () => {
   const found = matchingRows(ROWS, "brake", false);
-  assert.deepEqual(countByTab(found), {
-    all: 7,
-    item: 3,
-    box: 1,
-    assembly: 1,
-    labour: 2,
-  });
+  assert.deepEqual(
+    countByTab(found),
+    new Map([
+      ["all", 7],
+      ["item", 3],
+      ["box", 1],
+      ["assembly", 1],
+      ["labour", 2],
+    ]),
+  );
   assert.deepEqual(
     sortRows(found).map((r) => r.name),
     [
@@ -206,15 +221,33 @@ test("search ignores case and spaces, matches SKU, and finds nothing for caliper
   assert.equal(matchingRows(ROWS, "", false).length, ROWS.length);
 });
 
+test("search is fuzzy: a typo, words in any order", () => {
+  assert.equal(matchingRows(ROWS, "brkae", false).length, 7);
+  assert.deepEqual(
+    matchingRows(ROWS, "kit brake", false).map((r) => r.name),
+    ["Front Brake Kit"],
+  );
+});
+
 test('"Low stock only" counts: All 8, Items 4, Boxes 2, Assemblies 2, Labour 0', () => {
   const low = matchingRows(ROWS, "", true);
-  assert.deepEqual(countByTab(low), {
-    all: 8,
-    item: 4,
-    box: 2,
-    assembly: 2,
-    labour: 0,
-  });
+  assert.deepEqual(
+    countByTab(low),
+    new Map([
+      ["all", 8],
+      ["item", 4],
+      ["box", 2],
+      ["assembly", 2],
+      ["labour", 0],
+    ]),
+  );
+});
+
+test('"Low stock only" with a search keeps rows that match both', () => {
+  assert.deepEqual(
+    matchingRows(ROWS, "brake", true).map((r) => r.name),
+    ["Front Brake Kit"],
+  );
 });
 
 const VALID: Record<InventoryType, Partial<InventoryForm>> = {

@@ -1,6 +1,8 @@
 // Inventory (SS-210): list rows, search, low stock and form rules of items,
 // boxes, labour and assemblies.
 
+import { fuzzyMatch } from "./fuzzy";
+import { tabCounts } from "./helper/listCounts";
 import { formatDuration } from "./services";
 
 export type InventoryType = "item" | "box" | "labour" | "assembly";
@@ -70,7 +72,8 @@ export type InventoryRow = {
   quantity: number | null;
   /** Low-stock threshold; null = no threshold. */
   lowStockAt: number | null;
-  details: string | null;
+  /** Box contents, assembly lines or labour duration. */
+  details: string[];
 };
 
 export const rowKey = (type: InventoryType, id: number) => `${type}-${id}`;
@@ -78,7 +81,7 @@ export const rowKey = (type: InventoryType, id: number) => `${type}-${id}`;
 export function toRow(
   type: InventoryType,
   record: InventoryRecord,
-  details: string | null = null,
+  details: string[] = [],
 ): InventoryRow {
   return {
     key: rowKey(type, record.id),
@@ -106,6 +109,11 @@ export function boxDetails(
 
 export const labourDetails = (duration: number | null) =>
   duration === null ? null : formatDuration(duration);
+
+/** One "4 × Ceramic Brake Pad Set" per assembly line. */
+export const assemblyDetails = (
+  lines: { item: { name: string }; quantity: number }[],
+) => lines.map((line) => `${line.quantity} × ${line.item.name}`);
 
 /** By name, then type tab order, then id. */
 export function sortRows(rows: InventoryRow[]): InventoryRow[] {
@@ -138,16 +146,12 @@ export function stockStatus(row: InventoryRow): StockStatus | null {
 
 export type TypeTab = "all" | InventoryType;
 
-// Local substring match until shared fuzzy helper (`lib/fuzzy.ts`, plan 007
-// S15) exists; then swap this function for it.
-export function matchesSearch(row: InventoryRow, query: string): boolean {
-  const text = query.trim().toLowerCase();
-  if (text === "") return true;
-  return (
-    row.name.toLowerCase().includes(text) ||
-    (row.sku ?? "").toLowerCase().includes(text)
-  );
-}
+/** Tabs of list Filter bar, in order. */
+export const TYPE_TABS: TypeTab[] = ["all", ...INVENTORY_TYPES];
+
+/** Fuzzy match on name and SKU, as every list toolbar. */
+export const matchesSearch = (row: InventoryRow, query: string) =>
+  fuzzyMatch(query, [row.name, row.sku]);
 
 /** Rows that match search and "Low stock only", before tab filter. */
 export function matchingRows(
@@ -161,17 +165,9 @@ export function matchingRows(
   );
 }
 
-export function countByTab(rows: InventoryRow[]): Record<TypeTab, number> {
-  const counts: Record<TypeTab, number> = {
-    all: rows.length,
-    item: 0,
-    box: 0,
-    labour: 0,
-    assembly: 0,
-  };
-  for (const row of rows) counts[row.type] += 1;
-  return counts;
-}
+/** Row count per tab; give it search matches, so tabs count matches. */
+export const countByTab = (rows: InventoryRow[]) =>
+  tabCounts<InventoryRow, TypeTab>(rows, TYPE_TABS, "all", (row) => row.type);
 
 export const rowsOfTab = (rows: InventoryRow[], tab: TypeTab) =>
   tab === "all" ? rows : rows.filter((row) => row.type === tab);

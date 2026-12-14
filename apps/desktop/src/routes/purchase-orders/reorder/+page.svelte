@@ -2,28 +2,36 @@
   // "To reorder" view of purchase orders page (SS-260): items and boxes
   // below zero or low on stock, in groups by vendor.
   import { onMount } from "svelte";
+  import { goto } from "$app/navigation";
   import { invoke } from "@tauri-apps/api/core";
   import Banner from "$lib/components/Banner.svelte";
   import Checkbox from "$lib/components/Checkbox.svelte";
+  import Dialog from "$lib/components/Dialog.svelte";
   import PurchaseOrderViews from "$lib/components/PurchaseOrderViews.svelte";
   import Select, { type SelectOption } from "$lib/components/Select.svelte";
   import { TYPE_LABEL, TYPE_TONE } from "$lib/inventory";
+  import { nextOrderId } from "$lib/purchaseOrders";
   import {
+    canCreatePurchaseOrder,
     groupByVendor,
     quantityValid,
     reasonText,
+    reorderPurchaseOrder,
     rowKey,
     type RowState,
     selectedVendorId,
     stateOf,
+    type VendorGroup,
   } from "$lib/reorderList";
   import { formatMoney } from "$lib/services";
   import { poList } from "$lib/state/purchaseOrderList.svelte";
   import type { PurchaseOrder } from "$lib/types/PurchaseOrder";
   import type { ReorderReason } from "$lib/types/ReorderReason";
   import type { ReorderRow } from "$lib/types/ReorderRow";
+  import type { Vendor } from "$lib/types/Vendor";
 
   let rows = $state<ReorderRow[]>([]);
+  let vendors = $state<Vendor[]>([]);
   let loading = $state(true);
   let error = $state<string | null>(null);
 
@@ -37,7 +45,10 @@
       .then((orders) => (poList.orderCount = orders.length))
       .catch(() => (poList.orderCount = null));
     try {
-      rows = await invoke<ReorderRow[]>("read_reorder_list");
+      [rows, vendors] = await Promise.all([
+        invoke<ReorderRow[]>("read_reorder_list"),
+        invoke<Vendor[]>("read_vendor"),
+      ]);
       poList.reorderCount = rows.length;
     } catch (e) {
       console.error(e);
@@ -77,6 +88,67 @@
 
   const typeOf = (row: ReorderRow) => (row.kind === "item" ? "item" : "box");
 
+  // ---- Create PO ------------------------------------------------------------
+
+  let creating = $state(false);
+  let createError = $state<string | null>(null);
+  // "No vendor" group that waits for a vendor in dialog
+  let vendorless = $state<VendorGroup | null>(null);
+  let dialogVendorId = $state<number | null>(null);
+
+  const vendorChoices = $derived<SelectOption[]>(
+    vendors.map((v) => ({ value: v.id, label: v.name })),
+  );
+
+  // Local date, YYYY-MM-DD
+  function today(): string {
+    const d = new Date();
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+
+  function startCreate(group: VendorGroup) {
+    if (group.vendorId === null) {
+      dialogVendorId = null;
+      vendorless = group;
+    } else {
+      createPurchaseOrder({ id: group.vendorId, name: group.vendorName }, group);
+    }
+  }
+
+  function confirmVendor() {
+    const vendor = vendors.find((v) => v.id === dialogVendorId);
+    if (vendorless && vendor) createPurchaseOrder(vendor, vendorless);
+  }
+
+  // One Pending PO with checked rows of group, then it opens.
+  async function createPurchaseOrder(
+    vendor: Pick<Vendor, "id" | "name">,
+    group: VendorGroup,
+  ) {
+    if (creating) return;
+    creating = true;
+    createError = null;
+    try {
+      const order = reorderPurchaseOrder(
+        vendor,
+        group.rows,
+        states,
+        await nextOrderId(),
+        today(),
+      );
+      const id = await invoke<number>("create_complete_purchase_order", {
+        order,
+      });
+      await goto(`/purchase-orders/${id}`);
+    } catch (e) {
+      vendorless = null;
+      createError = `Could not create the purchase order: ${e instanceof Error ? e.message : String(e)}`;
+    } finally {
+      creating = false;
+    }
+  }
+
   const summary = (group: ReorderRow[]) => {
     const checked = group.filter((r) => stateOf(r, states).checked).length;
     return `${checked} of ${group.length} selected`;
@@ -88,6 +160,12 @@
 <div class="page-toolbar">
   <PurchaseOrderViews active="reorder" />
 </div>
+
+{#if createError}
+  <div class="reorder-messages">
+    <Banner tone="error">{createError}</Banner>
+  </div>
+{/if}
 
 <div class="reorder-results">
   <table class="data-table reorder-table">
@@ -112,6 +190,13 @@
             <div class="group-header">
               <span class="group-vendor">{group.vendorName}</span>
               <span class="group-summary">{summary(group.rows)}</span>
+              <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                disabled={creating ||
+                  !canCreatePurchaseOrder(group.rows, states)}
+                onclick={() => startCreate(group)}>Create PO</button
+              >
             </div>
           </td>
         </tr>
@@ -211,6 +296,32 @@
   </table>
 </div>
 
+{#if vendorless}
+  <Dialog
+    title="Select a vendor"
+    confirmLabel="Create PO"
+    confirmDisabled={dialogVendorId === null}
+    busy={creating}
+    onconfirm={confirmVendor}
+    oncancel={() => (vendorless = null)}
+  >
+    <div class="vendor-dialog">
+      <p>These items have no vendor link. Select a vendor for this order.</p>
+      <div class="vendor-field">
+        <label class="input-label" for="reorder-vendor">Vendor</label>
+        <Select
+          id="reorder-vendor"
+          options={vendorChoices}
+          placeholder="Select a vendor…"
+          value={dialogVendorId}
+          disabled={creating}
+          onchange={(v) => (dialogVendorId = v === null ? null : Number(v))}
+        />
+      </div>
+    </div>
+  </Dialog>
+{/if}
+
 <style>
   /* Card look of a Data table, without overflow clip: vendor Select list
      opens past table edge. */
@@ -303,6 +414,25 @@
     text-overflow: ellipsis;
     font-size: var(--text-xs);
     color: var(--text-muted);
+  }
+
+  /* Banner sits under toolbar, above table */
+  .reorder-messages {
+    padding: var(--layout-page-padding) var(--layout-page-gutter) 0;
+  }
+
+  .vendor-dialog {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-16);
+  }
+  .vendor-dialog p {
+    margin: 0;
+  }
+  .vendor-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
   }
 
   /* Empty state or load error alone in rows (G14) */

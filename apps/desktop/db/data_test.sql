@@ -417,3 +417,46 @@ INSERT INTO junc_service_labour (service_id, labour_id, quantity, unit_price) VA
 (19, 7, 1, NULL), (20, 7, 1, 69.99);
 INSERT INTO junc_service_item (service_id, item_id, quantity, unit_price) VALUES
 (19, 7, 2, NULL), (20, 7, 2, 17.99);
+
+--------------------------------------------------- -- SS-210: KIT STOCK AND LOW STOCK THRESHOLDS ---------------------------------------------------
+-- "Low stock only" (frame 243:9686): 4 items, 2 boxes and 2 assemblies at or
+-- below their threshold. Ceramic Brake Pad Set (24, threshold 10) and Brake
+-- Pad 4-Pack (5, threshold 3) are above. Other rows have no threshold.
+UPDATE item SET low_stock_at = 10 WHERE id IN (1, 4, 10);
+UPDATE item SET low_stock_at = 4 WHERE id = 11;
+UPDATE item SET low_stock_at = 5 WHERE id = 12;
+UPDATE item_box SET low_stock_at = 3 WHERE id = 1;
+UPDATE item_box SET low_stock_at = 4 WHERE id = 4;
+UPDATE item_box SET low_stock_at = 2 WHERE id = 6;
+UPDATE assembly SET quantity = 2, low_stock_at = 2 WHERE id = 1;
+UPDATE assembly SET quantity = 0, low_stock_at = 1 WHERE id = 3;
+
+--------------------------------------------------- -- SS-210: EACH INVENTORY TYPE ON SERVICES AND SERVICE ORDERS ---------------------------------------------------
+-- Item 13 and labour 8 have no price (lines show $0.00). Assembly 7 has no
+-- manual price: services show its calculated price, 2 × 17.99 + 0 = 35.98
+-- (cost 2 × 9.00 + 4.00 = 22.00). Boxes cannot go on services or service
+-- orders. Draft 19 gets one line of each case: calculated price 69.99 +
+-- 2 × 17.99 + 0 + 0 + 35.98 = 141.95. Order 12 is "En attente" (1), so it
+-- holds no stock.
+INSERT INTO item (id, sku, name, cost, price, quantity, discount_id, tax_class_id, vendor_id) VALUES
+(13, 'ITM-GRS-001', 'Brake Caliper Grease', 4.00, NULL, 20, NULL, 2, 1);
+INSERT INTO labour (id, sku, name, cost, price, duration, discount_id, tax_class_id) VALUES
+(8, 'LAB-CHK-001', 'Courtesy Brake Check', 10.00, NULL, 15, NULL, 3);
+INSERT INTO assembly (id, sku, name, cost, price, discount_id, tax_class_id) VALUES
+(7, 'ASM-BRK-002', 'Brake Bleed Kit', 22.00, NULL, NULL, 1);
+INSERT INTO junc_assembly_item (assembly_id, item_id, quantity) VALUES
+(7, 7, 2), (7, 13, 1);
+INSERT INTO junc_service_labour (service_id, labour_id, quantity, unit_price) VALUES
+(19, 8, 1, NULL);
+INSERT INTO junc_service_item (service_id, item_id, quantity, unit_price) VALUES
+(19, 13, 1, NULL);
+INSERT INTO junc_service_assembly (service_id, assembly_id, quantity, unit_price) VALUES
+(19, 7, 1, NULL);
+INSERT INTO service_order (id, date_created, date_due, employee_id, customer_id, notes_receipt, notes_internal, status_id) VALUES
+(12, '2026-12-12', '2026-12-19', 2, 3, NULL, 'Brake bleed: kit without manual price.', 1);
+INSERT INTO junc_service_order_item (service_order_id, item_id, quantity) VALUES
+(12, 13, 1);
+INSERT INTO junc_service_order_labour (service_order_id, labour_id, quantity) VALUES
+(12, 8, 1);
+INSERT INTO junc_service_order_assembly (service_order_id, assembly_id, quantity) VALUES
+(12, 7, 1);

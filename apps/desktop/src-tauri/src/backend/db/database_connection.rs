@@ -3,23 +3,29 @@ use std::path::Path;
 
 /// Handles the database connection for the backend.
 pub fn connect_database(database_path: &Path) -> Result<(), String> {
-  const SCHEMA: &str = include_str!("../../../../db/soteria-schema.sql");
   const TEST_DATA: &str = include_str!("../../../../db/data_test.sql");
 
   let conn: Connection = Connection::open(database_path).map_err(|e| e.to_string())?;
-  conn.execute_batch(SCHEMA).map_err(|e| e.to_string())?;
-  move_service_order_links(&conn).map_err(|e| e.to_string())?;
-  add_service_order_status(&conn).map_err(|e| e.to_string())?;
-  super::po_migration::migrate_purchase_orders(&conn).map_err(|e| e.to_string())?;
-  super::service_migration::migrate_services(&conn).map_err(|e| e.to_string())?;
-  super::appointment_migration::migrate_appointments(&conn).map_err(|e| e.to_string())?;
-  super::junction_migration::migrate_junctions(&conn).map_err(|e| e.to_string())?;
+  prepare(&conn).map_err(|e| e.to_string())?;
 
   let command = conn.execute("SELECT version FROM sale WHERE id = 1", ());
   if command.is_err() {
     let _ = conn.execute_batch(TEST_DATA);
   }
   Ok(())
+}
+
+/// Runs the schema, then each migration in order. A new database and an old
+/// one end with the same tables and column order.
+pub(crate) fn prepare(conn: &Connection) -> rusqlite::Result<()> {
+  conn.execute_batch(include_str!("../../../../db/soteria-schema.sql"))?;
+  move_service_order_links(conn)?;
+  add_service_order_status(conn)?;
+  super::po_migration::migrate_purchase_orders(conn)?;
+  super::service_migration::migrate_services(conn)?;
+  super::appointment_migration::migrate_appointments(conn)?;
+  super::junction_migration::migrate_junctions(conn)?;
+  super::inventory_migration::migrate_inventory(conn)
 }
 
 /// Service orders used to hold a single `item_id`, `labour_id` and

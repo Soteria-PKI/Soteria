@@ -14,13 +14,18 @@ define_table_crud! {
     pub(crate) service_order_id: Option<i64>,
   }
 
+  /// `price` empty = calculated from items; a value = manual price. `cost` is
+  /// written at each save (`complete_assembly.rs`). Kit stock: empty = 0.
   pub struct Assembly {
-    sku: Option<String>,
-    name: String,
-    cost: Option<f64>,
-    price: Option<f64>,
-    discount_id: Option<i64>,
-    tax_class_id: Option<i64>,
+    pub(crate) sku: Option<String>,
+    pub(crate) name: String,
+    pub(crate) cost: Option<f64>,
+    pub(crate) price: Option<f64>,
+    pub(crate) discount_id: Option<i64>,
+    pub(crate) tax_class_id: Option<i64>,
+    pub(crate) quantity: Option<i64>,
+    /// Low-stock threshold; empty = none.
+    pub(crate) low_stock_at: Option<i64>,
   }
 
   pub struct Category {
@@ -50,37 +55,41 @@ define_table_crud! {
   }
 
   pub struct Item {
-    sku: Option<String>,
-    name: String,
-    cost: Option<f64>,
-    price: Option<f64>,
-    quantity: Option<i64>,
-    discount_id: Option<i64>,
-    tax_class_id: Option<i64>,
-    vendor_id: Option<i64>,
+    pub(crate) sku: Option<String>,
+    pub(crate) name: String,
+    pub(crate) cost: Option<f64>,
+    pub(crate) price: Option<f64>,
+    pub(crate) quantity: Option<i64>,
+    pub(crate) discount_id: Option<i64>,
+    pub(crate) tax_class_id: Option<i64>,
+    pub(crate) vendor_id: Option<i64>,
+    /// Low-stock threshold; empty = none.
+    pub(crate) low_stock_at: Option<i64>,
   }
 
   pub struct ItemBox {
-    sku: Option<String>,
-    name: String,
-    cost: Option<f64>,
-    price: Option<f64>,
-    quantity: Option<i64>,
-    contained_item_id: Option<i64>,
-    contained_quantity: Option<i64>,
-    discount_id: Option<i64>,
-    tax_class_id: Option<i64>,
-    vendor_id: Option<i64>,
+    pub(crate) sku: Option<String>,
+    pub(crate) name: String,
+    pub(crate) cost: Option<f64>,
+    pub(crate) price: Option<f64>,
+    pub(crate) quantity: Option<i64>,
+    pub(crate) contained_item_id: Option<i64>,
+    pub(crate) contained_quantity: Option<i64>,
+    pub(crate) discount_id: Option<i64>,
+    pub(crate) tax_class_id: Option<i64>,
+    pub(crate) vendor_id: Option<i64>,
+    /// Low-stock threshold; empty = none.
+    pub(crate) low_stock_at: Option<i64>,
   }
 
   pub struct Labour {
-    sku: Option<String>,
-    name: String,
-    cost: Option<f64>,
-    price: Option<f64>,
-    duration: Option<i64>,
-    discount_id: Option<i64>,
-    tax_class_id: Option<i64>,
+    pub(crate) sku: Option<String>,
+    pub(crate) name: String,
+    pub(crate) cost: Option<f64>,
+    pub(crate) price: Option<f64>,
+    pub(crate) duration: Option<i64>,
+    pub(crate) discount_id: Option<i64>,
+    pub(crate) tax_class_id: Option<i64>,
   }
 
   /// A valid purchase order status (for example "Pending").

@@ -18,6 +18,9 @@ pub mod db {
   /// Migration of junction tables and database_version to an id column.
   pub mod junction_migration;
 
+  /// Migration of stock and low-stock threshold columns of the inventory.
+  pub mod inventory_migration;
+
   /// Table modules.
   pub mod tables {
     /// Table definitions.
@@ -35,8 +38,15 @@ pub mod db {
     /// Services with their lines, versions, and calculated prices.
     pub mod complete_service;
 
+    /// Assemblies with their item lines, calculated and effective prices.
+    pub mod complete_assembly;
+
     /// Approved appointments and their automatic service orders.
     pub mod complete_appointment;
+
+    /// Rules shared by items, boxes, labour and assemblies: usage, type
+    /// change, and SKU check.
+    pub mod inventory;
   }
 }
 

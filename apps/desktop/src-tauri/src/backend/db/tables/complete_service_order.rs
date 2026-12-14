@@ -38,6 +38,27 @@ fn holds_stock(status_id: i64) -> bool {
   status_id == STATUS_IN_PROGRESS || status_id == STATUS_FINISHED
 }
 
+/// Number of "En cours" orders with a line of assembly `assembly_id`. Their
+/// held stock comes from current lines of that assembly, so a change of those
+/// lines gives back or takes wrong quantities later. A "Fini" order never
+/// moves its stock again, so it does not count.
+pub(crate) fn orders_holding_assembly(
+  connection: &Connection,
+  assembly_id: i64,
+) -> Result<i64, Error> {
+  connection.query_row(
+    &format!(
+      "SELECT COUNT(DISTINCT line.service_order_id)
+       FROM junc_service_order_assembly AS line
+       JOIN {} AS service_order ON service_order.id = line.service_order_id
+       WHERE line.assembly_id = ?1 AND service_order.status_id = ?2",
+      ServiceOrder::TABLE
+    ),
+    (assembly_id, STATUS_IN_PROGRESS),
+    |row| row.get(0),
+  )
+}
+
 /// One item on a service order and its quantity.
 #[derive(Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]

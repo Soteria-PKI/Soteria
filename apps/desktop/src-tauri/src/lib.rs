@@ -2,8 +2,8 @@ pub mod backend;
 pub use backend::db::{
   database_connection::connect_database,
   tables::{
-    complete_appointment, complete_purchase_order, complete_service, complete_service_order,
-    crud_tables,
+    complete_appointment, complete_assembly, complete_purchase_order, complete_service,
+    complete_service_order, crud_tables, inventory,
   },
 };
 use std::fs;
@@ -69,6 +69,14 @@ pub fn run() {
       complete_service::read_service_versions,
       complete_service::restore_service_version,
       complete_appointment::read_appointments,
+      complete_assembly::read_complete_assembly,
+      complete_assembly::read_one_complete_assembly,
+      complete_assembly::create_complete_assembly,
+      complete_assembly::update_complete_assembly,
+      inventory::read_inventory_usage,
+      inventory::change_inventory_type,
+      inventory::sku_in_use,
+      inventory::inventory_id_by_sku,
       backend::account::read_password_requirements,
       backend::account::create_account,
       backend::account::login,

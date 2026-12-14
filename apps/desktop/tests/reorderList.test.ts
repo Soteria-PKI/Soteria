@@ -50,6 +50,10 @@ const row = (
   suggestedQuantity,
   preferredVendorId: vendors[0]?.vendorId ?? null,
   vendors,
+  needs: [],
+  openOrders: [],
+  onOrder: 0,
+  covered: false,
 });
 
 // Item 1 and box 1 share an id: keys must differ.

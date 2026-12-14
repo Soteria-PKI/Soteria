@@ -93,6 +93,7 @@ pub fn run() {
       vendor_links::set_vendor_links,
       complete_purchase_order::receive_purchase_order,
       backend::save_file::save_text_file,
+      backend::print::print_window,
       backend::account::read_password_requirements,
       backend::account::create_account,
       backend::account::login,

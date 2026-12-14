@@ -16,6 +16,12 @@
     statusVariantOf,
   } from "$lib/purchaseOrderStatus";
   import { formatMoney } from "$lib/services";
+  import {
+    differences,
+    differencesFileName,
+    differenceText,
+    toCsv,
+  } from "$lib/differences";
   import type { CompletePurchaseOrder } from "$lib/types/CompletePurchaseOrder";
   import type { PoStatus } from "$lib/types/PoStatus";
   import type { PurchaseOrder } from "$lib/types/PurchaseOrder";
@@ -34,6 +40,7 @@
     sku: string | null;
     quantity: number | null; // null while the quantity input is empty
     cost: number | null; // cost of one unit; empty is valid
+    received: number | null; // set by receipt; empty on old Finished orders
   };
 
   // Vendor link of an item or a box, one shape for both.
@@ -79,21 +86,23 @@
   // Items first, then item boxes, each in the order the backend sends
   // (sorted by name).
   const toLines = (c: CompletePurchaseOrder): Line[] => [
-    ...c.items.map(({ item, quantity, cost }) => ({
+    ...c.items.map(({ item, quantity, cost, receivedQuantity }) => ({
       kind: "item" as const,
       id: Number(item.id),
       name: item.name,
       sku: item.sku,
       quantity: Number(quantity),
       cost: num(cost),
+      received: num(receivedQuantity),
     })),
-    ...c.itemBoxes.map(({ itemBox, quantity, cost }) => ({
+    ...c.itemBoxes.map(({ itemBox, quantity, cost, receivedQuantity }) => ({
       kind: "itemBox" as const,
       id: Number(itemBox.id),
       name: itemBox.name,
       sku: itemBox.sku,
       quantity: Number(quantity),
       cost: num(cost),
+      received: num(receivedQuantity),
     })),
   ];
 
@@ -198,6 +207,7 @@
     const id = page.params.id;
     untrack(() => {
       saveError = null;
+      savedPath = null;
       cancelReceipt();
       if (id?.startsWith(TEMP_PREFIX)) initNew();
       else load(Number(id));
@@ -382,6 +392,7 @@
       sku: source.sku,
       quantity: newLineQuantity,
       cost: newLineCost ?? null,
+      received: null,
     });
     newLine = null;
     newLineQuantity = 1;
@@ -550,6 +561,58 @@
       saving = false;
     }
   }
+
+  // ---- Finished order: Differences table ---------------------------------
+
+  // Short and over lines; none on old orders with no received quantities.
+  const differenceRows = $derived(
+    finished
+      ? differences(
+          savedLines.map((l) => ({
+            name: l.name,
+            sku: l.sku,
+            ordered: l.quantity ?? 0,
+            received: l.received,
+          })),
+        )
+      : [],
+  );
+
+  // "8 of 10 received" on a short line of a Finished order.
+  const shortNote = (line: Line) =>
+    finished &&
+    line.received !== null &&
+    line.quantity !== null &&
+    line.received < line.quantity
+      ? `${line.received} of ${line.quantity} received`
+      : "";
+
+  let savedPath = $state<string | null>(null);
+
+  // Webview on macOS needs Rust print call; elsewhere window.print() is a
+  // fallback when that call fails.
+  async function saveAsPdf() {
+    try {
+      await invoke("print_window");
+    } catch {
+      window.print();
+    }
+  }
+
+  async function saveAsCsv() {
+    if (!po) return;
+    saveError = null;
+    savedPath = null;
+    try {
+      // null when user cancels "Save as" dialog
+      savedPath = await invoke<string | null>("save_text_file", {
+        fileName: differencesFileName(po.orderId),
+        contents: toCsv(differenceRows),
+      });
+    } catch (e) {
+      saveError = e instanceof Error ? e.message : String(e);
+    }
+  }
 </script>
 
 <!-- Contents table (C16): own card look, below form card. Add line sits at
@@ -626,7 +689,14 @@
             <td class="cell-sub-text">
               {line.kind === "item" ? "Item" : "Box"}
             </td>
-            <td><span class="cell-primary-text">{line.name}</span></td>
+            <td>
+              <span class="cell-primary-text">{line.name}</span>
+              {#if shortNote(line)}
+                <span class="status-text status-text-awaiting line-note">
+                  {shortNote(line)}
+                </span>
+              {/if}
+            </td>
             <td class="cell-sub-text">{line.sku?.trim() || "—"}</td>
             <td class="col-qty">
               {#if canEdit && draft}
@@ -880,6 +950,11 @@
     {#if saveError}
       <Banner tone="error">{saveError}</Banner>
     {/if}
+    {#if savedPath}
+      <Banner tone="success" ondismiss={() => (savedPath = null)}>
+        Saved to {savedPath}
+      </Banner>
+    {/if}
 
     <form
       id="po-form"
@@ -921,7 +996,7 @@
             <dt><label class="input-label" for="po-arrival">Arrival</label></dt>
             <dd>{@render dateInput("po-arrival", "arrivalDate", false)}</dd>
           {:else}
-            <!-- Only the status can change once an order is no longer Pending. -->
+            <!-- In Transit: only status can change. Finished: nothing can. -->
             {#if po.name?.trim()}
               <dt class="input-label">Name</dt>
               <dd class="field-value">{po.name}</dd>
@@ -955,6 +1030,87 @@
         {@render linesTable(toLines(complete), false)}
       {/if}
     </form>
+
+    {#if differenceRows.length > 0}
+      <!-- Print ("Save as PDF") shows only this area: PO header and table. -->
+      <div class="print-area">
+        <div class="print-header">
+          <h1 class="page-title">{po.orderId}</h1>
+          <dl class="form-grid">
+            {#if po.name?.trim()}
+              <dt class="input-label">Name</dt>
+              <dd class="field-value">{po.name}</dd>
+            {/if}
+            {#if vendor?.name?.trim()}
+              <dt class="input-label">Vendor</dt>
+              <dd class="field-value">{vendor.name}</dd>
+            {/if}
+            {#if po.orderDate?.trim()}
+              <dt class="input-label">Ordered</dt>
+              <dd class="field-value">{po.orderDate}</dd>
+            {/if}
+            {#if po.arrivalDate?.trim()}
+              <dt class="input-label">Arrival</dt>
+              <dd class="field-value">{po.arrivalDate}</dd>
+            {/if}
+            <dt class="input-label">Status</dt>
+            <dd class="field-value">{status}</dd>
+          </dl>
+        </div>
+
+        <div class="contents-card">
+          <div class="differences-head">
+            <h2 class="card-title">Differences</h2>
+            <div class="differences-actions">
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                onclick={saveAsPdf}
+              >
+                Save as PDF
+              </button>
+              <button
+                type="button"
+                class="btn btn-secondary btn-sm"
+                onclick={saveAsCsv}
+              >
+                Save as Excel (.csv)
+              </button>
+            </div>
+          </div>
+          <table class="data-table contents-table">
+            <thead>
+              <tr>
+                <th>Item</th>
+                <th class="col-sku">SKU</th>
+                <th class="col-qty">Ordered</th>
+                <th class="col-qty">Received</th>
+                <th class="col-qty">Difference</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each differenceRows as row, index (index)}
+                <tr>
+                  <td><span class="cell-primary-text">{row.name}</span></td>
+                  <td class="cell-sub-text">{row.sku.trim() || "—"}</td>
+                  <td class="col-qty">{row.ordered}</td>
+                  <td class="col-qty">{row.received}</td>
+                  <td class="col-qty">
+                    <span
+                      class="status-text {row.difference < 0
+                        ? 'status-text-critical'
+                        : 'status-text-awaiting'}"
+                    >
+                      {differenceText(row.difference)}
+                    </span>
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    {/if}
   {/if}
 </section>
 
@@ -1014,6 +1170,33 @@
     color: var(--text-muted);
     pointer-events: none;
   }
+  /* Differences card: title left, save buttons right */
+  .differences-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-12);
+    padding: var(--space-12) var(--space-16);
+  }
+  .differences-head > .card-title {
+    margin: 0;
+  }
+  .differences-actions {
+    display: flex;
+    gap: var(--space-8);
+  }
+
+  /* PO header of print area: on paper only */
+  .print-header {
+    display: none;
+  }
+  @media print {
+    .print-header {
+      display: block;
+      margin-bottom: var(--space-16);
+    }
+  }
+
   /* Receive check columns */
   .col-received {
     width: calc(var(--field-qty-width) + var(--space-24));

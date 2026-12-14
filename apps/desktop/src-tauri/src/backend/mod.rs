@@ -4,6 +4,9 @@ pub mod account;
 /// Text files saved with a "Save as" dialog (SS-259).
 pub mod save_file;
 
+/// Print dialog for "Save as PDF" (SS-259).
+pub mod print;
+
 /// Database modules.
 pub mod db {
   /// Database connection handling.

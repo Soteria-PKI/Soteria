@@ -523,7 +523,10 @@
         {/if}
       </div>
       {#if kitParts.length === 0}
-        <p>Add items to this assembly before you build it.</p>
+        <!-- Unbuild of kits without items gives back nothing -->
+        {#if kitMove === "build"}
+          <p>Add items to this assembly before you build it.</p>
+        {/if}
       {:else}
         <!-- Per item: qty per kit × kits = total · stock now -->
         <dl class="kv-rows kv-rows-boxed">
@@ -543,7 +546,9 @@
           Not enough {part.name}: {part.stock} in stock, {part.perKit * kits} needed.
         </p>
       {/each}
-      {#if kitParts.length > 0 && !aboveStock && shortParts.length === 0}
+      {#if (kitMove === "unbuild" || kitParts.length > 0) &&
+        !aboveStock &&
+        shortParts.length === 0}
         <p class="kv-note">
           Kits in stock after {kitMove}:
           {kitStock + (kitMove === "build" ? kits : -kits)}

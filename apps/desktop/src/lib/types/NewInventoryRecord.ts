@@ -8,6 +8,6 @@ import type { ItemBox } from "./ItemBox";
  * (name, SKU, price, cost, discount, tax class, stock, threshold) and
  * fields of the new type. `id` is ignored. An assembly has no vendor, and its
  * cost is calculated from its lines (`complete_assembly`). Vendor links are
- * not in the record: `change_type` moves them.
+ * not part of a record: `change_type` moves them.
  */
 export type NewInventoryRecord = { "item": Item } | { "box": ItemBox } | { "assembly": CompleteAssemblyInput };

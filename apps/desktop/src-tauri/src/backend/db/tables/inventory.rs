@@ -123,7 +123,7 @@ impl InventoryUsage {
 /// (name, SKU, price, cost, discount, tax class, stock, threshold) and
 /// fields of the new type. `id` is ignored. An assembly has no vendor, and its
 /// cost is calculated from its lines (`complete_assembly`). Vendor links are
-/// not in the record: `change_type` moves them.
+/// not part of a record: `change_type` moves them.
 #[derive(Debug, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
 #[ts(export)]
@@ -146,7 +146,8 @@ pub struct InventoryKey {
 /// Moves item, box or assembly `id` of type `kind` to the type of `record`,
 /// in one transaction: inserts `record` as a new row (new id in its table),
 /// moves tag links and vendor links (dropped for an assembly), then deletes
-/// the old row with its box contents or assembly lines. Refused for labour and for a record that something uses.
+/// the old row with its box contents or assembly lines. Refused for labour and
+/// for a record that something uses.
 /// Returns the new type and id.
 #[tauri::command]
 pub(crate) fn change_inventory_type(

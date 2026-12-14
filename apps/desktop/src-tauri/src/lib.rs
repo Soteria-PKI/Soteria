@@ -90,6 +90,7 @@ pub fn run() {
       inventory::inventory_id_by_sku,
       // SS-259: vendors and receiving.
       vendor_links::set_vendor_links,
+      complete_purchase_order::receive_purchase_order,
       backend::account::read_password_requirements,
       backend::account::create_account,
       backend::account::login,

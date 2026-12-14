@@ -8,7 +8,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use ts_rs::TS;
 
-/// Status id of `po_status` "Finished".
+/// Status ids of `po_status`.
+pub(crate) const STATUS_IN_TRANSIT: i64 = 2;
 pub(crate) const STATUS_FINISHED: i64 = 3;
 
 /// One item on a purchase order: ordered quantity, cost of one unit, and
@@ -66,6 +67,26 @@ pub struct CompletePurchaseOrderInput {
   purchase_order: PurchaseOrder,
   items: Vec<PurchaseOrderLineInput>,
   item_boxes: Vec<PurchaseOrderLineInput>,
+}
+
+/// A counted line of a receipt. `id` is id of an item or of a box, as in
+/// [`PurchaseOrderLineInput`].
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ReceivedLineInput {
+  id: i64,
+  received_quantity: i64,
+}
+
+/// Receipt of an In Transit order: each of its lines exactly once.
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ReceiptInput {
+  purchase_order_id: i64,
+  items: Vec<ReceivedLineInput>,
+  item_boxes: Vec<ReceivedLineInput>,
 }
 
 /// Reads all purchase orders with their lines.
@@ -177,6 +198,90 @@ fn saved_status(connection: &Connection, id: i64) -> Result<Option<i64>, String>
       )
       .optional()
   })
+}
+
+/// Receives an In Transit order in one transaction: writes each received
+/// quantity on its line, adds it to stock of its item or box (a box line adds
+/// boxes, not items in a box), then sets status Finished and `arrival_date`
+/// to today. Changes no cost and no vendor link. Refused when order is not In
+/// Transit, when a line of order is missing or comes twice, when a line is
+/// not on order, or when a quantity is below 0.
+#[tauri::command]
+pub(crate) fn receive_purchase_order(receipt: ReceiptInput) -> Result<(), String> {
+  let mut connection = err_wrap(open)?;
+  let transaction = err_wrap(|| connection.transaction())?;
+  receive(&transaction, &receipt)?;
+  err_wrap(|| transaction.commit())
+}
+
+fn receive(connection: &Connection, receipt: &ReceiptInput) -> Result<(), String> {
+  let id = receipt.purchase_order_id;
+  match saved_status(connection, id)? {
+    None => return Err(format!("Purchase order {id} not found")),
+    Some(STATUS_IN_TRANSIT) => {}
+    Some(_) => return Err(format!("Purchase order {id} is not In Transit")),
+  }
+
+  for (table, label, lines) in [
+    ("item", "item", &receipt.items),
+    ("item_box", "item box", &receipt.item_boxes),
+  ] {
+    let ordered: HashSet<i64> = err_wrap(|| {
+      let mut statement = connection.prepare(&format!(
+        "SELECT {table}_id FROM junc_purchase_order_{table} WHERE purchase_order_id = ?1"
+      ))?;
+      statement.query_map((id,), |row| row.get(0))?.collect()
+    })?;
+    let mut seen = HashSet::new();
+    for line in lines.iter() {
+      if line.received_quantity < 0 {
+        return Err(format!(
+          "The received quantity of {label} {} must be 0 or more",
+          line.id
+        ));
+      }
+      if !seen.insert(line.id) {
+        return Err(format!(
+          "The {label} {} is in the receipt more than once",
+          line.id
+        ));
+      }
+      if !ordered.contains(&line.id) {
+        return Err(format!("The {label} {} is not on the order", line.id));
+      }
+    }
+    if seen.len() != ordered.len() {
+      return Err(format!(
+        "Each {label} line of the order needs a received quantity"
+      ));
+    }
+
+    err_wrap(|| {
+      for line in lines.iter() {
+        connection.execute(
+          &format!(
+            "UPDATE junc_purchase_order_{table} SET received_quantity = ?1
+             WHERE purchase_order_id = ?2 AND {table}_id = ?3"
+          ),
+          (line.received_quantity, id, line.id),
+        )?;
+        connection.execute(
+          &format!("UPDATE {table} SET quantity = COALESCE(quantity, 0) + ?1 WHERE id = ?2"),
+          (line.received_quantity, line.id),
+        )?;
+      }
+      Ok(())
+    })?;
+  }
+
+  err_wrap(|| {
+    connection.execute(
+      "UPDATE purchase_order SET status_id = ?1, arrival_date = date('now', 'localtime')
+       WHERE id = ?2",
+      (STATUS_FINISHED, id),
+    )
+  })?;
+  Ok(())
 }
 
 fn refuse_finished(order: &CompletePurchaseOrderInput) -> Result<(), String> {
@@ -448,5 +553,168 @@ mod tests {
 
     input.purchase_order.id = 99;
     assert!(update(&connection, &input).is_err());
+  }
+
+  fn value<T: rusqlite::types::FromSql>(connection: &Connection, query: &str) -> T {
+    connection.query_row(query, (), |row| row.get(0)).unwrap()
+  }
+
+  fn counted(id: i64, received_quantity: i64) -> ReceivedLineInput {
+    ReceivedLineInput {
+      id,
+      received_quantity,
+    }
+  }
+
+  /// Order 4 (In Transit): items 4 and 9 (6 each), box 4 (2).
+  fn receipt(items: Vec<ReceivedLineInput>, item_boxes: Vec<ReceivedLineInput>) -> ReceiptInput {
+    ReceiptInput {
+      purchase_order_id: 4,
+      items,
+      item_boxes,
+    }
+  }
+
+  /// Runs `receive` in a transaction kept only on success, as its command.
+  fn run(connection: &Connection, receipt: &ReceiptInput) -> Result<(), String> {
+    let transaction = connection.unchecked_transaction().unwrap();
+    let result = receive(&transaction, receipt);
+    if result.is_ok() {
+      transaction.commit().unwrap();
+    }
+    result
+  }
+
+  /// Stock of items 4 and 9, box 4; costs of item 4 and box 4 and of their
+  /// vendor links; number of links.
+  type Snapshot = (
+    Option<i64>,
+    Option<i64>,
+    Option<i64>,
+    f64,
+    f64,
+    f64,
+    f64,
+    i64,
+  );
+
+  fn snapshot(connection: &Connection) -> Snapshot {
+    (
+      value(connection, "SELECT quantity FROM item WHERE id = 4"),
+      value(connection, "SELECT quantity FROM item WHERE id = 9"),
+      value(connection, "SELECT quantity FROM item_box WHERE id = 4"),
+      value(connection, "SELECT cost FROM item WHERE id = 4"),
+      value(connection, "SELECT cost FROM item_box WHERE id = 4"),
+      value(
+        connection,
+        "SELECT cost FROM junc_item_vendor WHERE item_id = 4",
+      ),
+      value(
+        connection,
+        "SELECT cost FROM junc_item_box_vendor WHERE item_box_id = 4",
+      ),
+      value(
+        connection,
+        "SELECT (SELECT COUNT(*) FROM junc_item_vendor) + (SELECT COUNT(*) FROM junc_item_box_vendor)",
+      ),
+    )
+  }
+
+  #[test]
+  fn receipt_adds_stock_and_finishes_order() {
+    let connection = seeded();
+    // Empty stock counts as 0.
+    connection
+      .execute("UPDATE item SET quantity = NULL WHERE id = 9", ())
+      .unwrap();
+    let before = snapshot(&connection);
+
+    run(
+      &connection,
+      &receipt(vec![counted(9, 7), counted(4, 5)], vec![counted(4, 2)]),
+    )
+    .unwrap();
+
+    let after = snapshot(&connection);
+    assert_eq!(after.0, before.0.map(|stock| stock + 5));
+    assert_eq!(after.1, Some(7));
+    assert_eq!(after.2, before.2.map(|stock| stock + 2));
+    // No cost changes, no new link.
+    assert_eq!(
+      (after.3, after.4, after.5, after.6, after.7),
+      (before.3, before.4, before.5, before.6, before.7)
+    );
+
+    let order = read(&connection, 4);
+    assert_eq!(order.purchase_order.status_id, STATUS_FINISHED);
+    let today: String = value(&connection, "SELECT date('now', 'localtime')");
+    let arrival: String = value(
+      &connection,
+      "SELECT arrival_date FROM purchase_order WHERE id = 4",
+    );
+    assert_eq!(arrival, today);
+    let mut received: Vec<_> = order
+      .items
+      .iter()
+      .map(|line| (line.item.id, line.quantity, line.received_quantity))
+      .collect();
+    received.sort();
+    assert_eq!(received, vec![(4, 6, Some(5)), (9, 6, Some(7))]);
+    assert_eq!(order.item_boxes[0].received_quantity, Some(2));
+
+    // Finished: a second receipt is refused and adds nothing.
+    assert!(
+      run(
+        &connection,
+        &receipt(vec![counted(9, 7), counted(4, 5)], vec![counted(4, 2)]),
+      )
+      .is_err()
+    );
+    assert_eq!(snapshot(&connection), after);
+  }
+
+  #[test]
+  fn refuses_bad_receipts_and_changes_nothing() {
+    let connection = seeded();
+    let before = snapshot(&connection);
+    let all = || vec![counted(4, 6), counted(9, 6)];
+    let refused = [
+      // Box line missing.
+      receipt(all(), vec![]),
+      // Item line 2 times.
+      receipt(
+        vec![counted(4, 6), counted(9, 6), counted(9, 1)],
+        vec![counted(4, 2)],
+      ),
+      // Line not on order.
+      receipt(
+        vec![counted(4, 6), counted(9, 6), counted(1, 1)],
+        vec![counted(4, 2)],
+      ),
+      // Negative quantity, after item lines are written: rolled back.
+      receipt(all(), vec![counted(4, -1)]),
+    ];
+    for input in &refused {
+      assert!(run(&connection, input).is_err());
+    }
+    // Pending (5) and Finished (1) orders.
+    for id in [5, 1] {
+      let input = ReceiptInput {
+        purchase_order_id: id,
+        items: vec![],
+        item_boxes: vec![],
+      };
+      assert!(run(&connection, &input).is_err());
+    }
+
+    assert_eq!(snapshot(&connection), before);
+    let order = read(&connection, 4);
+    assert_eq!(order.purchase_order.status_id, 2);
+    assert!(
+      order
+        .items
+        .iter()
+        .all(|line| line.received_quantity.is_none())
+    );
   }
 }

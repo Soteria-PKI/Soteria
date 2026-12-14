@@ -266,7 +266,7 @@ CREATE TABLE IF NOT EXISTS  junc_purchase_order_item_box (
 ---------------------------------------------------
 -- Vendor links (SS-259): a vendor, its cost and SKU for an item or a box.
 -- One link for each vendor; at most one preferred link (partial index).
--- set_vendor_links (vendor_links.rs) is the only writer.
+-- Only set_vendor_links (vendor_links.rs) writes them.
 CREATE TABLE IF NOT EXISTS  junc_item_vendor (
 	id                   INTEGER PRIMARY KEY  ,
 	item_id              INTEGER NOT NULL   ,

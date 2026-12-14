@@ -96,25 +96,29 @@
     flex: 1;
     display: flex;
     flex-direction: column;
-    min-height: 600px;
-    border-top: var(--border-width) solid var(--border-color);
+    min-height: var(--layout-calendar-min-height);
   }
 
   .week-head,
   .week-body {
     display: grid;
-    grid-template-columns: 48px repeat(7, minmax(0, 1fr));
+    grid-template-columns: var(--calendar-hour-col-width) repeat(
+        7,
+        minmax(0, 1fr)
+      );
   }
 
   .week-head {
-    background: var(--surface-sidebar);
+    background: var(--surface-muted);
     border-bottom: var(--border-width) solid var(--border-color);
   }
   .week-day-name {
-    padding: 8px 6px;
-    font-size: 10px;
+    padding: var(--space-8) var(--space-6);
+    font-size: var(--text-3xs);
+    font-weight: var(--font-weight-regular);
+    line-height: var(--line-height-normal);
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: var(--letter-spacing-caps);
     color: var(--text-muted);
   }
 
@@ -125,11 +129,12 @@
   .week-hours {
     display: grid;
     grid-template-rows: repeat(24, 1fr);
-    background: var(--surface-sidebar);
+    background: var(--surface-muted);
   }
   .week-hours span {
-    padding: 4px 6px 0;
-    font-size: 9px;
+    padding: var(--space-4) var(--space-6) 0;
+    font-size: var(--text-3xs);
+    line-height: var(--line-height-normal);
     color: var(--text-muted);
   }
 
@@ -141,31 +146,37 @@
     background: repeating-linear-gradient(
       to bottom,
       transparent 0,
-      transparent calc(100% / 24 - 1px),
-      var(--border-color) calc(100% / 24 - 1px),
+      transparent calc(100% / 24 - var(--border-width)),
+      var(--border-color) calc(100% / 24 - var(--border-width)),
       var(--border-color) calc(100% / 24)
     );
   }
 
+  /* No "all: unset" on buttons: it would remove shared focus outline. Right
+     edge keeps a gap between side-by-side entries. */
   .entry {
-    all: unset;
     position: absolute;
     box-sizing: border-box;
-    min-height: 16px;
-    padding: 2px 6px;
+    min-height: var(--calendar-entry-min-height);
+    margin: 0;
+    padding: var(--space-2) var(--space-6);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    text-align: left;
     cursor: pointer;
-    font-size: 10px;
-    font-weight: 500;
+    font-size: var(--text-3xs);
+    font-weight: var(--font-weight-medium);
+    line-height: var(--line-height-normal);
     color: var(--accent-primary);
     background: var(--accent-subtle);
-    border-left: 3px solid var(--accent-primary);
-    border-right: 2px solid var(--surface-main);
+    border: none;
+    border-left: var(--border-width-status) solid var(--accent-primary);
+    border-right: var(--space-2) solid var(--surface-main);
+    border-radius: var(--radius-md);
   }
   .entry.selected {
-    z-index: 1;
+    z-index: var(--z-raised);
     color: var(--text-on-accent);
     background: var(--accent-primary);
   }

@@ -1,9 +1,10 @@
 <script lang="ts">
   // Details of one appointment next to its calendar entry (month and week
-  // views, SS-246). ✕, Escape or a click outside closes it.
+  // views, SS-246). Close button, Escape or a click outside closes it.
   import { appointmentNumber } from "$lib/appointments";
   import type { AppointmentRow } from "$lib/types/AppointmentRow";
   import AppointmentDetails from "./AppointmentDetails.svelte";
+  import Icon from "./Icon.svelte";
 
   let {
     row,
@@ -16,6 +17,7 @@
     onclose: () => void;
   } = $props();
 
+  // Same values as --layout-popover-width and --space-8.
   const WIDTH = 240;
   const GAP = 8;
 
@@ -61,7 +63,6 @@
   bind:clientHeight={height}
   style:left="{left}px"
   style:top="{top}px"
-  style:width="{WIDTH}px"
 >
   <div class="popover-head">
     <h2 id="appointment-popover-title">
@@ -69,9 +70,9 @@
     </h2>
     <button
       type="button"
-      class="popover-close"
+      class="icon-btn icon-btn-ghost icon-btn-xs"
       aria-label="Close"
-      onclick={onclose}>✕</button
+      onclick={onclose}><Icon name="close" size="xs" /></button
     >
   </div>
   <AppointmentDetails {row} />
@@ -79,9 +80,9 @@
   {#if row.appointment.serviceOrderId !== null}
     <div class="popover-foot">
       <a
-        class="popover-link"
+        class="order-link popover-link"
         href="/ServiceOrder/Edit?id={row.appointment.serviceOrderId}"
-        >Open service order →</a
+        >Open service order <Icon name="arrow-right" size="sm" /></a
       >
     </div>
   {/if}
@@ -90,14 +91,16 @@
 <style>
   .appointment-popover {
     position: fixed;
-    z-index: 20;
+    z-index: var(--z-popover);
     box-sizing: border-box;
-    padding: 14px 16px;
+    width: var(--layout-popover-width);
+    padding: var(--space-16);
     background: var(--surface-main);
     border: var(--border-width) solid var(--border-color);
-    border-radius: 8px;
-    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-lg);
     font-size: var(--text-sm);
+    line-height: var(--line-height-normal);
     color: var(--text-title);
   }
 
@@ -105,34 +108,27 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    margin-bottom: 6px;
+    gap: var(--space-8);
+    margin-bottom: var(--space-6);
   }
+  /* title/base */
   .popover-head h2 {
     margin: 0;
     font-size: var(--text-base);
-    font-weight: 600;
-  }
-  .popover-close {
-    all: unset;
-    cursor: pointer;
-    padding: 2px 4px;
-    font-size: 12px;
-    color: var(--text-muted);
+    font-weight: var(--font-weight-bold);
+    line-height: var(--line-height-tight);
   }
 
   .popover-foot {
-    margin-top: 10px;
-    padding-top: 10px;
+    margin-top: var(--space-10);
+    padding-top: var(--space-10);
     border-top: var(--border-width) solid var(--border-color);
   }
 
+  /* Inline link with trailing icon. */
   .popover-link {
-    font-weight: 500;
-    color: var(--accent-primary);
-    text-decoration: none;
-  }
-  .popover-link:hover {
-    text-decoration: underline;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
   }
 </style>

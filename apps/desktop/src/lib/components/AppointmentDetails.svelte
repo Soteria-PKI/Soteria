@@ -30,21 +30,28 @@
 </dl>
 
 <style>
+  /* Details list (C19): when line, divider, then label and value pairs. */
   .details-when {
     margin: 0;
-    padding-bottom: 10px;
+    padding-bottom: var(--space-10);
     border-bottom: var(--border-width) solid var(--border-color);
   }
 
   .details-list {
-    margin: 10px 0 0;
+    margin: var(--space-10) 0 0;
+    font-size: var(--text-sm);
+    line-height: var(--line-height-normal);
+    color: var(--text-title);
   }
 
+  /* label/caps-sm */
   dt {
-    margin-top: 10px;
-    font-size: 10px;
+    margin-top: var(--space-10);
+    font-size: var(--text-3xs);
+    font-weight: var(--font-weight-regular);
+    line-height: var(--line-height-normal);
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: var(--letter-spacing-caps);
     color: var(--text-muted);
   }
 
@@ -53,7 +60,7 @@
   }
 
   dd {
-    margin: 2px 0 0;
+    margin: var(--space-2) 0 0;
     overflow-wrap: anywhere;
   }
 </style>

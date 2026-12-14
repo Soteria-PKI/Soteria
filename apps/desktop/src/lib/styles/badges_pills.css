@@ -48,10 +48,8 @@
   border: var(--border-width) solid var(--border-color);
 }
 
-/* Dark gray, for example an archived item. ".status-pill-dark" is old name:
-   remove it once no markup uses it. */
-.status-pill-archived,
-.status-pill-dark {
+/* Dark gray, for example an archived item */
+.status-pill-archived {
   background-color: var(--status-archived);
   color: var(--text-on-accent);
   border: var(--border-width) solid var(--status-archived);

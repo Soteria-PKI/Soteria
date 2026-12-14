@@ -62,7 +62,7 @@
           >
             +{entries.length - SHOWN} more
           </button>
-          <span class="more-hint" role="tooltip" id="more-hint-{date}">
+          <span class="tooltip more-hint" role="tooltip" id="more-hint-{date}">
             See all appointments for this day in week view
           </span>
         </span>
@@ -76,26 +76,27 @@
     flex: 1;
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
-    min-height: 600px;
-    border-top: var(--border-width) solid var(--border-color);
+    min-height: var(--layout-calendar-min-height);
   }
 
   .month-day-name {
-    padding: 8px;
-    font-size: 10px;
+    padding: var(--space-8);
+    font-size: var(--text-3xs);
+    font-weight: var(--font-weight-regular);
+    line-height: var(--line-height-normal);
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: var(--letter-spacing-caps);
     color: var(--text-muted);
-    background: var(--surface-sidebar);
+    background: var(--surface-muted);
     border-bottom: var(--border-width) solid var(--border-color);
   }
 
   .month-day {
     min-width: 0;
-    padding: 8px 6px;
+    padding: var(--space-8) var(--space-6);
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: var(--space-4);
     border-right: var(--border-width) solid var(--border-color);
     border-bottom: var(--border-width) solid var(--border-color);
   }
@@ -103,46 +104,50 @@
     border-right: none;
   }
   .month-day.outside {
-    background: var(--surface-sidebar);
+    background: var(--surface-muted);
   }
   .month-day.outside .month-date {
     color: var(--text-muted);
-    font-weight: 400;
+    font-weight: var(--font-weight-regular);
   }
 
   .month-date {
     align-self: flex-start;
-    min-width: 20px;
-    height: 20px;
-    margin-bottom: 2px;
+    min-width: var(--calendar-today-size);
+    height: var(--calendar-today-size);
+    margin-bottom: var(--space-2);
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 11px;
-    font-weight: 600;
+    font-size: var(--text-2xs);
+    font-weight: var(--font-weight-semibold);
     color: var(--text-title);
   }
   .month-date.today {
-    border-radius: 50%;
+    border-radius: var(--radius-full);
     background: var(--accent-primary);
     color: var(--text-on-accent);
   }
 
+  /* No "all: unset" on buttons: it would remove shared focus outline. */
   .entry {
-    all: unset;
     box-sizing: border-box;
     width: 100%;
-    padding: 2px 6px;
+    margin: 0;
+    padding: var(--space-2) var(--space-6);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    text-align: left;
     cursor: pointer;
-    font-size: 11px;
-    font-weight: 500;
+    font-size: var(--text-2xs);
+    font-weight: var(--font-weight-medium);
+    line-height: var(--line-height-normal);
     color: var(--accent-primary);
     background: var(--accent-subtle);
-    border-left: 3px solid var(--accent-primary);
-    border-radius: 2px;
+    border: none;
+    border-left: var(--border-width-status) solid var(--accent-primary);
+    border-radius: var(--radius-md);
   }
   .entry.selected {
     color: var(--text-on-accent);
@@ -154,10 +159,14 @@
     align-self: flex-start;
   }
   .more {
-    all: unset;
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: none;
     cursor: pointer;
-    font-size: 10px;
-    font-weight: 500;
+    font-size: var(--text-3xs);
+    font-weight: var(--font-weight-medium);
+    line-height: var(--line-height-normal);
     color: var(--accent-primary);
   }
   .more:hover {
@@ -167,15 +176,8 @@
   /* Hint only over "+N more" (approved in Figma). */
   .more-hint {
     position: absolute;
-    top: calc(100% + 6px);
-    left: -8px;
-    z-index: 10;
-    padding: 4px 8px;
-    white-space: nowrap;
-    font-size: 11px;
-    color: var(--text-on-accent);
-    background: var(--text-title);
-    border-radius: 4px;
+    top: calc(100% + var(--space-6));
+    left: calc(-1 * var(--space-8));
     visibility: hidden;
   }
   .more:hover + .more-hint,

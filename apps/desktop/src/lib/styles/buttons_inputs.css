@@ -166,6 +166,16 @@ button:focus-visible,
   font-size: var(--text-xs);
 }
 
+/* Button "Icon only" (B1): square, needs an aria-label */
+.btn-icon-only {
+  width: var(--control-height-md);
+  padding: 0;
+}
+
+.btn-sm.btn-icon-only {
+  width: var(--control-height-sm);
+}
+
 /* Icon button (B2): icon only, for row actions, collapse, close, remove, sort
    and status steps. Kind: ghost or outline. Size: xs (Icon size xs) or sm
    (Icon size md). Needs an aria-label. */
@@ -273,4 +283,50 @@ button:focus-visible,
 
 .form-input[aria-invalid="true"]:focus {
   box-shadow: var(--shadow-focus-error);
+}
+
+/* Date field (G20): native date input (OS locale format, plan decision 2)
+   with same shell and states as a Text field. Markup:
+   <span class="date-field">
+     <input class="form-input" type="date" />
+     <span class="date-field-icon"><Icon name="calendar" size="sm" /></span>
+   </span>
+   Native picker button stays clickable, but invisible, under Icon. */
+.date-field {
+  position: relative;
+  display: block;
+}
+
+.date-field .form-input {
+  position: relative;
+  width: 100%;
+  padding-right: calc(var(--space-12) + var(--icon-size-sm) + var(--space-8));
+}
+
+.date-field-icon {
+  position: absolute;
+  top: 50%;
+  right: var(--space-12);
+  display: flex;
+  color: var(--text-muted);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.date-field .form-input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: calc(var(--space-12) * 2 + var(--icon-size-sm));
+  height: auto;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.date-field .form-input[readonly]::-webkit-calendar-picker-indicator,
+.date-field .form-input[readonly] + .date-field-icon {
+  display: none;
 }

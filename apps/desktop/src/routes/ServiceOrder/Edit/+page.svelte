@@ -11,6 +11,11 @@
     statusVariantOf,
   } from "$lib/serviceOrderStatus";
   import { soNotice } from "$lib/state/serviceOrderNotice.svelte";
+  import Banner from "$lib/components/Banner.svelte";
+  import Dialog from "$lib/components/Dialog.svelte";
+  import Icon from "$lib/components/Icon.svelte";
+  import PageHeader from "$lib/components/PageHeader.svelte";
+  import Select, { type SelectOption } from "$lib/components/Select.svelte";
   import type { ServiceOrder } from "$lib/types/ServiceOrder";
   import type { CompleteServiceOrder } from "$lib/types/CompleteServiceOrder";
   import type { CompleteServiceOrderInput } from "$lib/types/CompleteServiceOrderInput";
@@ -46,6 +51,7 @@
     labour: "Labour",
     assembly: "Assemblies",
   };
+  const KINDS: LineKind[] = ["item", "labour", "assembly"];
 
   // Editable copy of the order: the fields on the Figma create/edit screen
   // plus the status. Dates and notes are "" while empty so they can bind to
@@ -147,7 +153,6 @@
   let error = $state<string | null>(null);
   let saving = $state(false);
   let saveError = $state<string | null>(null);
-  let savedMessage = $state<string | null>(null);
 
   let items = $state<Item[]>([]);
   let labours = $state<Labour[]>([]);
@@ -206,7 +211,6 @@
     const id = idParam;
     untrack(() => {
       saveError = null;
-      savedMessage = null;
       if (id === null) initNew();
       else load(Number(id));
     });
@@ -233,6 +237,21 @@
       .catch((e) => (saveError = String(e)));
   });
 
+  const statusOptions = $derived<SelectOption[]>(
+    statuses.map((s) => ({ value: s.id, label: s.name })),
+  );
+  const employeeOptions = $derived<SelectOption[]>([
+    { value: null, label: "—" },
+    ...employees.map((e) => ({
+      value: e.id,
+      label: `${e.name} (${e.employeeNumber})`,
+    })),
+  ]);
+  const customerOptions = $derived<SelectOption[]>([
+    { value: null, label: "—" },
+    ...customers.map((c) => ({ value: c.id, label: c.name })),
+  ]);
+
   const quantityValid = (q: number | null) =>
     q !== null && Number.isInteger(q) && q >= 1;
   const lineValid = (l: Line) => quantityValid(l.quantity);
@@ -253,8 +272,8 @@
   };
   const MAX_DATE = "9999-12-31";
 
-  // An invalid date counts as a change, so Save/Discard stay visible (Save
-  // disabled) instead of vanishing because the field reads as "".
+  // An invalid date counts as a change, so Cancel has something to discard
+  // while Save stays disabled.
   const dirty = $derived(
     !!complete &&
       !!draft &&
@@ -275,7 +294,7 @@
 
   const lineKey = (kind: LineKind, id: number) => `${kind}:${id}`;
 
-  // Value of the "add" dropdown: "<kind>:<id>", or "".
+  // Value of the "add" picker: "<kind>:<id>", or "".
   let newLine = $state("");
   let newLineQuantity = $state<number | null>(1);
   const newLineKind = $derived(
@@ -293,6 +312,21 @@
     labour: labours,
     assembly: assemblies,
   });
+
+  const lineOptions = $derived<SelectOption[]>(
+    KINDS.flatMap((kind) =>
+      options[kind].map((o) => {
+        const key = lineKey(kind, o.id);
+        return {
+          value: key,
+          label: o.name,
+          hint: o.sku ?? undefined,
+          group: GROUP_LABEL[kind],
+          disabled: onOrder.has(key),
+        };
+      }),
+    ),
+  );
 
   function addLine() {
     if (!draft || !newLineKind || !canAdd) return;
@@ -318,25 +352,20 @@
 
   // ---- Saving -------------------------------------------------------------
 
-  async function create(addAnother: boolean) {
+  // Save with status Fini waits for "Mark as Fini?" to be confirmed.
+  let confirmingFini = $state(false);
+
+  async function create() {
     if (!draft || !valid) return;
     saving = true;
     saveError = null;
-    savedMessage = null;
     try {
       const result = await invoke<ServiceOrderSaveResult>(
         "create_complete_service_order",
         { order: toInput(0, draft) },
       );
-      if (addAnother) {
-        initNew();
-        savedMessage = result.warnings.length
-          ? `Service order created. Low stock: ${result.warnings.join(", ")}`
-          : "Service order created. Ready for the next one.";
-      } else {
-        soNotice.warnings = result.warnings;
-        await goto("/ServiceOrder");
-      }
+      soNotice.warnings = result.warnings;
+      await goto("/ServiceOrder");
     } catch (e) {
       saveError = e instanceof Error ? e.message : String(e);
     } finally {
@@ -344,17 +373,10 @@
     }
   }
 
-  async function save() {
-    if (isNew) return create(false);
+  async function update() {
     if (!order || !draft || !dirty || !valid || locked) return;
-    if (
-      draft.statusId === STATUS_FINISHED &&
-      !confirm("Mark this service order as Fini? It can't be changed afterwards.")
-    )
-      return;
     saving = true;
     saveError = null;
-    savedMessage = null;
     try {
       const result = await invoke<ServiceOrderSaveResult>(
         "update_complete_service_order",
@@ -368,35 +390,88 @@
       saving = false;
     }
   }
+
+  function save() {
+    if (saving) return;
+    if (isNew) create();
+    else if (draft?.statusId === STATUS_FINISHED && dirty && valid)
+      confirmingFini = true;
+    else update();
+  }
+
+  // New: back to the list. Existing: drop the changes.
+  function cancel() {
+    if (isNew) {
+      goto("/ServiceOrder");
+    } else if (complete) {
+      draft = toDraft(complete);
+      resetDates();
+    }
+  }
 </script>
 
 <section class="so-screen">
-  <div class="table-toolbar">
-    <a class="btn btn-primary" href="/ServiceOrder">← Return to service orders</a>
-  </div>
-
   <div class="so-detail">
     {#if loading && !complete}
-      <p class="cell-sub-text">Loading…</p>
+      <PageHeader
+        backHref="/ServiceOrder"
+        backLabel="Back to service orders"
+        showTitle={false}
+      />
+      <p class="empty-state">Loading…</p>
     {:else if error}
-      <p class="cell-sub-text">{error}</p>
+      <PageHeader
+        backHref="/ServiceOrder"
+        backLabel="Back to service orders"
+        showTitle={false}
+      />
+      <Banner tone="error">{error}</Banner>
     {:else if complete && order && draft}
-      <header class="so-detail__header">
-        <h1>{isNew ? "New service order" : `Service order #${order.id}`}</h1>
-        {#if !isNew && savedStatus}
-          <span class="status-pill {variant ? `status-pill-${variant}` : ''}">
-            {savedStatus}
-          </span>
-        {/if}
-      </header>
+      <PageHeader
+        backHref="/ServiceOrder"
+        backLabel="Back to service orders"
+        title={isNew ? "New service order" : `Service order #${order.id}`}
+      >
+        {#snippet status()}
+          {#if !isNew && savedStatus}
+            <span class="status-pill {variant ? `status-pill-${variant}` : ''}">
+              {savedStatus}
+            </span>
+          {/if}
+        {/snippet}
+        {#snippet actions()}
+          {#if !locked}
+            <button
+              type="button"
+              class="btn btn-danger"
+              disabled={saving}
+              onclick={cancel}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="so-form"
+              class="btn btn-success"
+              disabled={saving || !valid || (!isNew && !dirty)}
+            >
+              {saving ? "Saving…" : isNew ? "Create" : "Save"}
+            </button>
+          {/if}
+        {/snippet}
+      </PageHeader>
 
       {#if locked}
-        <p class="cell-sub-text">
+        <Banner tone="info">
           This service order is finished and can no longer be changed.
-        </p>
+        </Banner>
+      {/if}
+      {#if saveError}
+        <Banner tone="error">{saveError}</Banner>
       {/if}
 
       <form
+        id="so-form"
         onsubmit={(e) => {
           e.preventDefault();
           save();
@@ -404,184 +479,226 @@
       >
         <!-- A disabled fieldset makes every input in it read-only at once. -->
         <fieldset disabled={locked}>
-          <div class="data-table-container so-detail__card">
+          <div class="card card-pad-md">
             <dl>
-              <dt class="input-label">Status</dt>
+              <dt><label class="input-label" for="so-status">Status</label></dt>
               <dd>
-                <select class="form-input" bind:value={draft.statusId}>
-                  {#each statuses as s (s.id)}
-                    <option value={s.id}>{s.name}</option>
-                  {/each}
-                </select>
-              </dd>
-
-              <dt class="input-label">Creation date</dt>
-              <dd>
-                <input
-                  class="form-input"
-                  aria-invalid={draft.dateCreated.trim() === "" ||
-                    badDates.dateCreated}
-                  type="date"
-                  max={MAX_DATE}
-                  bind:value={draft.dateCreated}
-                  oninput={checkDate("dateCreated")}
-                  onchange={checkDate("dateCreated")}
-                  onblur={checkDate("dateCreated")}
-                  required
+                <Select
+                  id="so-status"
+                  options={statusOptions}
+                  value={draft.statusId}
+                  disabled={locked}
+                  onchange={(v) => {
+                    if (draft) draft.statusId = Number(v);
+                  }}
                 />
               </dd>
 
-              <dt class="input-label">Due date</dt>
+              <dt>
+                <label class="input-label" for="so-date-created">
+                  Creation date
+                </label>
+              </dt>
               <dd>
-                <input
-                  class="form-input"
-                  aria-invalid={badDates.dateDue}
-                  type="date"
-                  max={MAX_DATE}
-                  bind:value={draft.dateDue}
-                  oninput={checkDate("dateDue")}
-                  onchange={checkDate("dateDue")}
-                  onblur={checkDate("dateDue")}
+                <span class="date-field">
+                  <input
+                    id="so-date-created"
+                    class="form-input"
+                    aria-invalid={draft.dateCreated.trim() === "" ||
+                      badDates.dateCreated}
+                    type="date"
+                    max={MAX_DATE}
+                    bind:value={draft.dateCreated}
+                    oninput={checkDate("dateCreated")}
+                    onchange={checkDate("dateCreated")}
+                    onblur={checkDate("dateCreated")}
+                    required
+                  />
+                  <span class="date-field-icon">
+                    <Icon name="calendar" size="sm" />
+                  </span>
+                </span>
+              </dd>
+
+              <dt>
+                <label class="input-label" for="so-date-due">Due date</label>
+              </dt>
+              <dd>
+                <span class="date-field">
+                  <input
+                    id="so-date-due"
+                    class="form-input"
+                    aria-invalid={badDates.dateDue}
+                    type="date"
+                    max={MAX_DATE}
+                    bind:value={draft.dateDue}
+                    oninput={checkDate("dateDue")}
+                    onchange={checkDate("dateDue")}
+                    onblur={checkDate("dateDue")}
+                  />
+                  <span class="date-field-icon">
+                    <Icon name="calendar" size="sm" />
+                  </span>
+                </span>
+              </dd>
+
+              <dt>
+                <label class="input-label" for="so-employee">Employee</label>
+              </dt>
+              <dd>
+                <Select
+                  id="so-employee"
+                  options={employeeOptions}
+                  value={draft.employeeId}
+                  disabled={locked}
+                  onchange={(v) => {
+                    if (draft) draft.employeeId = v === null ? null : Number(v);
+                  }}
                 />
               </dd>
 
-              <dt class="input-label">Employee</dt>
+              <dt>
+                <label class="input-label" for="so-customer">Customer</label>
+              </dt>
               <dd>
-                <select class="form-input" bind:value={draft.employeeId}>
-                  <option value={null}>—</option>
-                  {#each employees as e (e.id)}
-                    <option value={e.id}>{e.name} ({e.employeeNumber})</option>
-                  {/each}
-                </select>
-              </dd>
-
-              <dt class="input-label">Customer</dt>
-              <dd>
-                <select class="form-input" bind:value={draft.customerId}>
-                  <option value={null}>—</option>
-                  {#each customers as c (c.id)}
-                    <option value={c.id}>{c.name}</option>
-                  {/each}
-                </select>
+                <Select
+                  id="so-customer"
+                  options={customerOptions}
+                  value={draft.customerId}
+                  disabled={locked}
+                  onchange={(v) => {
+                    if (draft) draft.customerId = v === null ? null : Number(v);
+                  }}
+                />
               </dd>
             </dl>
-
-            <div class="so-lines">
-              <h2 class="input-label so-lines__title">Contents</h2>
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th class="so-lines__type">Type</th>
-                    <th>Name</th>
-                    <th class="so-lines__sku">SKU</th>
-                    <th class="so-lines__qty">Qty</th>
-                    {#if !locked}<th class="so-lines__action"></th>{/if}
-                  </tr>
-                </thead>
-                <tbody>
-                  {#each draft.lines as line, index (lineKey(line.kind, line.id))}
-                    <tr>
-                      <td class="cell-sub-text">{KIND_LABEL[line.kind]}</td>
-                      <td><span class="cell-primary-text">{line.name}</span></td>
-                      <td class="cell-sub-text">{line.sku?.trim() || "—"}</td>
-                      <td class="so-lines__qty">
-                        {#if locked}
-                          {line.quantity}
-                        {:else}
-                          <input
-                            class="form-input so-lines__qty-input"
-                            aria-invalid={!quantityValid(line.quantity)}
-                            type="number"
-                            min="1"
-                            step="1"
-                            aria-label="Quantity of {line.name}"
-                            bind:value={draft.lines[index].quantity}
-                          />
-                        {/if}
-                      </td>
-                      {#if !locked}
-                        <td class="so-lines__action">
-                          <button
-                            type="button"
-                            class="btn btn-secondary btn-sm"
-                            onclick={() => removeLine(index)}
-                          >
-                            Remove
-                          </button>
-                        </td>
-                      {/if}
-                    </tr>
-                  {:else}
-                    <tr>
-                      <td colspan={locked ? 4 : 5} class="cell-sub-text">
-                        Nothing on this order yet.
-                      </td>
-                    </tr>
-                  {/each}
-                </tbody>
-              </table>
-
-              {#if !locked}
-                <div class="so-lines__add">
-                  <select
-                    class="form-input"
-                    aria-label="Item, labour or assembly to add"
-                    bind:value={newLine}
-                  >
-                    <option value="">Add an item, labour or assembly…</option>
-                    {#each ["item", "labour", "assembly"] as const as kind}
-                      <optgroup label={GROUP_LABEL[kind]}>
-                        {#each options[kind] as o (o.id)}
-                          {@const key = lineKey(kind, o.id)}
-                          <option value={key} disabled={onOrder.has(key)}>
-                            {o.name}{o.sku ? ` (${o.sku})` : ""}
-                          </option>
-                        {/each}
-                      </optgroup>
-                    {/each}
-                  </select>
-                  <input
-                    class="form-input so-lines__qty-input"
-                    type="number"
-                    min="1"
-                    step="1"
-                    aria-label="Quantity to add"
-                    bind:value={newLineQuantity}
-                    onkeydown={(e) => {
-                      // Enter adds the line instead of submitting the form.
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        addLine();
-                      }
-                    }}
-                  />
-                  <button
-                    type="button"
-                    class="btn btn-secondary"
-                    disabled={!canAdd}
-                    onclick={addLine}
-                  >
-                    Add
-                  </button>
-                </div>
-              {/if}
-            </div>
           </div>
 
-          <div class="data-table-container so-detail__card">
+          <!-- Contents table has its own card look; add line sits on top, so
+               large orders need no scrolling to add a line. -->
+          <div class="data-table-container so-lines">
+            <h2 class="card-title so-lines__title">Contents</h2>
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th class="so-lines__type">Type</th>
+                  <th>Name</th>
+                  <th class="so-lines__sku">SKU</th>
+                  <th class="so-lines__qty">Qty</th>
+                  {#if !locked}<th class="so-lines__action"></th>{/if}
+                </tr>
+              </thead>
+              <tbody>
+                {#if !locked}
+                  <tr>
+                    <td colspan="3">
+                      <Select
+                        ariaLabel="Item, labour or assembly to add"
+                        placeholder="Add an item, labour or assembly…"
+                        options={lineOptions}
+                        value={newLine || null}
+                        onchange={(v) => (newLine = v === null ? "" : String(v))}
+                      />
+                    </td>
+                    <td class="so-lines__qty">
+                      <input
+                        class="form-input so-lines__qty-input"
+                        type="number"
+                        min="1"
+                        step="1"
+                        aria-label="Quantity to add"
+                        aria-invalid={!quantityValid(newLineQuantity)}
+                        bind:value={newLineQuantity}
+                        onkeydown={(e) => {
+                          // Enter adds the line instead of submitting the form.
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            addLine();
+                          }
+                        }}
+                      />
+                    </td>
+                    <td class="so-lines__action">
+                      <button
+                        type="button"
+                        class="btn btn-secondary btn-sm"
+                        disabled={!canAdd}
+                        onclick={addLine}
+                      >
+                        Add
+                      </button>
+                    </td>
+                  </tr>
+                {/if}
+                {#each draft.lines as line, index (lineKey(line.kind, line.id))}
+                  <tr>
+                    <td class="cell-sub-text">{KIND_LABEL[line.kind]}</td>
+                    <td><span class="cell-primary-text">{line.name}</span></td>
+                    <td class="cell-sub-text">{line.sku?.trim() || "—"}</td>
+                    <td class="so-lines__qty">
+                      {#if locked}
+                        {line.quantity}
+                      {:else}
+                        <input
+                          class="form-input so-lines__qty-input"
+                          aria-invalid={!quantityValid(line.quantity)}
+                          type="number"
+                          min="1"
+                          step="1"
+                          aria-label="Quantity of {line.name}"
+                          bind:value={draft.lines[index].quantity}
+                        />
+                      {/if}
+                    </td>
+                    {#if !locked}
+                      <td class="so-lines__action">
+                        <button
+                          type="button"
+                          class="icon-btn icon-btn-ghost icon-btn-xs"
+                          aria-label="Remove {line.name}"
+                          title="Remove"
+                          onclick={() => removeLine(index)}
+                        >
+                          <Icon name="close" size="xs" />
+                        </button>
+                      </td>
+                    {/if}
+                  </tr>
+                {:else}
+                  <tr>
+                    <td colspan={locked ? 4 : 5}>
+                      <p class="empty-state">Nothing on this order yet.</p>
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+
+          <div class="card card-pad-md">
             <dl>
-              <dt class="input-label">Internal notes</dt>
+              <dt>
+                <label class="input-label" for="so-notes-internal">
+                  Internal notes
+                </label>
+              </dt>
               <dd>
                 <input
+                  id="so-notes-internal"
                   class="form-input"
                   placeholder="Only internal"
                   bind:value={draft.notesInternal}
                 />
               </dd>
 
-              <dt class="input-label">Receipt notes</dt>
+              <dt>
+                <label class="input-label" for="so-notes-receipt">
+                  Receipt notes
+                </label>
+              </dt>
               <dd>
                 <input
+                  id="so-notes-receipt"
                   class="form-input"
                   placeholder="Appears on receipts"
                   bind:value={draft.notesReceipt}
@@ -590,147 +707,105 @@
             </dl>
           </div>
         </fieldset>
-
-        {#if !locked && (saveError || savedMessage || (isNew ? valid : dirty))}
-          <div class="so-detail__actions">
-            {#if saveError}
-              <span class="cell-sub-text">{saveError}</span>
-            {:else if savedMessage}
-              <span class="cell-sub-text">{savedMessage}</span>
-            {/if}
-            {#if isNew}
-              {#if valid}
-                <button
-                  type="button"
-                  class="btn btn-secondary"
-                  disabled={saving}
-                  onclick={() => create(true)}
-                >
-                  Save & add another
-                </button>
-                <button type="submit" class="btn btn-primary" disabled={saving}>
-                  {saving ? "Saving…" : "Create service order"}
-                </button>
-              {/if}
-            {:else if dirty}
-              <button
-                type="button"
-                class="btn btn-secondary"
-                disabled={saving}
-                onclick={() => {
-                  draft = toDraft(complete!);
-                  resetDates();
-                }}
-              >
-                Discard
-              </button>
-              <button
-                type="submit"
-                class="btn btn-primary"
-                disabled={saving || !valid}
-              >
-                {saving ? "Saving…" : "Save"}
-              </button>
-            {/if}
-          </div>
-        {/if}
       </form>
     {/if}
   </div>
 </section>
 
+{#if confirmingFini}
+  <Dialog
+    title="Mark this service order as Fini?"
+    tone="danger"
+    confirmLabel="Mark as Fini"
+    busy={saving}
+    onconfirm={() => {
+      confirmingFini = false;
+      update();
+    }}
+    oncancel={() => (confirmingFini = false)}
+  >
+    <p>It can't be changed afterwards.</p>
+  </Dialog>
+{/if}
+
 <style>
-  /* Same screen and card layout as the purchase order detail page */
+  /* Own scroll container, as on the list pages */
   .so-screen {
     width: 100%;
-    min-height: 100vh;
+    height: 100vh;
+    height: 100dvh;
+    overflow-y: auto;
     box-sizing: border-box;
-    background: var(--surface-subtle);
-    font-family: var(--font-sans);
+    background: var(--bg-page);
   }
   .so-detail {
     box-sizing: border-box;
     width: 100%;
-    max-width: 720px;
+    max-width: var(--layout-detail-max-width);
     margin: 0 auto;
-    padding: 24px 16px;
-  }
-  .so-detail__header {
+    padding: var(--layout-page-padding) var(--layout-page-gutter);
     display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-  .so-detail__card {
-    padding: 8px 16px;
-    margin-bottom: 16px;
-  }
-  .so-detail__actions {
-    display: flex;
-    justify-content: flex-end;
-    align-items: center;
-    gap: 8px;
-    padding: 0 0 8px;
+    flex-direction: column;
+    gap: var(--space-16);
   }
   /* The fieldset only groups the inputs; it has no look of its own. */
   fieldset {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-16);
     border: 0;
     padding: 0;
     margin: 0;
     min-width: 0;
   }
+
+  /* Form grid, inline layout: label column, then field */
   dl {
     display: grid;
-    grid-template-columns: max-content 1fr;
+    grid-template-columns: var(--field-inline-label-width) 1fr;
     align-items: center;
-    gap: 12px 24px;
+    gap: var(--space-12) var(--space-24);
     margin: 0;
   }
+  dt,
   dd {
     margin: 0;
     min-width: 0;
+  }
+  dd {
     overflow-wrap: anywhere;
   }
-  dd :global(.form-input) {
+  dd > .form-input {
     width: 100%;
   }
 
-  /* Item, labour and assembly lines (same as the purchase order lines) */
+  /* Contents table. Visible overflow lets the picker list open past the
+     table edge. */
   .so-lines {
-    margin-top: 20px;
+    overflow: visible;
   }
   .so-lines__title {
-    margin: 0 0 8px;
-  }
-  .so-lines :global(.data-table) {
-    width: 100%;
+    margin: 0;
+    padding: var(--space-12) var(--space-16);
   }
   .so-lines__type {
-    width: 72px;
+    width: var(--table-col-type-width);
   }
   .so-lines__sku {
-    width: 120px;
+    width: var(--table-col-sku-width);
   }
   .so-lines__qty {
-    width: 88px;
+    width: var(--table-col-narrow-width);
     text-align: right;
   }
   .so-lines__action {
-    width: 84px;
+    width: var(--table-col-narrow-width);
     text-align: right;
   }
+  /* Number field sm */
   .so-lines__qty-input {
-    width: 72px;
-    box-sizing: border-box;
+    width: var(--field-qty-width);
+    height: var(--control-height-sm);
     text-align: right;
-  }
-  .so-lines__add {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    padding: 12px 0 4px;
-  }
-  .so-lines__add select {
-    flex: 1 1 auto;
-    min-width: 0;
   }
 </style>

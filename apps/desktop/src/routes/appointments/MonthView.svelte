@@ -62,7 +62,7 @@
           >
             +{entries.length - SHOWN} more
           </button>
-          <span class="more-hint" role="tooltip" id="more-hint-{date}">
+          <span class="tooltip more-hint" role="tooltip" id="more-hint-{date}">
             See all appointments for this day in week view
           </span>
         </span>
@@ -167,15 +167,8 @@
   /* Hint only over "+N more" (approved in Figma). */
   .more-hint {
     position: absolute;
-    top: calc(100% + 6px);
-    left: -8px;
-    z-index: 10;
-    padding: 4px 8px;
-    white-space: nowrap;
-    font-size: 11px;
-    color: var(--text-on-accent);
-    background: var(--text-title);
-    border-radius: 4px;
+    top: calc(100% + var(--space-6));
+    left: calc(-1 * var(--space-8));
     visibility: hidden;
   }
   .more:hover + .more-hint,

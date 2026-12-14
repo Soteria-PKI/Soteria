@@ -107,7 +107,7 @@
   const open = (s: CompleteService) => goto(`/services/${s.service.id}`);
 </script>
 
-<section class="services-screen">
+<section class="services-screen page-scroll">
   <h1 class="visually-hidden">Services</h1>
 
   <div class="page-toolbar">
@@ -271,12 +271,6 @@
 <style>
   /* List page preset: page-top toolbar, then full-width table */
   .services-screen {
-    width: 100%;
-    height: 100vh;
-    height: 100dvh;
-    overflow-x: hidden;
-    overflow-y: auto;
-    box-sizing: border-box;
     background: var(--bg-page);
   }
 
@@ -287,14 +281,6 @@
     padding: var(--layout-page-padding) var(--layout-page-gutter);
   }
 
-  .services-table :global(.data-table) {
-    table-layout: fixed;
-  }
-  .services-table :global(.data-table td) {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   .col-narrow {
     width: var(--table-col-narrow-width);
   }

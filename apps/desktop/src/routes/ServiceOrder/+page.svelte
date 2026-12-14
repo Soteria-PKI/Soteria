@@ -184,7 +184,7 @@
     };
 </script>
 
-<section class="so-screen">
+<section class="so-screen page-scroll">
     <div class="page-toolbar">
         <div class="search-input-wrapper">
             <span class="table-search-icon"><Icon name="search" size="sm" /></span>
@@ -350,11 +350,6 @@
 <style>
     /* Own scroll container, so the toolbar stays pinned to the top */
     .so-screen {
-        width: 100%;
-        height: 100vh;
-        height: 100dvh;
-        overflow-y: auto;
-        box-sizing: border-box;
         background: var(--bg-page);
     }
     /* Banners sit under the toolbar, above the table */

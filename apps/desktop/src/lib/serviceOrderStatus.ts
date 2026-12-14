@@ -31,7 +31,7 @@ const variants: Record<number, string> = {
   [STATUS_WAITING]: "awaiting",
   [STATUS_IN_PROGRESS]: "progress",
   [STATUS_FINISHED]: "completed",
-  [STATUS_ARCHIVED]: "dark",
+  [STATUS_ARCHIVED]: "archived",
 };
 export const statusVariantOf = (id: number | null | undefined) =>
   id == null ? undefined : variants[id];

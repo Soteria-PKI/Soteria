@@ -5,6 +5,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import {
     STATUS_FINISHED,
+    STATUS_IN_PROGRESS,
     STATUS_WAITING,
     loadSoStatuses,
     statusName,
@@ -26,6 +27,8 @@
   import type { Assembly } from "$lib/types/Assembly";
   import type { Employee } from "$lib/types/Employee";
   import type { Customer } from "$lib/types/Customer";
+  import type { StockCheck } from "$lib/types/StockCheck";
+  import type { StockKind } from "$lib/types/StockKind";
 
   // /ServiceOrder/Edit?id=<id> edits an existing order;
   // /ServiceOrder/Edit (no id) creates a new one.
@@ -328,20 +331,29 @@
     ),
   );
 
-  function addLine() {
-    if (!draft || !newLineKind || !canAdd) return;
+  async function addLine() {
+    if (!draft || !newLineKind || !canAdd || checking) return;
     const kind = newLineKind;
     const id = Number(newLine.split(":")[1]);
     const source = options[kind].find((o) => o.id === id);
-    if (!source || onOrder.has(newLine)) return;
+    if (!source || onOrder.has(newLine) || newLineQuantity === null) return;
 
-    draft.lines.push({
+    const line: Line = {
       kind,
       id,
       name: source.name,
       sku: source.sku,
       quantity: newLineQuantity,
-    });
+    };
+    const found = await shortageOf(line, newLineQuantity);
+    if (found === undefined) return;
+    if (found) shortage = { ...found, line, raise: false, before: null };
+    else pushLine(line);
+  }
+
+  function pushLine(line: Line) {
+    if (!draft) return;
+    draft.lines.push(line);
     // Keep table order of a loaded order: items, labour, assemblies.
     draft.lines.sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
     newLine = "";
@@ -350,6 +362,143 @@
 
   function removeLine(index: number) {
     draft?.lines.splice(index, 1);
+  }
+
+  // ---- Shortage check (SS-258) ----------------------------------------------
+
+  const STOCK_KIND: Partial<Record<LineKind, StockKind>> = {
+    item: "Item",
+    assembly: "Assembly",
+  };
+
+  /**
+   * New line, or raised quantity of a line, beyond stock. `raise`: line is
+   * on draft already, and Cancel sets its quantity back to `before`.
+   */
+  type Shortage = {
+    line: Line;
+    needed: number;
+    check: StockCheck;
+    raise: boolean;
+    before: number | null;
+  };
+
+  let shortage = $state<Shortage | null>(null);
+  let checking = $state(false);
+  let shortBusy = $state(false);
+  let shortError = $state<string | null>(null);
+  /** Kit of "Kit to unbuild" Select; null picks first kit. */
+  let kitId = $state<number | null>(null);
+  /** Quantity of a line when its input got focus. */
+  let quantityBefore: number | null = null;
+
+  /** Quantity of a line that saved order holds (En cours and Fini). */
+  function held(line: Line): number {
+    const saved = complete?.serviceOrder.statusId;
+    if (isNew || (saved !== STATUS_IN_PROGRESS && saved !== STATUS_FINISHED))
+      return 0;
+    return (
+      (complete ? toLines(complete) : []).find(
+        (l) => l.kind === line.kind && l.id === line.id,
+      )?.quantity ?? 0
+    );
+  }
+
+  /**
+   * Stock check of `line` at `quantity`. Null: stock is enough (or labour).
+   * Undefined: check failed, error shows in Banner.
+   */
+  async function shortageOf(
+    line: Line,
+    quantity: number,
+  ): Promise<{ needed: number; check: StockCheck } | null | undefined> {
+    const kind = STOCK_KIND[line.kind];
+    const needed = quantity - held(line);
+    if (!kind || needed < 1) return null;
+    checking = true;
+    try {
+      const check = await invoke<StockCheck>("check_line_stock", {
+        kind,
+        id: line.id,
+        quantity: needed,
+      });
+      kitId = null;
+      shortError = null;
+      return check.missing > 0 ? { needed, check } : null;
+    } catch (e) {
+      saveError = e instanceof Error ? e.message : String(e);
+      return undefined;
+    } finally {
+      checking = false;
+    }
+  }
+
+  async function checkRaise(line: Line) {
+    const before = quantityBefore;
+    quantityBefore = line.quantity;
+    const quantity = line.quantity;
+    if (quantity === null || !quantityValid(quantity)) return;
+    if (before !== null && quantity <= before) return;
+    const found = await shortageOf(line, quantity);
+    if (found) shortage = { ...found, line, raise: true, before };
+  }
+
+  const shortKits = $derived(shortage?.check.kits ?? []);
+  const chosenKit = $derived(
+    shortKits.find((k) => k.assemblyId === kitId) ?? shortKits[0] ?? null,
+  );
+  const kitOptions = $derived<SelectOption[]>(
+    shortKits.map((k) => ({
+      value: k.assemblyId,
+      label: k.name,
+      hint: `${k.stock} in stock`,
+    })),
+  );
+  const canBuild = $derived(
+    !!shortage &&
+      shortage.check.buildShort.length === 0 &&
+      !shortage.check.recipeEmpty,
+  );
+
+  // "Add anyway", and end of Unbuild N or Build N: keep line.
+  function keepLine() {
+    if (shortage && !shortage.raise) pushLine(shortage.line);
+    shortage = null;
+  }
+
+  function cancelShortage() {
+    if (shortage?.raise) shortage.line.quantity = shortage.before;
+    shortage = null;
+  }
+
+  /** Builds or unbuilds kits, then keeps line. Stock move stays without Save. */
+  async function moveKits(
+    command: "build_assembly" | "unbuild_assembly",
+    id: number,
+    quantity: number,
+  ) {
+    shortBusy = true;
+    shortError = null;
+    try {
+      await invoke<number>(command, { id, quantity });
+      keepLine();
+    } catch (e) {
+      shortError = e instanceof Error ? e.message : String(e);
+    } finally {
+      shortBusy = false;
+    }
+  }
+
+  function confirmShortage() {
+    if (!shortage) return;
+    if (shortage.line.kind === "assembly") {
+      if (canBuild)
+        moveKits("build_assembly", shortage.line.id, shortage.check.build);
+    } else if (chosenKit) {
+      moveKits("unbuild_assembly", chosenKit.assemblyId, chosenKit.unbuild);
+    } else {
+      keepLine();
+    }
   }
 
   // ---- Saving -------------------------------------------------------------
@@ -628,7 +777,7 @@
                       <button
                         type="button"
                         class="btn btn-secondary btn-sm"
-                        disabled={!canAdd}
+                        disabled={!canAdd || checking}
                         onclick={addLine}
                       >
                         Add
@@ -653,6 +802,8 @@
                           step="1"
                           aria-label="Quantity of {line.name}"
                           bind:value={draft.lines[index].quantity}
+                          onfocus={() => (quantityBefore = line.quantity)}
+                          onchange={() => checkRaise(line)}
                         />
                       {/if}
                     </td>
@@ -734,6 +885,69 @@
   </Dialog>
 {/if}
 
+<!-- Shortage of a new or raised item or assembly line (SS-258) -->
+{#if shortage}
+  {@const check = shortage.check}
+  {@const kitLine = shortage.line.kind === "assembly"}
+  <Dialog
+    title="Not enough stock"
+    confirmLabel={kitLine
+      ? `Build ${check.build}`
+      : chosenKit
+        ? `Unbuild ${chosenKit.unbuild} ${chosenKit.name}`
+        : "Add anyway"}
+    confirmDisabled={kitLine && !canBuild}
+    secondaryLabel={kitLine || chosenKit ? "Add anyway" : undefined}
+    onsecondary={kitLine || chosenKit ? keepLine : undefined}
+    busy={shortBusy}
+    onconfirm={confirmShortage}
+    oncancel={cancelShortage}
+  >
+    <div class="shortage">
+      <p>
+        Not enough {shortage.line.name}: {check.stock} in stock, {shortage.needed}
+        needed.
+      </p>
+      {#if kitLine}
+        {#each check.buildShort as item (item.itemId)}
+          <p class="help-text help-text-error">
+            Not enough {item.name} to build {check.build}: {item.stock} in stock,
+            {item.needed} needed.
+          </p>
+        {/each}
+        {#if check.recipeEmpty}
+          <p class="help-text help-text-error">
+            Add items to this assembly before you build it.
+          </p>
+        {/if}
+      {:else if !chosenKit}
+        <p>No kit in stock contains this item.</p>
+      {:else}
+        {#if shortKits.length > 1}
+          <div class="shortage-field">
+            <label class="input-label" for="so-kit">Kit to unbuild</label>
+            <Select
+              id="so-kit"
+              options={kitOptions}
+              value={chosenKit.assemblyId}
+              disabled={shortBusy}
+              onchange={(v) => (kitId = Number(v))}
+            />
+          </div>
+        {/if}
+        {#if !chosenKit.covers}
+          <p class="kv-note">
+            Unbuild gives {chosenKit.gives} of {check.missing} missing.
+          </p>
+        {/if}
+      {/if}
+      {#if shortError}
+        <Banner tone="error"><p>{shortError}</p></Banner>
+      {/if}
+    </div>
+  </Dialog>
+{/if}
+
 <style>
   /* Own scroll container, as on the list pages */
   .so-screen {
@@ -783,5 +997,20 @@
   }
   dd > .form-input {
     width: 100%;
+  }
+
+  /* Shortage dialog body */
+  .shortage {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-16);
+  }
+  .shortage p {
+    margin: 0;
+  }
+  .shortage-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
   }
 </style>

@@ -104,18 +104,31 @@
   const num = (value: number | null | undefined) =>
     value === null || value === undefined || Number.isNaN(value) ? null : value;
 
-  /** Same text for same values, whatever empty number inputs hold. */
-  export const snapshot = (v: InventoryValues) =>
-    JSON.stringify({
-      ...v,
-      price: num(v.price),
-      cost: num(v.cost),
-      quantity: num(v.quantity),
-      lowStockAt: num(v.lowStockAt),
-      containedQuantity: num(v.containedQuantity),
-      duration: num(v.duration),
-      lines: v.lines.map((l) => [l.itemId, num(l.quantity)]),
+  /**
+   * Same text for same values of fields that `type` saves, whatever empty
+   * number inputs hold. Fields of other types and line order do not count.
+   */
+  export function snapshot(type: InventoryType, v: InventoryValues) {
+    const { required, optional } = FORM_FIELDS[type];
+    const kept: Partial<Record<FormField, string | number | null>> = {};
+    for (const field of [...required, ...optional]) {
+      const value = v[field];
+      kept[field] = typeof value === "string" ? value : num(value);
+    }
+    const lines =
+      type === "assembly"
+        ? v.lines
+            .map((l): [number, number | null] => [l.itemId, num(l.quantity)])
+            .sort((a, b) => a[0] - b[0])
+        : [];
+    return JSON.stringify({
+      kept,
+      discountId: v.discountId,
+      taxClassId: v.taxClassId,
+      vendorId: type === "item" || type === "box" ? v.vendorId : null,
+      lines,
     });
+  }
 
   export function formErrors(
     type: InventoryType,

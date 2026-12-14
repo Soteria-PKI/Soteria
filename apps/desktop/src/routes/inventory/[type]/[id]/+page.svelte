@@ -213,7 +213,8 @@
   const dirty = $derived(
     !!loaded &&
       !!draft &&
-      (typeChanged || snapshot(draft) !== snapshot(loaded.values)),
+      (typeChanged ||
+        snapshot(chosenType, draft) !== snapshot(chosenType, loaded.values)),
   );
   const canSave = $derived(
     !saving &&

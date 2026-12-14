@@ -636,6 +636,7 @@
             bind:query={tagQuery}
             allowNew
             placeholder="Add a tag…"
+            disabled={readOnly}
           />
         </div>
       </div>

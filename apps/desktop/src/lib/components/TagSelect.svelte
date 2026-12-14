@@ -16,6 +16,7 @@
     placeholder = "",
     id,
     ariaLabel,
+    disabled = false,
   }: {
     /** Names of existing tags. */
     options: string[];
@@ -31,6 +32,8 @@
     /** For a label element with a for attribute. */
     id?: string;
     ariaLabel?: string;
+    /** Read-only: list does not open, tags do not change (archived record). */
+    disabled?: boolean;
   } = $props();
 
   type Entry = { name: string; isNew: boolean };
@@ -57,11 +60,13 @@
   });
 
   function openList() {
+    if (disabled) return;
     open = true;
     active = 0;
   }
 
   function toggle(entry: Entry) {
+    if (disabled) return;
     const key = tagKey(entry.name);
     value = pickedKeys.has(key)
       ? value.filter((name) => tagKey(name) !== key)
@@ -72,11 +77,13 @@
   }
 
   const drop = (name: string) => {
+    if (disabled) return;
     value = value.filter((picked) => picked !== name);
     input?.focus();
   };
 
   function onkeydown(e: KeyboardEvent) {
+    if (disabled) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (!open) openList();
@@ -112,7 +119,7 @@
   <!-- Click on free field space focuses input; keys are on input. -->
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <div
-    class={["tag-field", { focused: open }]}
+    class={["tag-field", { focused: open, disabled }]}
     onclick={() => {
       input?.focus();
       if (!open) openList();
@@ -120,21 +127,22 @@
   >
     {#each value as name (tagKey(name))}
       <span class="status-pill status-pill-neutral tag-pill"
-        >{name}<button
-          type="button"
-          class="tag-drop"
-          aria-label="Remove tag {name}"
-          onmousedown={(e) => e.preventDefault()}
-          onclick={(e) => {
-            e.stopPropagation();
-            drop(name);
-          }}><Icon name="close" size="xs" /></button
-        ></span
+        >{name}{#if !disabled}<button
+            type="button"
+            class="tag-drop"
+            aria-label="Remove tag {name}"
+            onmousedown={(e) => e.preventDefault()}
+            onclick={(e) => {
+              e.stopPropagation();
+              drop(name);
+            }}><Icon name="close" size="xs" /></button
+          >{/if}</span
       >
     {/each}
     <input
       bind:this={input}
       {id}
+      {disabled}
       class="tag-input"
       type="text"
       role="combobox"
@@ -227,6 +235,14 @@
   .tag-field.focused {
     border-color: var(--accent-primary);
     box-shadow: var(--shadow-focus);
+  }
+  /* As .form-input:disabled */
+  .tag-field.disabled {
+    background-color: var(--surface-muted);
+    cursor: not-allowed;
+  }
+  .tag-field.disabled .tag-input {
+    cursor: not-allowed;
   }
 
   .tag-drop {

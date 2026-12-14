@@ -60,7 +60,11 @@ CREATE TABLE IF NOT EXISTS  tax_class (
 ---------------------------------------------------
 ---                  assembly                   ---
 ---------------------------------------------------
-CREATE TABLE IF NOT EXISTS  assembly ( 
+-- price empty = calculated from items (complete_assembly.rs). quantity and
+-- low_stock_at are last, also on item and item_box: inventory_migration.rs
+-- adds them to an old database with ADD COLUMN, and CRUD macro reads columns
+-- by position. Empty low_stock_at = no threshold.
+CREATE TABLE IF NOT EXISTS  assembly (
 	id                   INTEGER PRIMARY KEY  ,
 	sku                  TEXT     ,
 	name                 TEXT NOT NULL    ,
@@ -68,6 +72,8 @@ CREATE TABLE IF NOT EXISTS  assembly (
 	price                DECIMAL(256)     ,
 	discount_id          INT     ,
 	tax_class_id         INT     ,
+	quantity             INT     ,
+	low_stock_at         INT     ,
 	FOREIGN KEY ( discount_id ) REFERENCES discount( id )  ,
 	FOREIGN KEY ( tax_class_id ) REFERENCES tax_class( id )  
  );
@@ -133,9 +139,10 @@ CREATE TABLE IF NOT EXISTS  item (
 	discount_id          INT     ,
 	tax_class_id         INTEGER   ,
 	vendor_id            INT     ,
+	low_stock_at         INT     ,
 	FOREIGN KEY ( discount_id ) REFERENCES discount( id )  ,
 	FOREIGN KEY ( vendor_id ) REFERENCES vendor( id )  ,
-	FOREIGN KEY ( tax_class_id ) REFERENCES tax_class( id )  
+	FOREIGN KEY ( tax_class_id ) REFERENCES tax_class( id )
  );
 
 ---------------------------------------------------
@@ -153,6 +160,7 @@ CREATE TABLE IF NOT EXISTS  item_box (
 	discount_id          INT     ,
 	tax_class_id         INTEGER   ,
 	vendor_id            INT     ,
+	low_stock_at         INT     ,
 	FOREIGN KEY ( discount_id ) REFERENCES discount( id )  ,
 	FOREIGN KEY ( vendor_id ) REFERENCES vendor( id )  ,
 	FOREIGN KEY ( tax_class_id ) REFERENCES tax_class( id )  ,

@@ -18,6 +18,9 @@ pub mod db {
   /// Migration of junction tables and database_version to an id column.
   pub mod junction_migration;
 
+  /// Migration of stock and low-stock threshold columns of the inventory.
+  pub mod inventory_migration;
+
   /// Table modules.
   pub mod tables {
     /// Table definitions.

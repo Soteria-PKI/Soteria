@@ -417,3 +417,16 @@ INSERT INTO junc_service_labour (service_id, labour_id, quantity, unit_price) VA
 (19, 7, 1, NULL), (20, 7, 1, 69.99);
 INSERT INTO junc_service_item (service_id, item_id, quantity, unit_price) VALUES
 (19, 7, 2, NULL), (20, 7, 2, 17.99);
+
+--------------------------------------------------- -- SS-210: KIT STOCK AND LOW STOCK THRESHOLDS ---------------------------------------------------
+-- "Low stock only" (frame 243:9686): 4 items, 2 boxes and 2 assemblies at or
+-- below their threshold. Ceramic Brake Pad Set (24, threshold 10) and Brake
+-- Pad 4-Pack (5, threshold 3) are above. Other rows have no threshold.
+UPDATE item SET low_stock_at = 10 WHERE id IN (1, 4, 10);
+UPDATE item SET low_stock_at = 4 WHERE id = 11;
+UPDATE item SET low_stock_at = 5 WHERE id = 12;
+UPDATE item_box SET low_stock_at = 3 WHERE id = 1;
+UPDATE item_box SET low_stock_at = 4 WHERE id = 4;
+UPDATE item_box SET low_stock_at = 2 WHERE id = 6;
+UPDATE assembly SET quantity = 2, low_stock_at = 2 WHERE id = 1;
+UPDATE assembly SET quantity = 0, low_stock_at = 1 WHERE id = 3;

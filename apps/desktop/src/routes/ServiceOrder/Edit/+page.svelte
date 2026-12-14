@@ -391,12 +391,16 @@
     }
   }
 
+  function write() {
+    if (isNew) create();
+    else update();
+  }
+
   function save() {
     if (saving) return;
-    if (isNew) create();
-    else if (draft?.statusId === STATUS_FINISHED && dirty && valid)
+    if (draft?.statusId === STATUS_FINISHED && (isNew || dirty) && valid)
       confirmingFini = true;
-    else update();
+    else write();
   }
 
   // New: back to the list. Existing: drop the changes.
@@ -720,7 +724,7 @@
     busy={saving}
     onconfirm={() => {
       confirmingFini = false;
-      update();
+      write();
     }}
     oncancel={() => (confirmingFini = false)}
   >

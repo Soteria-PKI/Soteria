@@ -103,6 +103,7 @@
   padding: var(--space-2) var(--space-6);
   border-radius: var(--radius-md);
   background: var(--overlay-neutral);
+  color: var(--text-body);
 }
 
 .filter-btn.active .filter-count {

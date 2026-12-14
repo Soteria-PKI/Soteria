@@ -30,7 +30,8 @@
 
   let rows = $state<AppointmentRow[]>([]);
   let loading = $state(true);
-  let error = $state<string | null>(null);
+  let loadError = $state<string | null>(null);
+  let deleteError = $state<string | null>(null);
   let search = $state("");
   let activeFilter = $state<Filter>("upcoming");
   let sort = $state<{ key: SortKey; ascending: boolean }>({
@@ -63,7 +64,7 @@
     try {
       rows = await invoke<AppointmentRow[]>("read_appointments");
     } catch (e) {
-      error = String(e);
+      loadError = String(e);
     } finally {
       loading = false;
     }
@@ -104,9 +105,9 @@
       .sort((a, b) => (sort.ascending ? compare(a, b) : compare(b, a)));
   });
 
-  // Without rows, list shows its error alone in rows instead (G14).
-  const bannerOnTop = $derived(
-    error !== null && (view !== "list" || visible.length > 0),
+  // Without rows, list shows its load error alone in rows instead (G14).
+  const loadErrorOnTop = $derived(
+    loadError !== null && (view !== "list" || visible.length > 0),
   );
 
   function sortBy(key: SortKey) {
@@ -154,12 +155,12 @@
     if (!deleting) return;
     const id = deleting.appointment.id;
     deleteBusy = true;
-    error = null;
+    deleteError = null;
     try {
       await invoke("delete_appointment", { id });
       rows = rows.filter((r) => r.appointment.id !== id);
     } catch (e) {
-      error = `Couldn't delete appointment: ${e}`;
+      deleteError = `Couldn't delete appointment: ${e}`;
     } finally {
       deleting = null;
       deleteBusy = false;
@@ -190,8 +191,8 @@
   </th>
 {/snippet}
 
-{#snippet errorBanner()}
-  <Banner tone="error"><p>{error}</p></Banner>
+{#snippet errorBanner(message: string)}
+  <Banner tone="error"><p>{message}</p></Banner>
 {/snippet}
 
 <section class="appointments-screen">
@@ -282,8 +283,11 @@
     {/if}
   </div>
 
-  {#if bannerOnTop}
-    <div class="appointments-banner">{@render errorBanner()}</div>
+  {#if (loadErrorOnTop && loadError) || deleteError}
+    <div class="appointments-banner">
+      {#if loadErrorOnTop && loadError}{@render errorBanner(loadError)}{/if}
+      {#if deleteError}{@render errorBanner(deleteError)}{/if}
+    </div>
   {/if}
 
   {#if view === "list"}
@@ -337,8 +341,8 @@
           {:else}
             <tr>
               <td colspan="8">
-                {#if error && !loading}
-                  {@render errorBanner()}
+                {#if loadError && !loading}
+                  {@render errorBanner(loadError)}
                 {:else}
                   <p class="empty-state">
                     {loading ? "Loading…" : "No appointments."}
@@ -422,6 +426,9 @@
   }
 
   .appointments-banner {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
     padding: var(--space-12) var(--layout-page-gutter);
   }
 

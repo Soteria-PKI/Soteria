@@ -2,11 +2,14 @@
 //! the order, read from the `junc_purchase_order_item` and
 //! `junc_purchase_order_item_box` junction tables).
 
-use super::crud_tables::{Item, ItemBox, PurchaseOrder};
+use super::crud_tables::{Item, ItemBox, read_only::PurchaseOrder};
 use rusqlite::{Connection, Error, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use ts_rs::TS;
+
+/// Status id of `po_status` "Finished".
+pub(crate) const STATUS_FINISHED: i64 = 3;
 
 /// One item on a purchase order: ordered quantity, cost of one unit, and
 /// quantity counted at receipt (empty until receipt).
@@ -106,11 +109,13 @@ pub(crate) fn read_one_complete_purchase_order(
 
 /// Creates a purchase order and its lines in one transaction. The `id` of the
 /// purchase order is ignored. Returns the id of the new purchase order.
+/// Refused with status Finished: only `receive_purchase_order` sets it.
 #[tauri::command]
 pub(crate) fn create_complete_purchase_order(
   order: CompletePurchaseOrderInput,
 ) -> Result<i64, String> {
   validate_lines(&order)?;
+  refuse_finished(&order)?;
   err_wrap(|| {
     let mut connection = open()?;
     let transaction = connection.transaction()?;
@@ -124,31 +129,61 @@ pub(crate) fn create_complete_purchase_order(
 }
 
 /// Updates a purchase order and replaces all of its lines in one transaction.
+/// Refused with status Finished, and for an order that is Finished: receipt
+/// changed stock, so a Finished order stays as it is.
 #[tauri::command]
 pub(crate) fn update_complete_purchase_order(
   order: CompletePurchaseOrderInput,
 ) -> Result<(), String> {
   validate_lines(&order)?;
-  err_wrap(|| {
-    let mut connection = open()?;
-    let transaction = connection.transaction()?;
-    let id = order.purchase_order.id;
+  refuse_finished(&order)?;
+  let mut connection = err_wrap(open)?;
+  let transaction = err_wrap(|| connection.transaction())?;
+  update(&transaction, &order)?;
+  err_wrap(|| transaction.commit())
+}
 
-    if order.purchase_order.update(&transaction)? == 0 {
-      return Err(Error::QueryReturnedNoRows);
+fn update(connection: &Connection, order: &CompletePurchaseOrderInput) -> Result<(), String> {
+  let id = order.purchase_order.id;
+  match saved_status(connection, id)? {
+    None => return Err(format!("Purchase order {id} not found")),
+    Some(STATUS_FINISHED) => {
+      return Err(format!("Purchase order {id} is finished and cannot change"));
     }
-    transaction.execute(
+    Some(_) => {}
+  }
+  err_wrap(|| {
+    order.purchase_order.update(connection)?;
+    connection.execute(
       "DELETE FROM junc_purchase_order_item WHERE purchase_order_id = ?1",
       (id,),
     )?;
-    transaction.execute(
+    connection.execute(
       "DELETE FROM junc_purchase_order_item_box WHERE purchase_order_id = ?1",
       (id,),
     )?;
-    insert_lines(&transaction, id, &order)?;
-
-    transaction.commit()
+    insert_lines(connection, id, order)
   })
+}
+
+/// Status of purchase order `id`; `None` if no order has this id.
+fn saved_status(connection: &Connection, id: i64) -> Result<Option<i64>, String> {
+  err_wrap(|| {
+    connection
+      .query_row(
+        "SELECT status_id FROM purchase_order WHERE id = ?1",
+        (id,),
+        |row| row.get(0),
+      )
+      .optional()
+  })
+}
+
+fn refuse_finished(order: &CompletePurchaseOrderInput) -> Result<(), String> {
+  if order.purchase_order.status_id == STATUS_FINISHED {
+    return Err("Only a receipt can finish a purchase order".into());
+  }
+  Ok(())
 }
 
 /// Reads the item and item box lines of `order`.
@@ -341,20 +376,7 @@ mod tests {
     };
 
     let transaction = connection.transaction().unwrap();
-    assert_eq!(input.purchase_order.update(&transaction).unwrap(), 1);
-    transaction
-      .execute(
-        "DELETE FROM junc_purchase_order_item WHERE purchase_order_id = 5",
-        (),
-      )
-      .unwrap();
-    transaction
-      .execute(
-        "DELETE FROM junc_purchase_order_item_box WHERE purchase_order_id = 5",
-        (),
-      )
-      .unwrap();
-    insert_lines(&transaction, 5, &input).unwrap();
+    update(&transaction, &input).unwrap();
     transaction.commit().unwrap();
 
     let order = read(&connection, 5);
@@ -389,5 +411,42 @@ mod tests {
     };
     assert!(validate_lines(&input(vec![costed(-0.01)])).is_err());
     assert!(validate_lines(&input(vec![costed(0.0)])).is_ok());
+  }
+
+  #[test]
+  fn refuses_finished_status() {
+    let connection = seeded();
+    // Order 5 is Pending.
+    let mut input = CompletePurchaseOrderInput {
+      purchase_order: read(&connection, 5).purchase_order,
+      items: vec![],
+      item_boxes: vec![],
+    };
+    input.purchase_order.status_id = STATUS_FINISHED;
+    assert!(refuse_finished(&input).is_err());
+    input.purchase_order.status_id = 2;
+    assert!(refuse_finished(&input).is_ok());
+    update(&connection, &input).unwrap();
+    assert_eq!(read(&connection, 5).purchase_order.status_id, 2);
+  }
+
+  #[test]
+  fn refuses_update_of_finished_order() {
+    let connection = seeded();
+    // Order 1 is Finished, with 2 item lines.
+    let mut order = read(&connection, 1).purchase_order;
+    order.status_id = 1;
+    let mut input = CompletePurchaseOrderInput {
+      purchase_order: order,
+      items: vec![],
+      item_boxes: vec![],
+    };
+    assert!(update(&connection, &input).is_err());
+    let after = read(&connection, 1);
+    assert_eq!(after.purchase_order.status_id, STATUS_FINISHED);
+    assert_eq!(after.items.len(), 2);
+
+    input.purchase_order.id = 99;
+    assert!(update(&connection, &input).is_err());
   }
 }

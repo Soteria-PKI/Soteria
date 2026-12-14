@@ -95,15 +95,6 @@ define_table_crud! {
     name: String,
   }
 
-  pub struct PurchaseOrder {
-    order_id: String,
-    name: String,
-    vendor_id: Option<i64>,
-    order_date: String,
-    arrival_date: Option<String>,
-    pub(crate) status_id: i64,
-  }
-
   pub struct Sale {
     timestamp: String,
     customer_id: i64,
@@ -192,30 +183,15 @@ define_table_crud! {
     item_id: Option<i64>,
   }
 
-  pub struct JuncPurchaseOrderItem {
-    purchase_order_id: i64,
-    item_id: i64,
-    quantity: i64,
-    cost: Option<f64>,
-    /// Counted at receipt; empty before receipt and on orders finished before SS-259.
-    received_quantity: Option<i64>,
-  }
-
-  pub struct JuncPurchaseOrderItemBox {
-    purchase_order_id: i64,
-    item_box_id: i64,
-    quantity: i64,
-    cost: Option<f64>,
-    /// Counted at receipt; empty before receipt and on orders finished before SS-259.
-    received_quantity: Option<i64>,
-  }
 }
 
 /// Tables that the frontend can only read: `lib.rs` registers only their
 /// `read_` and `read_one_` commands. Writes skip rules of other commands:
 /// stock and the "Fini" lock of service orders (`complete_service_order.rs`),
-/// frozen lines of published service versions (`complete_service.rs`), and
-/// the schema version. Backend code can use the helpers (`insert`, `update`).
+/// frozen lines of published service versions (`complete_service.rs`), status
+/// rules and stock of purchase orders (`complete_purchase_order.rs`), vendor
+/// links (`vendor_links.rs`), and the schema version. Backend code can use the
+/// helpers (`insert`, `update`).
 pub mod read_only {
   // The macro also makes create, update and delete commands. No code uses them.
   #![allow(dead_code)]
@@ -274,6 +250,35 @@ pub mod read_only {
       service_order_id: i64,
       assembly_id: i64,
       quantity: i64,
+    }
+
+    /// Purchase order. `status_id` 3 (Finished) is set only by
+    /// `receive_purchase_order` (SS-259).
+    pub struct PurchaseOrder {
+      order_id: String,
+      name: String,
+      vendor_id: Option<i64>,
+      order_date: String,
+      arrival_date: Option<String>,
+      pub(crate) status_id: i64,
+    }
+
+    pub struct JuncPurchaseOrderItem {
+      purchase_order_id: i64,
+      item_id: i64,
+      quantity: i64,
+      cost: Option<f64>,
+      /// Counted at receipt; empty before receipt and on orders finished before SS-259.
+      received_quantity: Option<i64>,
+    }
+
+    pub struct JuncPurchaseOrderItemBox {
+      purchase_order_id: i64,
+      item_box_id: i64,
+      quantity: i64,
+      cost: Option<f64>,
+      /// Counted at receipt; empty before receipt and on orders finished before SS-259.
+      received_quantity: Option<i64>,
     }
 
     /// Vendor link of an item (SS-259). Only `set_vendor_links` writes it.

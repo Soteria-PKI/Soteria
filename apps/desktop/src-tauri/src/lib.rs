@@ -26,10 +26,9 @@ pub fn run() {
     })
     .invoke_handler(tauri_handler! {
       appointment, assembly, category, customer, discount, employee, item, item_box,
-      labour, po_status, purchase_order, service_order, so_status, sale, service, service_status,
+      labour, po_status, service_order, so_status, sale, service, service_status,
       tag, tax_class, vendor,
-      junc_assembly_tag, junc_labour_tag, junc_item_box_tag, junc_item_tag,
-      junc_purchase_order_item, junc_purchase_order_item_box;
+      junc_assembly_tag, junc_labour_tag, junc_item_box_tag, junc_item_tag;
       // Read only: see crud_tables::read_only.
       crud_tables::read_only::read_database_version,
       crud_tables::read_only::read_one_database_version,
@@ -47,6 +46,13 @@ pub fn run() {
       crud_tables::read_only::read_one_junc_service_order_labour,
       crud_tables::read_only::read_junc_service_order_assembly,
       crud_tables::read_only::read_one_junc_service_order_assembly,
+      // SS-259: purchase orders and lines, written by complete_purchase_order only.
+      crud_tables::read_only::read_purchase_order,
+      crud_tables::read_only::read_one_purchase_order,
+      crud_tables::read_only::read_junc_purchase_order_item,
+      crud_tables::read_only::read_one_junc_purchase_order_item,
+      crud_tables::read_only::read_junc_purchase_order_item_box,
+      crud_tables::read_only::read_one_junc_purchase_order_item_box,
       // SS-259: vendor links, written by set_vendor_links only.
       crud_tables::read_only::read_junc_item_vendor,
       crud_tables::read_only::read_one_junc_item_vendor,

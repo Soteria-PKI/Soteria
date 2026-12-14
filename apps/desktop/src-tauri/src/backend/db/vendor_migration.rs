@@ -233,38 +233,39 @@ mod tests {
 
   /// Migration check on a copy of a real database (never an original):
   /// `SOTERIA_DB_COPY=<copy> cargo test real_copy -- --ignored --nocapture`.
+  /// Each old table keeps its row count; a second start changes nothing.
   #[test]
   #[ignore]
   fn real_copy() {
     let path = std::env::var("SOTERIA_DB_COPY").expect("SOTERIA_DB_COPY");
-    let tables = [
-      "item",
-      "item_box",
-      "vendor",
-      "purchase_order",
-      "junc_purchase_order_item",
-      "junc_purchase_order_item_box",
-      "junc_item_vendor",
-      "junc_item_box_vendor",
-    ];
     let snapshot = || {
       let conn = Connection::open(&path).unwrap();
-      let mut counts = Vec::new();
-      for table in tables {
-        // A table that does not exist yet counts -1.
-        let rows = conn
-          .query_row(&format!("SELECT COUNT(*) FROM {table}"), (), |row| {
-            row.get::<_, i64>(0)
-          })
-          .unwrap_or(-1);
-        counts.push((table, rows));
-      }
-      counts
+      let mut statement = conn
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
+        .unwrap();
+      let tables = statement
+        .query_map((), |row| row.get::<_, String>(0))
+        .unwrap()
+        .collect::<Result<Vec<_>>>()
+        .unwrap();
+      tables
+        .into_iter()
+        .map(|table| {
+          let rows = count(&conn, &format!("SELECT COUNT(*) FROM {table}"));
+          (table, rows)
+        })
+        .collect::<Vec<_>>()
     };
-    println!("before: {:?}", snapshot());
+    let before = snapshot();
+    println!("before: {before:?}");
     crate::connect_database(std::path::Path::new(&path)).unwrap();
     let first = snapshot();
     println!("after 1: {first:?}");
+    let changed: Vec<_> = before
+      .iter()
+      .filter(|entry| !first.contains(entry))
+      .collect();
+    assert!(changed.is_empty(), "counts changed: {changed:?}");
     crate::connect_database(std::path::Path::new(&path)).unwrap();
     let second = snapshot();
     println!("after 2: {second:?}");

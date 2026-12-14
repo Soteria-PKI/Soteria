@@ -446,6 +446,40 @@ mod tests {
     with_lines(connection, order).unwrap()
   }
 
+  /// Check on a copy of a real database (never an original), after its
+  /// migration: each purchase order opens with its lines, as on PO page.
+  /// `SOTERIA_DB_COPY=<copy> cargo test opens_orders_of_db_copy -- --ignored --nocapture`.
+  #[test]
+  #[ignore]
+  fn opens_orders_of_db_copy() {
+    let path = std::env::var("SOTERIA_DB_COPY").expect("SOTERIA_DB_COPY");
+    crate::connect_database(std::path::Path::new(&path)).unwrap();
+    let connection = Connection::open(&path).unwrap();
+    let mut statement = connection
+      .prepare("SELECT id FROM purchase_order ORDER BY id")
+      .unwrap();
+    let ids = statement
+      .query_map((), |row| row.get::<_, i64>(0))
+      .unwrap()
+      .collect::<Result<Vec<_>, _>>()
+      .unwrap();
+    for id in ids {
+      let order = read(&connection, id);
+      println!(
+        "order {id}: status {}, {} item lines (qty {}), {} box lines (qty {})",
+        order.purchase_order.status_id,
+        order.items.len(),
+        order.items.iter().map(|line| line.quantity).sum::<i64>(),
+        order.item_boxes.len(),
+        order
+          .item_boxes
+          .iter()
+          .map(|line| line.quantity)
+          .sum::<i64>()
+      );
+    }
+  }
+
   #[test]
   fn reads_item_and_item_box_lines() {
     let connection = seeded();

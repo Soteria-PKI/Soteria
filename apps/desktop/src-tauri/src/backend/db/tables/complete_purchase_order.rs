@@ -214,7 +214,7 @@ pub(crate) fn receive_purchase_order(receipt: ReceiptInput) -> Result<(), String
   err_wrap(|| transaction.commit())
 }
 
-fn receive(connection: &Connection, receipt: &ReceiptInput) -> Result<(), String> {
+pub(crate) fn receive(connection: &Connection, receipt: &ReceiptInput) -> Result<(), String> {
   let id = receipt.purchase_order_id;
   match saved_status(connection, id)? {
     None => return Err(format!("Purchase order {id} not found")),

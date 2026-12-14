@@ -1,9 +1,13 @@
 // Logic of "To reorder" view (SS-260): vendor groups, input of "Create PO",
-// and banner text of service order list.
+// and banner text of service order list. SS-263: text of sources popover.
+import { parseIso } from "./appointments";
 import type { CompletePurchaseOrderInput } from "./types/CompletePurchaseOrderInput";
 import type { JuncAssemblyItem } from "./types/JuncAssemblyItem";
+import type { NeedDateSource } from "./types/NeedDateSource";
 import type { PurchaseOrderLineInput } from "./types/PurchaseOrderLineInput";
 import type { ReorderKind } from "./types/ReorderKind";
+import type { ReorderNeed } from "./types/ReorderNeed";
+import type { ReorderOnOrder } from "./types/ReorderOnOrder";
 import type { ReorderReason } from "./types/ReorderReason";
 import type { ReorderRow } from "./types/ReorderRow";
 import type { Vendor } from "./types/Vendor";
@@ -25,11 +29,20 @@ export const rowKey = (row: { kind: ReorderKind; id: number }) =>
 // Page state of one row, not saved.
 export type RowState = { checked: boolean; quantity: number | null };
 
-// Rows are checked when view opens, with suggested quantity.
+// Rows are checked when view opens, with suggested quantity. A covered row
+// (SS-263) has nothing left to order, so it starts unchecked.
 export const initialRowState = (row: ReorderRow): RowState => ({
-  checked: true,
+  checked: !row.covered,
   quantity: row.suggestedQuantity,
 });
+
+// Covered rows show only with "Show covered" on.
+export const visibleRows = (rows: ReorderRow[], showCovered: boolean) =>
+  showCovered ? rows : rows.filter((r) => !r.covered);
+
+// Count of "To reorder" view: rows with something left to order.
+export const reorderCount = (rows: ReorderRow[]) =>
+  rows.filter((r) => !r.covered).length;
 
 export const stateOf = (row: ReorderRow, states: Map<string, RowState>) =>
   states.get(rowKey(row)) ?? initialRowState(row);
@@ -163,4 +176,86 @@ export function lineNeedsReorder(
   if (line.kind === "assembly")
     return (kitParts.get(line.id) ?? []).some(itemNeeded);
   return false;
+}
+
+// ---- Sources popover (SS-263, mockup 256:7362) ------------------------------
+
+const shortDate = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+});
+
+const dateText = (iso: string) => shortDate.format(parseIso(iso));
+
+// Minus sign, not hyphen, as in mockup.
+const signed = (n: number) => (n < 0 ? `−${-n}` : `${n}`);
+
+const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
+
+const DATE_SOURCE_TEXT: Record<NeedDateSource, string> = {
+  appointment: "appointment",
+  dueDate: "due date − 2 days",
+  noDate: "no date",
+};
+
+export const needLabel = (need: ReorderNeed) =>
+  `SO #${need.serviceOrderId} · ${need.quantity}`;
+
+export const needDateText = (need: ReorderNeed) =>
+  `needed by ${dateText(need.neededBy)} (${DATE_SOURCE_TEXT[need.dateSource]})`;
+
+export const orderLabel = (order: ReorderOnOrder) =>
+  `${order.orderId} · ${order.quantity}`;
+
+export const orderDateText = (order: ReorderOnOrder) =>
+  order.arrivalDate === null
+    ? "no arrival date"
+    : `arrives ${dateText(order.arrivalDate)}`;
+
+export type SourceStatus = {
+  text: string;
+  tone: "completed" | "neutral" | "awaiting";
+};
+
+// Status from backend: "counts" (needs take it; "counts 2" when they take
+// only a part), "extra" (in time but not needed), "too late" (after every
+// need still short), none without an arrival date.
+export function orderStatus(order: ReorderOnOrder): SourceStatus | null {
+  switch (order.status) {
+    case "counts":
+      return {
+        text:
+          order.countedQuantity === order.quantity
+            ? "counts"
+            : `counts ${order.countedQuantity}`,
+        tone: "completed",
+      };
+    case "extra":
+      return { text: "extra", tone: "neutral" };
+    case "tooLate":
+      return { text: "too late", tone: "awaiting" };
+    case "noDate":
+      return null;
+  }
+}
+
+// "Stock 2 − needs 6 + on order 5 = 1, 1 not covered in time → suggested 3
+// (threshold 4)". Stock here is stock before needs took it, so line adds up
+// to stock - kit need + on order. Suggested is larger of threshold minus
+// that sum and what needs miss in time (shortage).
+export function calculationText(row: ReorderRow): string {
+  const needs = sum(row.needs.map((n) => n.quantity));
+  const stock = row.stock - row.kitNeed + needs;
+  const parts = [`Stock ${signed(stock)}`];
+  if (row.needs.length > 0) parts.push(`− needs ${needs}`);
+  parts.push(`+ on order ${row.onOrder}`);
+  const total = `= ${signed(stock - needs + row.onOrder)}`;
+  parts.push(
+    row.shortage > 0 ? `${total}, ${row.shortage} not covered in time` : total,
+  );
+  parts.push(
+    row.covered ? "→ covered" : `→ suggested ${row.suggestedQuantity}`,
+  );
+  if (row.threshold !== null) parts.push(`(threshold ${row.threshold})`);
+  return parts.join(" ");
 }

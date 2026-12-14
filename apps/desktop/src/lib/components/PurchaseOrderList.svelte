@@ -14,6 +14,7 @@
     statusName,
     statusVariantOf,
   } from "$lib/purchaseOrderStatus";
+  import { reorderCount } from "$lib/reorderList";
   import type { CompletePurchaseOrder } from "$lib/types/CompletePurchaseOrder";
   import type { ReorderRow } from "$lib/types/ReorderRow";
   import type { Vendor } from "$lib/types/Vendor";
@@ -26,7 +27,7 @@
   onMount(async () => {
     // Count of "To reorder" view; without it, view switch shows no count.
     invoke<ReorderRow[]>("read_reorder_list")
-      .then((rows) => (poList.reorderCount = rows.length))
+      .then((rows) => (poList.reorderCount = reorderCount(rows)))
       .catch(() => (poList.reorderCount = null));
     try {
       [vendors, poList.purchaseOrders, poList.statuses] = await Promise.all([

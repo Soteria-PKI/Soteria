@@ -1,13 +1,16 @@
 <script lang="ts">
   // "To reorder" view of purchase orders page (SS-260): items and boxes
-  // below zero or low on stock, in groups by vendor.
+  // below zero or low on stock, in groups by vendor. SS-263: "On order"
+  // counts open purchase orders that arrive in time.
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
   import { invoke } from "@tauri-apps/api/core";
   import Banner from "$lib/components/Banner.svelte";
   import Checkbox from "$lib/components/Checkbox.svelte";
   import Dialog from "$lib/components/Dialog.svelte";
+  import Icon from "$lib/components/Icon.svelte";
   import PurchaseOrderViews from "$lib/components/PurchaseOrderViews.svelte";
+  import ReorderSourcesPopover from "$lib/components/ReorderSourcesPopover.svelte";
   import Select, { type SelectOption } from "$lib/components/Select.svelte";
   import { TYPE_LABEL, TYPE_TONE } from "$lib/inventory";
   import { nextOrderId } from "$lib/purchaseOrders";
@@ -16,12 +19,14 @@
     groupByVendor,
     quantityValid,
     reasonText,
+    reorderCount,
     reorderPurchaseOrder,
     rowKey,
     type RowState,
     selectedVendorId,
     stateOf,
     type VendorGroup,
+    visibleRows,
   } from "$lib/reorderList";
   import { formatMoney } from "$lib/services";
   import { poList } from "$lib/state/purchaseOrderList.svelte";
@@ -49,7 +54,7 @@
         invoke<ReorderRow[]>("read_reorder_list"),
         invoke<Vendor[]>("read_vendor"),
       ]);
-      poList.reorderCount = rows.length;
+      poList.reorderCount = reorderCount(rows);
     } catch (e) {
       console.error(e);
       error = "Could not load the reorder list. Try again.";
@@ -58,7 +63,11 @@
     }
   });
 
-  const groups = $derived(groupByVendor(rows, overrides));
+  // Covered rows (SS-263) hide unless switch is on.
+  let showCovered = $state(false);
+  const groups = $derived(
+    groupByVendor(visibleRows(rows, showCovered), overrides),
+  );
 
   function setState(row: ReorderRow, change: Partial<RowState>) {
     states = new Map(states).set(rowKey(row), {
@@ -87,6 +96,19 @@
   };
 
   const typeOf = (row: ReorderRow) => (row.kind === "item" ? "item" : "box");
+
+  // Sources popover (SS-263): row and box of its info button.
+  let sources = $state<{ key: string; row: ReorderRow; box: DOMRect } | null>(
+    null,
+  );
+
+  function toggleSources(row: ReorderRow, button: HTMLElement) {
+    const key = rowKey(row);
+    sources =
+      sources?.key === key
+        ? null
+        : { key, row, box: button.getBoundingClientRect() };
+  }
 
   // ---- Create PO ------------------------------------------------------------
 
@@ -159,6 +181,15 @@
 
 <div class="page-toolbar">
   <PurchaseOrderViews active="reorder" />
+  <label class="switch-label">
+    <input
+      type="checkbox"
+      class="switch"
+      role="switch"
+      bind:checked={showCovered}
+    />
+    Show covered
+  </label>
 </div>
 
 {#if createError}
@@ -174,19 +205,20 @@
         <th class="col-check"><span class="visually-hidden">Order</span></th>
         <th class="col-type">Type</th>
         <th>Name</th>
-        <th class="col-sku">SKU</th>
         <th class="col-narrow">In stock</th>
         <th class="col-narrow">Low stock at</th>
+        <th class="col-narrow">On order</th>
         <th class="col-md">Reason</th>
         <th class="col-narrow">Qty</th>
         <th>Vendor</th>
+        <th class="col-narrow"><span class="visually-hidden">Sources</span></th>
       </tr>
     </thead>
 
     {#each groups as group (group.vendorId)}
       <tbody>
         <tr class="group-row">
-          <td colspan="9">
+          <td colspan="10">
             <div class="group-header">
               <span class="group-vendor">{group.vendorName}</span>
               <span class="group-summary">{summary(group.rows)}</span>
@@ -219,8 +251,10 @@
             </td>
             <td title={row.name}>
               <span class="cell-primary-text">{row.name}</span>
+              {#if row.sku?.trim()}
+                <span class="cell-sub-text name-sku">{row.sku.trim()}</span>
+              {/if}
             </td>
-            <td class="cell-muted">{row.sku?.trim() || "—"}</td>
             <td>
               <span class="status-text status-text-{REASON_TONE[row.reason]}"
                 >{row.stock}</span
@@ -241,9 +275,21 @@
               {/if}
             </td>
             <td>
-              <span class="status-text status-text-{REASON_TONE[row.reason]}"
-                >{reasonText(row.reason)}</span
-              >
+              {#if row.openOrders.length === 0}
+                <span class="cell-sub-text">—</span>
+              {:else}
+                {row.onOrder}
+              {/if}
+            </td>
+            <td>
+              {#if row.covered}
+                <span class="status-text status-text-completed">Covered</span>
+              {:else}
+                <span
+                  class="status-text status-text-{REASON_TONE[row.reason]}"
+                  >{reasonText(row.reason)}</span
+                >
+              {/if}
             </td>
             <td>
               <input
@@ -275,13 +321,25 @@
                 />
               {/if}
             </td>
+            <td class="col-sources">
+              <button
+                type="button"
+                class="icon-btn icon-btn-ghost icon-btn-sm"
+                aria-label="Sources of {row.name}"
+                aria-expanded={sources?.key === rowKey(row)}
+                onclick={(e) => {
+                  e.stopPropagation();
+                  toggleSources(row, e.currentTarget);
+                }}><Icon name="info" /></button
+              >
+            </td>
           </tr>
         {/each}
       </tbody>
     {:else}
       <tbody>
         <tr class="state-row">
-          <td colspan="9">
+          <td colspan="10">
             {#if error}
               <Banner tone="error">{error}</Banner>
             {:else}
@@ -295,6 +353,14 @@
     {/each}
   </table>
 </div>
+
+{#if sources}
+  <ReorderSourcesPopover
+    row={sources.row}
+    anchor={sources.box}
+    onclose={() => (sources = null)}
+  />
+{/if}
 
 {#if vendorless}
   <Dialog
@@ -368,9 +434,6 @@
   .col-type {
     width: var(--table-col-type-width);
   }
-  .col-sku {
-    width: var(--table-col-sku-width);
-  }
   .col-narrow {
     width: var(--table-col-narrow-width);
   }
@@ -378,15 +441,13 @@
     width: var(--table-col-md-width);
   }
 
-  .reorder-table td.col-check {
+  .reorder-table td.col-check,
+  .reorder-table td.col-sources {
     line-height: 0;
   }
 
-  .cell-muted {
-    color: var(--text-muted);
-  }
-
-  .kit-need {
+  .kit-need,
+  .name-sku {
     display: block;
   }
 

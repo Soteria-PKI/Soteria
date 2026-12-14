@@ -23,9 +23,14 @@
   } from "$lib/components/InventoryForm.svelte";
   import PageHeader from "$lib/components/PageHeader.svelte";
   import {
+    cleanTags,
     editPath,
     INVENTORY_TYPES,
     type InventoryType,
+    rowKey,
+    tagOwner,
+    tagsByRow,
+    tagsSnapshot,
     TYPE_LABEL,
   } from "$lib/inventory";
   import type { CompleteAssembly } from "$lib/types/CompleteAssembly";
@@ -35,6 +40,7 @@
   import type { Item } from "$lib/types/Item";
   import type { ItemBox } from "$lib/types/ItemBox";
   import type { Labour } from "$lib/types/Labour";
+  import type { TagWithLinks } from "$lib/types/TagWithLinks";
   import type { TaxClass } from "$lib/types/TaxClass";
   import type { Vendor } from "$lib/types/Vendor";
 
@@ -59,6 +65,8 @@
   let vendors = $state<Vendor[]>([]);
   let taxClasses = $state<TaxClass[]>([]);
   let discounts = $state<Discount[]>([]);
+  /** Names of all tags, for Tags field. */
+  let tagOptions = $state<string[]>([]);
   let loading = $state(true);
   let loadError = $state<string | null>(null);
   let saving = $state(false);
@@ -116,23 +124,28 @@
     );
   }
 
-  /** Reads record, its usage and form options. */
+  /** Reads record, its usage and tags, and form options. */
   async function read(type: InventoryType, id: number): Promise<Loaded | null> {
-    const [record, usage] = await Promise.all([
+    const [record, usage, tags] = await Promise.all([
       readRecord(type, id),
       invoke<InventoryUsage>("read_inventory_usage", { kind: type, id }),
+      invoke<TagWithLinks[]>("read_tags"),
       invoke<Item[]>("read_item").then((r) => (items = r)),
       invoke<Vendor[]>("read_vendor").then((r) => (vendors = r)),
       invoke<TaxClass[]>("read_tax_class").then((r) => (taxClasses = r)),
       invoke<Discount[]>("read_discount").then((r) => (discounts = r)),
     ]);
+    tagOptions = tags.map((tag) => tag.name);
     if (!record) return null;
     return {
       type,
       id,
       name: record.name,
       sku: record.sku,
-      values: record.values,
+      values: {
+        ...record.values,
+        tags: tagsByRow(tags).get(rowKey(type, id)) ?? [],
+      },
       usage,
     };
   }
@@ -142,6 +155,7 @@
     draft = {
       ...found.values,
       lines: found.values.lines.map((l) => ({ ...l })),
+      tags: [...found.values.tags],
     };
     chosenType = found.type;
     skuError = null;
@@ -166,10 +180,13 @@
         return;
       }
       show(found);
-      notice =
-        banner === "created" || banner === "saved"
-          ? `${TYPE_LABEL[found.type]} ${banner}.`
-          : null;
+      // "-no-tags": record was saved, its tags were not.
+      const done = banner?.replace(/-no-tags$/, "");
+      notice = null;
+      if (done === "created" || done === "saved") {
+        if (done === banner) notice = `${TYPE_LABEL[found.type]} ${done}.`;
+        else saveError = tagsNotSaved(found.type, done);
+      }
     } catch (e) {
       loadError = message(e);
     } finally {
@@ -266,15 +283,47 @@
       : "",
   );
 
+  const tagsNotSaved = (type: InventoryType, done: "created" | "saved") =>
+    `${TYPE_LABEL[type]} ${done}, but its tags were not saved. Add them again, then save.`;
+
+  /**
+   * Gives a saved record tags of form, if they changed. False when that
+   * fails: record stays saved, so page shows tagsNotSaved.
+   */
+  async function saveTags(
+    type: InventoryType,
+    id: number,
+    current: Loaded,
+    values: InventoryValues,
+  ): Promise<boolean> {
+    if (tagsSnapshot(values.tags) === tagsSnapshot(current.values.tags)) {
+      return true;
+    }
+    try {
+      await invoke("set_tags", {
+        owner: tagOwner(type, id),
+        names: cleanTags(values.tags),
+      });
+      return true;
+    } catch (e) {
+      console.error(e);
+      return false;
+    }
+  }
+
   async function saveRecord(current: Loaded, values: InventoryValues) {
     const { type, id } = current;
     if (chosenType !== type) {
+      // Type change moves saved tags; changed tags are set on new record.
       const key = await invoke<InventoryKey>("change_inventory_type", {
         kind: type,
         id,
         record: toNewRecord(chosenType, values),
       });
-      await goto(`${editPath(key.kind, key.id)}?banner=saved`, {
+      const banner = (await saveTags(key.kind, key.id, current, values))
+        ? "saved"
+        : "saved-no-tags";
+      await goto(`${editPath(key.kind, key.id)}?banner=${banner}`, {
         replaceState: true,
       });
       return;
@@ -293,10 +342,12 @@
         await invoke("update_labour", { with: toLabour(id, values) });
       }
     }
+    const tagsSaved = await saveTags(type, id, current, values);
     const found = await read(type, id);
     if (!found) throw new Error(`${TYPE_LABEL[type]} not found.`);
     show(found);
-    notice = `${TYPE_LABEL[type]} saved.`;
+    if (tagsSaved) notice = `${TYPE_LABEL[type]} saved.`;
+    else saveError = tagsNotSaved(type, "saved");
   }
 
   async function save() {
@@ -518,6 +569,7 @@
         {vendorLinks}
         {taxClasses}
         {discounts}
+        {tagOptions}
         bind:skuError
         bind:badInputs
         {header}

@@ -1,9 +1,11 @@
-// Inventory (SS-210): list rows, search, low stock and form rules of items,
-// boxes, labour and assemblies.
+// Inventory (SS-210): list rows, search, low stock, tags (SS-262) and form
+// rules of items, boxes, labour and assemblies.
 
 import { fuzzyMatch } from "./fuzzy";
 import { tabCounts } from "./helper/listCounts";
 import { formatDuration } from "./services";
+import type { TagOwner } from "./types/TagOwner";
+import type { TagWithLinks } from "./types/TagWithLinks";
 
 export type InventoryType = "item" | "box" | "labour" | "assembly";
 
@@ -171,6 +173,66 @@ export const countByTab = (rows: InventoryRow[]) =>
 
 export const rowsOfTab = (rows: InventoryRow[], tab: TypeTab) =>
   tab === "all" ? rows : rows.filter((row) => row.type === tab);
+
+// ----- Tags (SS-262) -----
+
+/** Case and end spaces of a tag name do not count, as in `set_tags`. */
+export const tagKey = (name: string) => name.trim().toLowerCase();
+
+/** Trimmed names without blank ones; a repeat keeps its first spelling. */
+export function cleanTags(names: string[]): string[] {
+  const seen = new Set<string>();
+  const clean: string[] = [];
+  for (const name of names) {
+    const key = tagKey(name);
+    if (key === "" || seen.has(key)) continue;
+    seen.add(key);
+    clean.push(name.trim());
+  }
+  return clean;
+}
+
+/** Tags of a form, as text that does not change with order or case. */
+export const tagsSnapshot = (names: string[]) =>
+  cleanTags(names).map(tagKey).sort().join("\n");
+
+/**
+ * Tag names of each row key (`rowKey`), by name as `read_tags` gives. Old
+ * tags with one name in 2 cases give that name once.
+ */
+export function tagsByRow(tags: TagWithLinks[]): Map<string, string[]> {
+  const byRow = new Map<string, string[]>();
+  const add = (type: InventoryType, ids: number[], name: string) => {
+    for (const id of ids) {
+      const key = rowKey(type, id);
+      const names = byRow.get(key) ?? [];
+      if (!names.some((other) => tagKey(other) === tagKey(name))) {
+        byRow.set(key, [...names, name]);
+      }
+    }
+  };
+  for (const tag of tags) {
+    add("item", tag.items, tag.name);
+    add("box", tag.itemBoxes, tag.name);
+    add("labour", tag.labour, tag.name);
+    add("assembly", tag.assemblies, tag.name);
+  }
+  return byRow;
+}
+
+/** Owner of `set_tags`. */
+export function tagOwner(type: InventoryType, id: number): TagOwner {
+  switch (type) {
+    case "item":
+      return { item: id };
+    case "box":
+      return { itemBox: id };
+    case "labour":
+      return { labour: id };
+    case "assembly":
+      return { assembly: id };
+  }
+}
 
 // ----- Form rules -----
 

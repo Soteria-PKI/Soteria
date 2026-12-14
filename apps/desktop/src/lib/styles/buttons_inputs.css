@@ -8,24 +8,27 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  height: 36px;
+  gap: var(--space-8);
+  height: var(--control-height-md);
   padding: 0 14px;
   font-family: var(--font-sans);
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: var(--font-weight-semibold);
   border-radius: var(--radius-md);
   border: var(--border-width) solid transparent;
   cursor: pointer;
   text-decoration: none;
   box-sizing: border-box;
-  transition: all 0.15s ease;
+  transition:
+    background-color var(--duration-fast) var(--ease-default),
+    border-color var(--duration-fast) var(--ease-default),
+    color var(--duration-fast) var(--ease-default);
   user-select: none;
 }
 
 .btn-primary {
   background-color: var(--accent-primary);
-  color: #ffffff;
+  color: var(--text-on-accent);
 }
 
 .btn-primary:hover {
@@ -39,7 +42,7 @@
 }
 
 .btn-secondary:hover {
-  background-color: #e2e8f0;
+  background-color: var(--surface-strong);
 }
 
 .btn-outline {
@@ -49,47 +52,47 @@
 }
 
 .btn-outline:hover {
-  background-color: #f8fafc;
+  background-color: var(--surface-muted);
   border-color: var(--border-subtle);
 }
 
 /* Action that cannot be undone, for example delete */
 .btn-danger {
   background-color: var(--status-critical);
-  color: #ffffff;
+  color: var(--text-on-accent);
 }
 
 .btn-danger:hover {
-  background-color: #b91c1c;
+  background-color: var(--status-critical-strong);
 }
 
 /* Action that keeps work, for example save */
 .btn-success {
   background-color: var(--status-completed);
-  color: #ffffff;
+  color: var(--text-on-accent);
 }
 
 .btn-success:hover {
-  background-color: #15803d;
+  background-color: var(--status-completed-strong);
 }
 
 /* Muted red text (SS-248): 4.67:1 on white, 4.76:1 on hover background */
 .btn-danger-outline {
   background-color: var(--surface-main);
-  color: #c0504d;
-  border-color: #fecaca;
+  color: var(--status-critical-muted);
+  border-color: var(--status-critical-border);
 }
 
 .btn-danger-outline:hover {
-  background-color: #fef2f2;
-  color: #b8483f;
+  background-color: var(--status-critical-subtle);
+  color: var(--status-critical-muted-hover);
 }
 
 /* On/off switch: checkbox with role="switch", label text next to it (SS-248) */
 .switch-label {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-8);
   font-size: var(--text-sm);
   color: var(--text-body);
   cursor: pointer;
@@ -99,26 +102,26 @@
   appearance: none;
   position: relative;
   flex-shrink: 0;
-  width: 34px;
-  height: 20px;
+  width: var(--switch-width);
+  height: var(--switch-height);
   margin: 0;
-  border-radius: 10px;
-  /* Off track: 3.16:1 on white, so control edge stays visible */
-  background-color: #8392a8;
+  border-radius: var(--radius-full);
+  /* Off track: 4.8:1 on white, so control edge stays visible */
+  background-color: var(--control-track-off);
   cursor: pointer;
-  transition: background-color 0.15s ease;
+  transition: background-color var(--duration-fast) var(--ease-default);
 }
 
 .switch::before {
   content: "";
   position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background-color: #ffffff;
-  transition: transform 0.15s ease;
+  top: var(--space-2);
+  left: var(--space-2);
+  width: var(--switch-thumb-size);
+  height: var(--switch-thumb-size);
+  border-radius: var(--radius-full);
+  background-color: var(--surface-main);
+  transition: transform var(--duration-fast) var(--ease-default);
 }
 
 .switch:checked {
@@ -126,7 +129,9 @@
 }
 
 .switch:checked::before {
-  transform: translateX(14px);
+  transform: translateX(
+    calc(var(--switch-width) - var(--switch-thumb-size) - 2 * var(--space-2))
+  );
 }
 
 .switch:focus-visible {
@@ -135,7 +140,7 @@
 }
 
 .switch:disabled {
-  opacity: 0.5;
+  opacity: var(--opacity-disabled);
   cursor: not-allowed;
 }
 
@@ -147,46 +152,46 @@
 }
 
 .btn:disabled {
-  opacity: 0.5;
+  opacity: var(--opacity-disabled);
   cursor: not-allowed;
 }
 
 .btn-sm {
-  height: 28px;
-  padding: 0 10px;
-  font-size: 12px;
+  height: var(--control-height-sm);
+  padding: 0 var(--space-10);
+  font-size: var(--text-xs);
 }
 
 /* Input Fields */
 .input-group {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-6);
 }
 
 .input-label {
-  font-size: 11px;
-  font-weight: 600;
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold);
   color: var(--text-muted);
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: var(--letter-spacing-caps);
 }
 
 .form-input {
-  height: 36px;
-  padding: 0 12px;
+  height: var(--control-height-md);
+  padding: 0 var(--space-12);
   font-family: var(--font-sans);
   font-size: var(--text-sm);
   color: var(--text-title);
-  background-color: #ffffff;
+  background-color: var(--surface-main);
   border: var(--border-width) solid var(--border-color);
   border-radius: var(--radius-md);
   box-sizing: border-box;
   /* Only colors: "all" also animates width and height, so resizing a
      textarea lags behind mouse pointer. */
   transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
+    border-color var(--duration-fast) var(--ease-default),
+    box-shadow var(--duration-fast) var(--ease-default);
 }
 
 .form-input:focus {

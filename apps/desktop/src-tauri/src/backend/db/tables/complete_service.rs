@@ -647,6 +647,7 @@ pub(crate) fn sql<T>(result: rusqlite::Result<T>) -> Result<T, String> {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::backend::db::service_migration::refreeze_assembly_prices;
 
   /// In-memory database with real schema and test data: services 1 to 5 are
   /// published, each with v1 (rows 6 to 10).
@@ -867,6 +868,63 @@ mod tests {
     assert!((frozen - 24.99).abs() < PRICE_EPSILON);
     assert!((final_price - 99.97).abs() < PRICE_EPSILON);
     assert!(!one(&connection, id).has_unpublished_changes);
+  }
+
+  /// SS-210: a version frozen before calculated assembly prices (kit at $0)
+  /// gets calculated price at upgrade, and its service has no unpublished
+  /// changes. A second start changes nothing.
+  #[test]
+  fn upgrade_refreezes_old_zero_assembly_line() {
+    let connection = seeded();
+    connection
+      .execute("UPDATE assembly SET price = NULL WHERE id = 6", ())
+      .unwrap();
+    let service = Service {
+      name: "Wiper service".into(),
+      ..Default::default()
+    };
+    let id = create(
+      &connection,
+      CompleteServiceInput {
+        service,
+        labours: vec![line(6, 1)],
+        items: vec![],
+        assemblies: vec![line(6, 2)],
+      },
+    )
+    .unwrap();
+    let version = publish(&connection, id).unwrap().unwrap();
+    // As old freeze stored it: kit at 0, final price = labour only.
+    connection
+      .execute_batch(&format!(
+        "UPDATE junc_service_assembly SET unit_price = 0 WHERE service_id = {version};
+         UPDATE service SET price = 49.99 WHERE id = {version};"
+      ))
+      .unwrap();
+    assert!(one(&connection, id).has_unpublished_changes);
+
+    assert_eq!(refreeze_assembly_prices(&connection).unwrap(), 1);
+    let frozen = |connection: &Connection| -> (f64, f64) {
+      connection
+        .query_row(
+          "SELECT line.unit_price, service.price
+           FROM junc_service_assembly AS line JOIN service ON service.id = line.service_id
+           WHERE line.service_id = ?1",
+          (version,),
+          |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap()
+    };
+    let (unit_price, final_price) = frozen(&connection);
+    assert!((unit_price - 24.99).abs() < PRICE_EPSILON);
+    assert!((final_price - 99.97).abs() < PRICE_EPSILON);
+    assert!(!one(&connection, id).has_unpublished_changes);
+
+    connection
+      .execute("UPDATE item SET price = 30.0 WHERE id = 11", ())
+      .unwrap();
+    assert_eq!(refreeze_assembly_prices(&connection).unwrap(), 0);
+    assert_eq!(frozen(&connection), (unit_price, final_price));
   }
 
   #[test]

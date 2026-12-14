@@ -31,6 +31,9 @@ pub(crate) fn prepare(conn: &Connection) -> rusqlite::Result<()> {
   super::po_migration::rename_received_status(conn)?;
   super::po_migration::add_line_columns(conn)?;
   super::vendor_migration::migrate_vendors(conn)?;
+
+  // SS-210: once, versions frozen with $0 assemblies.
+  super::service_migration::refreeze_assembly_prices(conn)?;
   Ok(())
 }
 

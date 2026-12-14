@@ -106,39 +106,10 @@ define_table_crud! {
     name: String,
   }
 
-  pub struct Tag {
-    name: Option<String>
-  }
-
   pub struct TaxClass {
     class: String,
     amount: i64,
   }
-
-  // Link tables (SS-253). A link with 2 ids is unique: a second row with the
-  // same 2 ids is refused. Tag links can have a NULL id, and the UNIQUE rule
-  // does not check a row with NULL, so those rows can repeat.
-
-  pub struct JuncAssemblyTag {
-    tag_id: Option<i64>,
-    assembly_id: Option<i64>,
-  }
-
-  pub struct JuncLabourTag {
-    tag_id: Option<i64>,
-    labour_id: Option<i64>,
-  }
-
-  pub struct JuncItemBoxTag {
-    tag_id: Option<i64>,
-    item_box_id: Option<i64>,
-  }
-
-  pub struct JuncItemTag {
-    tag_id: Option<i64>,
-    item_id: Option<i64>,
-  }
-
 }
 
 pub use no_delete::{Assembly, Item, ItemBox, Vendor};
@@ -202,12 +173,13 @@ pub mod no_delete {
 }
 
 /// Tables that the frontend can only read: `lib.rs` registers only their
-/// `read_` and `read_one_` commands. Writes skip rules of other commands:
-/// stock and the "Fini" lock of service orders (`complete_service_order.rs`),
-/// frozen lines of published service versions (`complete_service.rs`), status
-/// rules and stock of purchase orders (`complete_purchase_order.rs`), vendor
-/// links (`vendor_links.rs`), and the schema version. Backend code can use the
-/// helpers (`insert`, `update`).
+/// `read_` and `read_one_` commands, or none for tags (`read_tags` reads them).
+/// Writes skip rules of other commands: stock and the "Fini" lock of service
+/// orders (`complete_service_order.rs`), frozen lines of published service
+/// versions (`complete_service.rs`), status rules and stock of purchase orders
+/// (`complete_purchase_order.rs`), vendor links (`vendor_links.rs`), tag names
+/// and unused tags (`tags.rs`), and the schema version. Backend code can use
+/// the helpers (`insert`, `update`).
 pub mod read_only {
   // The macro also makes create, update and delete commands. No code uses them.
   #![allow(dead_code)]
@@ -317,6 +289,36 @@ pub mod read_only {
       pub(crate) cost: Option<f64>,
       pub(crate) vendor_sku: Option<String>,
       pub(crate) preferred: bool,
+    }
+
+    /// Tag of items, boxes, labour and assemblies (SS-262). Only `set_tags`
+    /// writes tags and their links (`tags.rs`).
+    pub struct Tag {
+      name: Option<String>
+    }
+
+    // Link tables (SS-253). A link with 2 ids is unique: a second row with the
+    // same 2 ids is refused. Tag links can have a NULL id, and the UNIQUE rule
+    // does not check a row with NULL, so those rows can repeat.
+
+    pub struct JuncAssemblyTag {
+      tag_id: Option<i64>,
+      assembly_id: Option<i64>,
+    }
+
+    pub struct JuncLabourTag {
+      tag_id: Option<i64>,
+      labour_id: Option<i64>,
+    }
+
+    pub struct JuncItemBoxTag {
+      tag_id: Option<i64>,
+      item_box_id: Option<i64>,
+    }
+
+    pub struct JuncItemTag {
+      tag_id: Option<i64>,
+      item_id: Option<i64>,
     }
   }
 

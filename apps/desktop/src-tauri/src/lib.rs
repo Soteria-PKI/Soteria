@@ -113,6 +113,8 @@ pub fn run() {
       inventory::change_inventory_type,
       inventory::sku_in_use,
       inventory::inventory_id_by_sku,
+      // SS-265: "New item…" of SO and PO pages.
+      inventory::create_inventory_for_order,
       // SS-259: vendors and receiving.
       vendor_links::set_vendor_links,
       complete_purchase_order::receive_purchase_order,

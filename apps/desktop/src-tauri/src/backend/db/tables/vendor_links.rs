@@ -117,6 +117,39 @@ fn replace(
   Ok(())
 }
 
+/// Adds a link of `owner` to vendor `vendor_id` with `cost`, in transaction
+/// of caller (SS-265). It is preferred when `owner` has no links yet. Same
+/// refusals as `set_vendor_links`, and a vendor that `owner` has a link to.
+pub(crate) fn add_link(
+  connection: &Connection,
+  owner: VendorLinkOwner,
+  vendor_id: i64,
+  cost: Option<f64>,
+) -> Result<(), String> {
+  let (table, link_table, id) = owner.tables();
+  let mut statement = sql(connection.prepare(&format!(
+    "SELECT vendor_id, cost, vendor_sku, preferred FROM {link_table}
+     WHERE {table}_id = ?1"
+  )))?;
+  let rows = sql(statement.query_map((id,), |row| {
+    Ok(VendorLinkInput {
+      vendor_id: row.get(0)?,
+      cost: row.get(1)?,
+      vendor_sku: row.get(2)?,
+      preferred: row.get(3)?,
+    })
+  }))?;
+  let mut links = sql(rows.collect::<rusqlite::Result<Vec<_>>>())?;
+  links.push(VendorLinkInput {
+    vendor_id,
+    cost,
+    vendor_sku: None,
+    preferred: links.is_empty(),
+  });
+  validate(&links)?;
+  replace(connection, owner, &links)
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -275,6 +308,24 @@ mod tests {
     assert!(set(&connection, VendorLinkOwner::Item(9), &[link(2, 1.0, true)]).is_err());
 
     assert_eq!(links(&connection, "junc_item_vendor", "item"), before);
+  }
+
+  #[test]
+  fn added_link_is_preferred_only_when_first() {
+    let connection = database();
+    add_link(&connection, VendorLinkOwner::Item(1), 2, Some(3.0)).unwrap();
+    assert_eq!(
+      links(&connection, "junc_item_vendor", "item"),
+      vec![(1, Some(4.0), None, true), (2, Some(3.0), None, false)]
+    );
+    add_link(&connection, VendorLinkOwner::ItemBox(1), 3, None).unwrap();
+    assert_eq!(
+      links(&connection, "junc_item_box_vendor", "item_box"),
+      vec![(3, None, None, true)]
+    );
+    // Vendor 2 times, and a negative cost.
+    assert!(add_link(&connection, VendorLinkOwner::Item(1), 2, Some(1.0)).is_err());
+    assert!(add_link(&connection, VendorLinkOwner::Item(1), 3, Some(-1.0)).is_err());
   }
 
   #[test]

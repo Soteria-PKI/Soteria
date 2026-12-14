@@ -2,6 +2,6 @@
 
 export type ServiceOrder = { id: number, dateCreated: string, dateDue: string | null, employeeId: number | null, customerId: number | null, notesReceipt: string | null, notesInternal: string | null, 
 /**
- * See `so_status`: 1 En attente, 2 En cours, 3 Fini.
+ * See `so_status`: 1 En attente, 2 En cours, 3 Fini, 4 Archivé.
  */
 statusId: number, };

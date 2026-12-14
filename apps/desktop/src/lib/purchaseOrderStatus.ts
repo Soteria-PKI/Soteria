@@ -23,12 +23,15 @@ export const statusName = (
 const statusVariant: Record<string, string> = {
   Pending: "awaiting",
   "In Transit": "progress",
-  Received: "completed",
+  Finished: "completed",
 };
 
 export const statusVariantOf = (status: string | null | undefined) =>
   status ? statusVariant[status] : undefined;
 
-// Only Pending orders have editable fields and lines. The status itself can
-// be changed whatever the current status is.
+// Only Pending orders have editable fields and lines. A Pending or In Transit
+// order can change its status; only a receipt sets Finished, and a Finished
+// order can no longer change (SS-259).
 export const EDITABLE_STATUS = "Pending";
+export const IN_TRANSIT_STATUS = "In Transit";
+export const FINISHED_STATUS = "Finished";

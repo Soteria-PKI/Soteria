@@ -10,7 +10,13 @@
   // value, e.g. cells={{ contents: contentsCell }}
   // rowClass (optional) gives each row a CSS class, e.g. a row-status-* tint
   // widths (optional) sets the width of chosen columns, e.g. { status: "150px" }
+  // search + searchFields (optional) keep only rows that match (fuzzy search)
+  // error (optional) shows a Banner alone in rows when no row is left
+  // emptyText (optional) replaces "Nothing to see here!", e.g. "Loading…"
   import type { Snippet } from "svelte";
+  import Banner from "$lib/components/Banner.svelte";
+  import { fuzzyMatch, type SearchField } from "$lib/fuzzy";
+  import { rowClick, rowKey } from "$lib/rowLink";
 
   let {
     items,
@@ -20,6 +26,10 @@
     cells = {},
     rowClass,
     widths = {},
+    search = "",
+    searchFields,
+    error,
+    emptyText = "Nothing to see here!",
   }: {
     items: I[];
     filter: F[] | F;
@@ -28,6 +38,10 @@
     cells?: Partial<Record<string, Snippet<[I]>>>;
     rowClass?: (item: I) => string | undefined;
     widths?: Partial<Record<string, string>>;
+    search?: string;
+    searchFields?: (item: I) => SearchField[];
+    error?: string | null;
+    emptyText?: string;
   } = $props();
 
   let properties: string[] = $derived(
@@ -35,9 +49,12 @@
   );
   let filteredItems: I[] = $derived.by(() => {
     const filters = Array.isArray(filter) ? filter : [filter];
+    const found = searchFields
+      ? items.filter((item) => fuzzyMatch(search, searchFields(item)))
+      : items;
     return filters.reduce<I[]>(
       (acc, f) => acc.filter(f.filteredCondition),
-      items,
+      found,
     );
   });
 
@@ -69,7 +86,12 @@
 
       <tbody>
         {#each filteredItems as item (item.id)}
-          <tr class={rowClass?.(item) ?? ""}>
+          <tr
+            class={[rowClass?.(item), { "row-clickable": href }]}
+            tabindex={href ? 0 : undefined}
+            onclick={(e) => href && rowClick(e, href(item))}
+            onkeydown={(e) => href && rowKey(e, href(item))}
+          >
             {#each properties as property, i}
               {@const value = valueOf(item, property)}
               {@const cell = cells[property]}
@@ -99,8 +121,12 @@
           </tr>
         {:else}
           <tr>
-            <td colspan={columnCount} class="cell-sub-text">
-              Nothing to see here!
+            <td colspan={columnCount} class="list-message">
+              {#if error}
+                <Banner tone="error">{error}</Banner>
+              {:else}
+                <p class="empty-state">{emptyText}</p>
+              {/if}
             </td>
           </tr>
         {/each}
@@ -110,28 +136,19 @@
 </div>
 
 <style>
-  /* Same layout as the purchase order list: centered, no horizontal scroll */
+  /* Same layout as purchase order list: full width, no horizontal scroll */
   .list-results {
-    width: calc(100% - 32px);
-    max-width: 1100px;
-    margin: 24px auto;
+    margin: var(--layout-page-padding) var(--layout-page-gutter);
     box-sizing: border-box;
   }
-  .list-results :global(.table-scroll-wrap) {
-    overflow-x: hidden;
+  /* Banner and empty text wrap; padding keeps Banner off row edges */
+  .list-results .list-message {
+    padding: var(--space-12);
+    white-space: normal;
   }
-  .list-results :global(.data-table) {
-    table-layout: fixed;
-  }
-  .list-results :global(.data-table th),
-  .list-results :global(.data-table td) {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  /* Delete button column, same width as the PO page's Remove column */
+  /* Delete button column, same width as PO page's remove column */
   .list-action {
-    width: 84px;
+    width: var(--table-col-narrow-width);
     text-align: right;
   }
 </style>

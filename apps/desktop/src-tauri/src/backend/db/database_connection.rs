@@ -3,19 +3,37 @@ use std::path::Path;
 
 /// Handles the database connection for the backend.
 pub fn connect_database(database_path: &Path) -> Result<(), String> {
-  const SCHEMA: &str = include_str!("../../../../db/soteria-schema.sql");
   const TEST_DATA: &str = include_str!("../../../../db/data_test.sql");
 
   let conn: Connection = Connection::open(database_path).map_err(|e| e.to_string())?;
-  conn.execute_batch(SCHEMA).map_err(|e| e.to_string())?;
-  move_service_order_links(&conn).map_err(|e| e.to_string())?;
-  add_service_order_status(&conn).map_err(|e| e.to_string())?;
-  super::po_migration::migrate_purchase_orders(&conn).map_err(|e| e.to_string())?;
+  prepare(&conn).map_err(|e| e.to_string())?;
 
   let command = conn.execute("SELECT version FROM sale WHERE id = 1", ());
   if command.is_err() {
     let _ = conn.execute_batch(TEST_DATA);
   }
+  Ok(())
+}
+
+/// Runs the schema, then each migration in order. A new database and an old
+/// one end with the same tables and column order.
+pub(crate) fn prepare(conn: &Connection) -> rusqlite::Result<()> {
+  conn.execute_batch(include_str!("../../../../db/soteria-schema.sql"))?;
+  move_service_order_links(conn)?;
+  add_service_order_status(conn)?;
+  super::po_migration::migrate_purchase_orders(conn)?;
+  super::service_migration::migrate_services(conn)?;
+  super::appointment_migration::migrate_appointments(conn)?;
+  super::junction_migration::migrate_junctions(conn)?;
+  super::inventory_migration::migrate_inventory(conn)?;
+
+  // SS-259: vendors and receiving.
+  super::po_migration::rename_received_status(conn)?;
+  super::po_migration::add_line_columns(conn)?;
+  super::vendor_migration::migrate_vendors(conn)?;
+
+  // SS-210: once, versions frozen with $0 assemblies.
+  super::service_migration::refreeze_assembly_prices(conn)?;
   Ok(())
 }
 
@@ -199,7 +217,7 @@ mod tests {
       .execute_batch(
         "INSERT INTO service_order (id, date_created) VALUES (1, '2026-01-01');
          INSERT INTO item (id, name) VALUES (1, 'Item');
-         INSERT INTO junc_service_order_item VALUES (1, 1, 2);",
+         INSERT INTO junc_service_order_item (service_order_id, item_id, quantity) VALUES (1, 1, 2);",
       )
       .unwrap();
 
@@ -225,5 +243,59 @@ mod tests {
       })
       .unwrap();
     assert_eq!(lines, 1);
+    // Schema runs twice above; its seed adds no second row (SS-253).
+    let versions: i64 = conn
+      .query_row("SELECT COUNT(*) FROM database_version", (), |r| r.get(0))
+      .unwrap();
+    assert_eq!(versions, 1);
+  }
+
+  /// SS-258: recipe items that an old "En cours" or "Fini" assembly line took
+  /// count as kits built and then taken by that line. Upgrade moves no stock
+  /// and changes no row; a later return gives back kits.
+  #[test]
+  fn keeps_rows_and_stock_of_old_assembly_lines() {
+    let conn = Connection::open_in_memory().unwrap();
+    prepare(&conn).unwrap();
+    // Item 1 at 6 after order 1 ("En cours") took 2 kits x 2 items.
+    conn
+      .execute_batch(
+        "INSERT INTO item (id, name, quantity) VALUES (1, 'Pad', 6);
+         INSERT INTO assembly (id, name, quantity) VALUES (1, 'Kit', 3);
+         INSERT INTO junc_assembly_item (assembly_id, item_id, quantity) VALUES (1, 1, 2);
+         INSERT INTO service_order (id, date_created, status_id) VALUES
+           (1, '2026-01-01', 2), (2, '2026-01-01', 3);
+         INSERT INTO junc_service_order_assembly (service_order_id, assembly_id, quantity)
+           VALUES (1, 1, 2), (2, 1, 1);",
+      )
+      .unwrap();
+    let state = |conn: &Connection| -> (i64, i64, Vec<(i64, i64, i64)>) {
+      let item = conn
+        .query_row("SELECT quantity FROM item WHERE id = 1", (), |r| r.get(0))
+        .unwrap();
+      let kits = conn
+        .query_row("SELECT quantity FROM assembly WHERE id = 1", (), |r| {
+          r.get(0)
+        })
+        .unwrap();
+      let mut statement = conn
+        .prepare(
+          "SELECT service_order_id, assembly_id, quantity
+           FROM junc_service_order_assembly ORDER BY id",
+        )
+        .unwrap();
+      let lines = statement
+        .query_map((), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap();
+      (item, kits, lines)
+    };
+    let before = state(&conn);
+
+    prepare(&conn).unwrap();
+    prepare(&conn).unwrap();
+    assert_eq!(state(&conn), before);
+    assert_eq!(before, (6, 3, vec![(1, 1, 2), (2, 1, 1)]));
   }
 }

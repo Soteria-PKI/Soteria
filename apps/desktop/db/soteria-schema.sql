@@ -60,7 +60,11 @@ CREATE TABLE IF NOT EXISTS  tax_class (
 ---------------------------------------------------
 ---                  assembly                   ---
 ---------------------------------------------------
-CREATE TABLE IF NOT EXISTS  assembly ( 
+-- price empty = calculated from items (complete_assembly.rs). quantity and
+-- low_stock_at are last, also on item and item_box: inventory_migration.rs
+-- adds them to an old database with ADD COLUMN, and CRUD macro reads columns
+-- by position. Empty low_stock_at = no threshold.
+CREATE TABLE IF NOT EXISTS  assembly (
 	id                   INTEGER PRIMARY KEY  ,
 	sku                  TEXT     ,
 	name                 TEXT NOT NULL    ,
@@ -68,6 +72,8 @@ CREATE TABLE IF NOT EXISTS  assembly (
 	price                DECIMAL(256)     ,
 	discount_id          INT     ,
 	tax_class_id         INT     ,
+	quantity             INT     ,
+	low_stock_at         INT     ,
 	FOREIGN KEY ( discount_id ) REFERENCES discount( id )  ,
 	FOREIGN KEY ( tax_class_id ) REFERENCES tax_class( id )  
  );
@@ -76,6 +82,7 @@ CREATE TABLE IF NOT EXISTS  assembly (
 ---                junc_assembly_tag                 ---
 ---------------------------------------------------
 CREATE TABLE IF NOT EXISTS  junc_assembly_tag ( 
+	id                   INTEGER PRIMARY KEY  ,
 	tag_id                    INT     ,
 	assembly_id               INT     ,
 	CONSTRAINT pk_assembly_tag UNIQUE ( tag_id, assembly_id ),
@@ -103,6 +110,7 @@ CREATE TABLE IF NOT EXISTS  labour (
 ---                 junc_labour_tag                  ---
 ---------------------------------------------------
 CREATE TABLE IF NOT EXISTS  junc_labour_tag ( 
+	id                   INTEGER PRIMARY KEY  ,
 	tag_id                   INT     ,
 	labour_id                INT     ,
 	CONSTRAINT pk_labour_tag UNIQUE ( tag_id, labour_id ),
@@ -130,10 +138,9 @@ CREATE TABLE IF NOT EXISTS  item (
 	quantity             INT     ,
 	discount_id          INT     ,
 	tax_class_id         INTEGER   ,
-	vendor_id            INT     ,
+	low_stock_at         INT     ,
 	FOREIGN KEY ( discount_id ) REFERENCES discount( id )  ,
-	FOREIGN KEY ( vendor_id ) REFERENCES vendor( id )  ,
-	FOREIGN KEY ( tax_class_id ) REFERENCES tax_class( id )  
+	FOREIGN KEY ( tax_class_id ) REFERENCES tax_class( id )
  );
 
 ---------------------------------------------------
@@ -150,9 +157,8 @@ CREATE TABLE IF NOT EXISTS  item_box (
 	contained_quantity   INT     ,
 	discount_id          INT     ,
 	tax_class_id         INTEGER   ,
-	vendor_id            INT     ,
+	low_stock_at         INT     ,
 	FOREIGN KEY ( discount_id ) REFERENCES discount( id )  ,
-	FOREIGN KEY ( vendor_id ) REFERENCES vendor( id )  ,
 	FOREIGN KEY ( tax_class_id ) REFERENCES tax_class( id )  ,
 	FOREIGN KEY ( contained_item_id ) REFERENCES item( id )  
  );
@@ -161,6 +167,7 @@ CREATE TABLE IF NOT EXISTS  item_box (
 ---                   junc_item_box_tag                   ---
 ---------------------------------------------------
 CREATE TABLE IF NOT EXISTS  junc_item_box_tag ( 
+	id                   INTEGER PRIMARY KEY  ,
 	tag_id                   INT     ,
 	item_box_id                   INT     ,
 	CONSTRAINT pk_item_box_tag UNIQUE ( tag_id, item_box_id ),
@@ -172,6 +179,7 @@ CREATE TABLE IF NOT EXISTS  junc_item_box_tag (
 ---                  junc_item_tag                   ---
 ---------------------------------------------------
 CREATE TABLE IF NOT EXISTS  junc_item_tag ( 
+	id                   INTEGER PRIMARY KEY  ,
 	tag_id                   INT     ,
 	item_id                  INT     ,
 	CONSTRAINT pk_item_tag UNIQUE ( tag_id, item_id ),
@@ -183,10 +191,11 @@ CREATE TABLE IF NOT EXISTS  junc_item_tag (
 ---             junc_assembly_item              ---
 ---------------------------------------------------
 CREATE TABLE IF NOT EXISTS  junc_assembly_item ( 
+	id                   INTEGER PRIMARY KEY  ,
 	assembly_id          INTEGER   ,
 	item_id              INTEGER   ,
 	quantity             INTEGER   ,
-	CONSTRAINT pk_junc_assembly_item PRIMARY KEY ( assembly_id, item_id ),
+	CONSTRAINT pk_junc_assembly_item UNIQUE ( assembly_id, item_id ),
 	FOREIGN KEY ( assembly_id ) REFERENCES assembly( id )  ,
 	FOREIGN KEY ( item_id ) REFERENCES item( id )  
  );
@@ -200,11 +209,12 @@ CREATE TABLE IF NOT EXISTS  po_status (
  );
 
 -- Backend and PO page rely on these ids, so schema creates them (not test
--- data): an existing database never loads test data again.
+-- data): an existing database never loads test data again. Row 3 was
+-- 'Received' before SS-259 (po_migration.rs renames it).
 INSERT OR IGNORE INTO po_status (id, name) VALUES
 (1, 'Pending'),
 (2, 'In Transit'),
-(3, 'Received');
+(3, 'Finished');
 
 ---------------------------------------------------
 ---               purchase_order                ---
@@ -225,10 +235,13 @@ CREATE TABLE IF NOT EXISTS  purchase_order (
 ---          junc_purchase_order_item           ---
 ---------------------------------------------------
 CREATE TABLE IF NOT EXISTS  junc_purchase_order_item (
+	id                   INTEGER PRIMARY KEY  ,
 	purchase_order_id    INTEGER NOT NULL   ,
 	item_id              INTEGER NOT NULL   ,
 	quantity             INTEGER NOT NULL DEFAULT 1   ,
-	CONSTRAINT pk_junc_purchase_order_item PRIMARY KEY ( purchase_order_id, item_id ),
+	cost                 REAL     ,
+	received_quantity    INTEGER     ,
+	CONSTRAINT pk_junc_purchase_order_item UNIQUE ( purchase_order_id, item_id ),
 	FOREIGN KEY ( purchase_order_id ) REFERENCES purchase_order( id ) ON DELETE CASCADE  ,
 	FOREIGN KEY ( item_id ) REFERENCES item( id )
  );
@@ -237,13 +250,50 @@ CREATE TABLE IF NOT EXISTS  junc_purchase_order_item (
 ---        junc_purchase_order_item_box         ---
 ---------------------------------------------------
 CREATE TABLE IF NOT EXISTS  junc_purchase_order_item_box (
+	id                   INTEGER PRIMARY KEY  ,
 	purchase_order_id    INTEGER NOT NULL   ,
 	item_box_id          INTEGER NOT NULL   ,
 	quantity             INTEGER NOT NULL DEFAULT 1   ,
-	CONSTRAINT pk_junc_purchase_order_item_box PRIMARY KEY ( purchase_order_id, item_box_id ),
+	cost                 REAL     ,
+	received_quantity    INTEGER     ,
+	CONSTRAINT pk_junc_purchase_order_item_box UNIQUE ( purchase_order_id, item_box_id ),
 	FOREIGN KEY ( purchase_order_id ) REFERENCES purchase_order( id ) ON DELETE CASCADE  ,
 	FOREIGN KEY ( item_box_id ) REFERENCES item_box( id )
  );
+
+---------------------------------------------------
+---     junc_item_vendor, junc_item_box_vendor      ---
+---------------------------------------------------
+-- Vendor links (SS-259): a vendor, its cost and SKU for an item or a box.
+-- One link for each vendor; at most one preferred link (partial index).
+-- Only set_vendor_links (vendor_links.rs) writes them.
+CREATE TABLE IF NOT EXISTS  junc_item_vendor (
+	id                   INTEGER PRIMARY KEY  ,
+	item_id              INTEGER NOT NULL   ,
+	vendor_id            INTEGER NOT NULL   ,
+	cost                 REAL     ,
+	vendor_sku           TEXT     ,
+	preferred            INTEGER NOT NULL DEFAULT 0   ,
+	CONSTRAINT pk_junc_item_vendor UNIQUE ( item_id, vendor_id ),
+	FOREIGN KEY ( item_id ) REFERENCES item( id )  ,
+	FOREIGN KEY ( vendor_id ) REFERENCES vendor( id )
+ );
+CREATE UNIQUE INDEX IF NOT EXISTS one_preferred_item_vendor
+	ON junc_item_vendor ( item_id ) WHERE preferred = 1;
+
+CREATE TABLE IF NOT EXISTS  junc_item_box_vendor (
+	id                   INTEGER PRIMARY KEY  ,
+	item_box_id          INTEGER NOT NULL   ,
+	vendor_id            INTEGER NOT NULL   ,
+	cost                 REAL     ,
+	vendor_sku           TEXT     ,
+	preferred            INTEGER NOT NULL DEFAULT 0   ,
+	CONSTRAINT pk_junc_item_box_vendor UNIQUE ( item_box_id, vendor_id ),
+	FOREIGN KEY ( item_box_id ) REFERENCES item_box( id )  ,
+	FOREIGN KEY ( vendor_id ) REFERENCES vendor( id )
+ );
+CREATE UNIQUE INDEX IF NOT EXISTS one_preferred_item_box_vendor
+	ON junc_item_box_vendor ( item_box_id ) WHERE preferred = 1;
 
 ---------------------------------------------------
 ---                    sale                     ---
@@ -269,22 +319,87 @@ CREATE TABLE IF NOT EXISTS  sale (
  );
 
 ---------------------------------------------------
+---               service_status                ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  service_status (
+	id                   INTEGER PRIMARY KEY  ,
+	name                 TEXT NOT NULL UNIQUE
+ );
+
+-- Backend relies on these ids. 1 to 3 are states of a working copy. 4 marks a
+-- frozen version (a copy made by publish), never edited after.
+INSERT OR IGNORE INTO service_status (id, name) VALUES
+(1, 'draft'),
+(2, 'published'),
+(3, 'archived'),
+(4, 'version');
+
+---------------------------------------------------
 ---                   service                   ---
 ---------------------------------------------------
-CREATE TABLE IF NOT EXISTS  service ( 
+-- A row is a working copy (version_of empty) or a frozen version of one
+-- (status 4, version_of and version_number set). price is the manual price of
+-- a working copy, or the final price of a version.
+CREATE TABLE IF NOT EXISTS  service (
 	id                   INTEGER PRIMARY KEY  ,
 	name                 TEXT NOT NULL    ,
 	description          TEXT     ,
 	category_id          INT     ,
 	employee_id          INT     ,
-	item_id              INT     ,
-	assembly_id          INT     ,
-	labour_id            INT     ,
+	status_id            INTEGER NOT NULL DEFAULT 1   ,
+	price                REAL     ,
+	notes_internal       TEXT     ,
+	version_of           INTEGER   ,
+	version_number       INTEGER   ,
+	published_on         DATE     ,
 	FOREIGN KEY ( category_id ) REFERENCES category( id )  ,
 	FOREIGN KEY ( employee_id ) REFERENCES employee( id )  ,
-	FOREIGN KEY ( item_id ) REFERENCES item( id )  ,
-	FOREIGN KEY ( assembly_id ) REFERENCES assembly( id )  ,
-	FOREIGN KEY ( labour_id ) REFERENCES labour( id )  
+	FOREIGN KEY ( status_id ) REFERENCES service_status( id )  ,
+	FOREIGN KEY ( version_of ) REFERENCES service( id )
+ );
+
+---------------------------------------------------
+---            junc_service_labour              ---
+---------------------------------------------------
+-- unit_price is empty on a working copy and frozen on a version. Same for the
+-- item and assembly lines below.
+CREATE TABLE IF NOT EXISTS  junc_service_labour (
+	id                   INTEGER PRIMARY KEY  ,
+	service_id           INTEGER NOT NULL   ,
+	labour_id            INTEGER NOT NULL   ,
+	quantity             INTEGER NOT NULL DEFAULT 1   ,
+	unit_price           REAL     ,
+	CONSTRAINT pk_junc_service_labour UNIQUE ( service_id, labour_id ),
+	FOREIGN KEY ( service_id ) REFERENCES service( id ) ON DELETE CASCADE  ,
+	FOREIGN KEY ( labour_id ) REFERENCES labour( id )
+ );
+
+---------------------------------------------------
+---             junc_service_item               ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  junc_service_item (
+	id                   INTEGER PRIMARY KEY  ,
+	service_id           INTEGER NOT NULL   ,
+	item_id              INTEGER NOT NULL   ,
+	quantity             INTEGER NOT NULL DEFAULT 1   ,
+	unit_price           REAL     ,
+	CONSTRAINT pk_junc_service_item UNIQUE ( service_id, item_id ),
+	FOREIGN KEY ( service_id ) REFERENCES service( id ) ON DELETE CASCADE  ,
+	FOREIGN KEY ( item_id ) REFERENCES item( id )
+ );
+
+---------------------------------------------------
+---           junc_service_assembly             ---
+---------------------------------------------------
+CREATE TABLE IF NOT EXISTS  junc_service_assembly (
+	id                   INTEGER PRIMARY KEY  ,
+	service_id           INTEGER NOT NULL   ,
+	assembly_id          INTEGER NOT NULL   ,
+	quantity             INTEGER NOT NULL DEFAULT 1   ,
+	unit_price           REAL     ,
+	CONSTRAINT pk_junc_service_assembly UNIQUE ( service_id, assembly_id ),
+	FOREIGN KEY ( service_id ) REFERENCES service( id ) ON DELETE CASCADE  ,
+	FOREIGN KEY ( assembly_id ) REFERENCES assembly( id )
  );
 
 ---------------------------------------------------
@@ -298,9 +413,17 @@ CREATE TABLE IF NOT EXISTS  appointment (
 	approved             NUMERIC NOT NULL DEFAULT FALSE   ,
 	service_id           INTEGER   ,
 	customer_id          INTEGER   ,
+	time_occurring       TEXT NOT NULL    ,
+	service_order_id     INTEGER   ,
 	FOREIGN KEY ( customer_id ) REFERENCES customer( id )  ,
-	FOREIGN KEY ( service_id ) REFERENCES service( id )  
+	FOREIGN KEY ( service_id ) REFERENCES service( id )  ,
+	FOREIGN KEY ( service_order_id ) REFERENCES service_order( id )
  );
+
+-- time_occurring is HH:MM (24 h). Each appointment gets at most one service
+-- order, made when Appointments page loads. A unique index on
+-- service_order_id keeps that rule; appointment_migration.rs creates it, so it
+-- also works on an old database where this column does not exist yet.
 
 ---------------------------------------------------
 ---                  so_status                  ---
@@ -313,10 +436,12 @@ CREATE TABLE IF NOT EXISTS  so_status (
 -- The backend relies on these ids (1 = waiting, 2 = in progress: stock taken,
 -- 3 = finished: stock taken and the order locked), so they are created here
 -- rather than in the test data.
+-- 4 = archived: no stock, hidden from list (SS-248).
 INSERT OR IGNORE INTO so_status (id, name) VALUES
 (1, 'En attente'),
 (2, 'En cours'),
-(3, 'Fini');
+(3, 'Fini'),
+(4, 'Archivé');
 
 ---------------------------------------------------
 ---                service_order                ---
@@ -339,10 +464,11 @@ CREATE TABLE IF NOT EXISTS  service_order (
 ---          junc_service_order_item            ---
 ---------------------------------------------------
 CREATE TABLE IF NOT EXISTS  junc_service_order_item (
+	id                   INTEGER PRIMARY KEY  ,
 	service_order_id     INTEGER NOT NULL   ,
 	item_id              INTEGER NOT NULL   ,
 	quantity             INTEGER NOT NULL DEFAULT 1   ,
-	CONSTRAINT pk_junc_service_order_item PRIMARY KEY ( service_order_id, item_id ),
+	CONSTRAINT pk_junc_service_order_item UNIQUE ( service_order_id, item_id ),
 	FOREIGN KEY ( service_order_id ) REFERENCES service_order( id ) ON DELETE CASCADE  ,
 	FOREIGN KEY ( item_id ) REFERENCES item( id )
  );
@@ -351,9 +477,11 @@ CREATE TABLE IF NOT EXISTS  junc_service_order_item (
 ---          junc_service_order_labour          ---
 ---------------------------------------------------
 CREATE TABLE IF NOT EXISTS  junc_service_order_labour (
+	id                   INTEGER PRIMARY KEY  ,
 	service_order_id     INTEGER NOT NULL   ,
 	labour_id            INTEGER NOT NULL   ,
-	CONSTRAINT pk_junc_service_order_labour PRIMARY KEY ( service_order_id, labour_id ),
+	quantity             INTEGER NOT NULL DEFAULT 1   ,
+	CONSTRAINT pk_junc_service_order_labour UNIQUE ( service_order_id, labour_id ),
 	FOREIGN KEY ( service_order_id ) REFERENCES service_order( id ) ON DELETE CASCADE  ,
 	FOREIGN KEY ( labour_id ) REFERENCES labour( id )
  );
@@ -362,13 +490,20 @@ CREATE TABLE IF NOT EXISTS  junc_service_order_labour (
 ---         junc_service_order_assembly         ---
 ---------------------------------------------------
 CREATE TABLE IF NOT EXISTS  junc_service_order_assembly (
+	id                   INTEGER PRIMARY KEY  ,
 	service_order_id     INTEGER NOT NULL   ,
 	assembly_id          INTEGER NOT NULL   ,
 	quantity             INTEGER NOT NULL DEFAULT 1   ,
-	CONSTRAINT pk_junc_service_order_assembly PRIMARY KEY ( service_order_id, assembly_id ),
+	CONSTRAINT pk_junc_service_order_assembly UNIQUE ( service_order_id, assembly_id ),
 	FOREIGN KEY ( service_order_id ) REFERENCES service_order( id ) ON DELETE CASCADE  ,
 	FOREIGN KEY ( assembly_id ) REFERENCES assembly( id )
  );
+
+-- SS-258: a line takes quantity x assembly_id kits from assembly.quantity while
+-- its order holds stock (status 2 or 3), and a return gives back those kits.
+-- A line saved before SS-258 took recipe items instead: those items count as
+-- kits built and then taken, so upgrade moves no stock and changes no row
+-- (test in database_connection.rs).
 
 ---------------------------------------------------
 ---                   account                   ---
@@ -381,7 +516,9 @@ CREATE TABLE IF NOT EXISTS  account (
  );
 
 CREATE TABLE IF NOT EXISTS database_version (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
     version INT NOT NULL
 );
 
-INSERT INTO database_version (version) VALUES (1);
+-- One row only (id 1): schema runs at each start. Migration of SS-253 reduces older databases to one row.
+INSERT INTO database_version (version) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM database_version);

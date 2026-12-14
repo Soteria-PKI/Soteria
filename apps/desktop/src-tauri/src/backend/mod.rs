@@ -1,6 +1,12 @@
 /// Account creation and login.
 pub mod account;
 
+/// Text files saved with a "Save as" dialog (SS-259).
+pub mod save_file;
+
+/// Print dialog for "Save as PDF" (SS-259).
+pub mod print;
+
 /// Database modules.
 pub mod db {
   /// Database connection handling.
@@ -8,6 +14,21 @@ pub mod db {
 
   /// Migration of old purchase order columns.
   pub mod po_migration;
+
+  /// Migration of old service columns, and frozen service versions.
+  pub mod service_migration;
+
+  /// Migration of appointment time, service order link, and labour quantity.
+  pub mod appointment_migration;
+
+  /// Migration of junction tables and database_version to an id column.
+  pub mod junction_migration;
+
+  /// Migration of stock and low-stock threshold columns of the inventory.
+  pub mod inventory_migration;
+
+  /// Vendor links from old `vendor_id` columns of items and boxes (SS-259).
+  pub mod vendor_migration;
 
   /// Table modules.
   pub mod tables {
@@ -22,6 +43,28 @@ pub mod db {
 
     /// Service orders with their item, labour and assembly lines.
     pub mod complete_service_order;
+
+    /// Services with their lines, versions, and calculated prices.
+    pub mod complete_service;
+
+    /// Assemblies with their item lines, calculated and effective prices.
+    pub mod complete_assembly;
+
+    /// Approved appointments and their automatic service orders.
+    pub mod complete_appointment;
+
+    /// Rules shared by items, boxes, labour and assemblies: usage, type
+    /// change, and SKU check.
+    pub mod inventory;
+
+    /// Vendor links of items and boxes, written as a full list (SS-259).
+    pub mod vendor_links;
+
+    /// Items and boxes to order: below zero or low on stock (SS-260).
+    pub mod reorder_list;
+
+    /// Tags of items, boxes, labour and assemblies (SS-262).
+    pub mod tags;
   }
 }
 

@@ -7,10 +7,22 @@
     STATUS_FINISHED,
     STATUS_WAITING,
     loadSoStatuses,
+    neededStock,
     statusName,
     statusVariantOf,
+    takesStock,
   } from "$lib/serviceOrderStatus";
-  import { soNotice } from "$lib/state/serviceOrderNotice.svelte";
+  import { orderBackLink } from "$lib/appointments";
+  import {
+    kitPartsOf,
+    lineNeedsReorder,
+    neededForOrdersKeys,
+  } from "$lib/reorderList";
+  import Banner from "$lib/components/Banner.svelte";
+  import Dialog from "$lib/components/Dialog.svelte";
+  import Icon from "$lib/components/Icon.svelte";
+  import PageHeader from "$lib/components/PageHeader.svelte";
+  import Select, { type SelectOption } from "$lib/components/Select.svelte";
   import type { ServiceOrder } from "$lib/types/ServiceOrder";
   import type { CompleteServiceOrder } from "$lib/types/CompleteServiceOrder";
   import type { CompleteServiceOrderInput } from "$lib/types/CompleteServiceOrderInput";
@@ -21,12 +33,16 @@
   import type { Assembly } from "$lib/types/Assembly";
   import type { Employee } from "$lib/types/Employee";
   import type { Customer } from "$lib/types/Customer";
+  import type { StockCheck } from "$lib/types/StockCheck";
+  import type { StockKind } from "$lib/types/StockKind";
+  import type { ReorderRow } from "$lib/types/ReorderRow";
+  import type { JuncAssemblyItem } from "$lib/types/JuncAssemblyItem";
 
   // /ServiceOrder/Edit?id=<id> edits an existing order;
   // /ServiceOrder/Edit (no id) creates a new one.
 
-  // One item, labour or assembly on the order. `name` and `sku` are only for
-  // display. Labour has no quantity, so its `quantity` is always null.
+  // One item, labour or assembly on the order. `name` and `sku` are only
+  // for display.
   type LineKind = "item" | "labour" | "assembly";
   type Line = {
     kind: LineKind;
@@ -46,7 +62,7 @@
     labour: "Labour",
     assembly: "Assemblies",
   };
-  const hasQuantity = (kind: LineKind) => kind !== "labour";
+  const KINDS: LineKind[] = ["item", "labour", "assembly"];
 
   // Editable copy of the order: the fields on the Figma create/edit screen
   // plus the status. Dates and notes are "" while empty so they can bind to
@@ -89,12 +105,12 @@
       sku: item.sku,
       quantity,
     })),
-    ...c.labours.map(({ labour }) => ({
+    ...c.labours.map(({ labour, quantity }) => ({
       kind: "labour" as const,
       id: labour.id,
       name: labour.name,
       sku: labour.sku,
-      quantity: null,
+      quantity,
     })),
     ...c.assemblies.map(({ assembly, quantity }) => ({
       kind: "assembly" as const,
@@ -118,7 +134,7 @@
 
   // Body of create_complete_service_order / update_complete_service_order.
   const toInput = (id: number, d: Draft): CompleteServiceOrderInput => {
-    const linesOf = (kind: "item" | "assembly") =>
+    const linesOf = (kind: LineKind) =>
       d.lines
         .filter((l) => l.kind === kind)
         .map((l) => ({ id: l.id, quantity: l.quantity ?? 1 }));
@@ -135,7 +151,7 @@
     return {
       serviceOrder,
       items: linesOf("item"),
-      labours: d.lines.filter((l) => l.kind === "labour").map((l) => l.id),
+      labours: linesOf("labour"),
       assemblies: linesOf("assembly"),
     };
   };
@@ -148,7 +164,6 @@
   let error = $state<string | null>(null);
   let saving = $state(false);
   let saveError = $state<string | null>(null);
-  let savedMessage = $state<string | null>(null);
 
   let items = $state<Item[]>([]);
   let labours = $state<Labour[]>([]);
@@ -158,6 +173,8 @@
 
   const idParam = $derived(page.url.searchParams.get("id"));
   const isNew = $derived(idParam === null);
+  // Opened from appointments: back link returns to that view and period.
+  const back = $derived(orderBackLink(page.url.searchParams));
 
   // Status of the saved order (not the one picked in the form). A finished
   // order is read-only.
@@ -170,6 +187,7 @@
 
   async function load(id: number) {
     const token = ++loadToken;
+    dropChecks();
     loading = true;
     error = null;
     try {
@@ -194,11 +212,35 @@
 
   function initNew() {
     ++loadToken; // drop any in-flight load
+    dropChecks();
     complete = blankOrder();
     draft = toDraft(complete);
     resetDates();
     error = null;
     loading = false;
+  }
+
+  // "Reorder" on a line follows "Needed for SO's" rows of reorder list
+  // (SS-260), so it matches that list and banner of service order list.
+  let reorderRows = $state<ReorderRow[]>([]);
+  let kitLinks = $state<JuncAssemblyItem[]>([]);
+  const neededKeys = $derived(neededForOrdersKeys(reorderRows));
+  const kitParts = $derived(kitPartsOf(kitLinks));
+  let reorderToken = 0;
+
+  async function loadReorder() {
+    const token = ++reorderToken;
+    try {
+      const [rows, links] = await Promise.all([
+        invoke<ReorderRow[]>("read_reorder_list"),
+        invoke<JuncAssemblyItem[]>("read_junc_assembly_item"),
+      ]);
+      if (token !== reorderToken) return;
+      reorderRows = rows;
+      kitLinks = links;
+    } catch (e) {
+      console.error(e);
+    }
   }
 
   // Re-runs only when the ?id changes. The body is untracked so the state it
@@ -207,7 +249,7 @@
     const id = idParam;
     untrack(() => {
       saveError = null;
-      savedMessage = null;
+      loadReorder();
       if (id === null) initNew();
       else load(Number(id));
     });
@@ -234,9 +276,24 @@
       .catch((e) => (saveError = String(e)));
   });
 
+  const statusOptions = $derived<SelectOption[]>(
+    statuses.map((s) => ({ value: s.id, label: s.name })),
+  );
+  const employeeOptions = $derived<SelectOption[]>([
+    { value: null, label: "—" },
+    ...employees.map((e) => ({
+      value: e.id,
+      label: `${e.name} (${e.employeeNumber})`,
+    })),
+  ]);
+  const customerOptions = $derived<SelectOption[]>([
+    { value: null, label: "—" },
+    ...customers.map((c) => ({ value: c.id, label: c.name })),
+  ]);
+
   const quantityValid = (q: number | null) =>
     q !== null && Number.isInteger(q) && q >= 1;
-  const lineValid = (l: Line) => !hasQuantity(l.kind) || quantityValid(l.quantity);
+  const lineValid = (l: Line) => quantityValid(l.quantity);
 
   // A date input holding something that isn't a real date (like 06-31) or is
   // out of range reports its value as "", the same as an empty field. So the
@@ -254,8 +311,8 @@
   };
   const MAX_DATE = "9999-12-31";
 
-  // An invalid date counts as a change, so Save/Discard stay visible (Save
-  // disabled) instead of vanishing because the field reads as "".
+  // An invalid date counts as a change, so Cancel has something to discard
+  // while Save stays disabled.
   const dirty = $derived(
     !!complete &&
       !!draft &&
@@ -276,16 +333,13 @@
 
   const lineKey = (kind: LineKind, id: number) => `${kind}:${id}`;
 
-  // Value of the "add" dropdown: "<kind>:<id>", or "".
+  // Value of the "add" picker: "<kind>:<id>", or "".
   let newLine = $state("");
   let newLineQuantity = $state<number | null>(1);
   const newLineKind = $derived(
     newLine ? (newLine.split(":")[0] as LineKind) : null,
   );
-  const canAdd = $derived(
-    !!newLineKind &&
-      (!hasQuantity(newLineKind) || quantityValid(newLineQuantity)),
-  );
+  const canAdd = $derived(!!newLineKind && quantityValid(newLineQuantity));
 
   // An item, labour or assembly already on the order can't be added twice.
   const onOrder = $derived(
@@ -298,20 +352,43 @@
     assembly: assemblies,
   });
 
+  const lineOptions = $derived<SelectOption[]>(
+    KINDS.flatMap((kind) =>
+      options[kind].map((o) => {
+        const key = lineKey(kind, o.id);
+        return {
+          value: key,
+          label: o.name,
+          hint: o.sku?.trim() || undefined,
+          group: GROUP_LABEL[kind],
+          disabled: onOrder.has(key),
+        };
+      }),
+    ),
+  );
+
   function addLine() {
-    if (!draft || !newLineKind || !canAdd) return;
+    if (!draft || !newLineKind || !canAdd || stockBusy) return;
     const kind = newLineKind;
     const id = Number(newLine.split(":")[1]);
     const source = options[kind].find((o) => o.id === id);
-    if (!source || onOrder.has(newLine)) return;
+    if (!source || onOrder.has(newLine) || newLineQuantity === null) return;
 
-    draft.lines.push({
+    const line: Line = {
       kind,
       id,
       name: source.name,
       sku: source.sku,
-      quantity: hasQuantity(kind) ? newLineQuantity : null,
-    });
+      quantity: newLineQuantity,
+    };
+    enqueue([{ line, cause: { kind: "add" } }]);
+  }
+
+  function pushLine(line: Line) {
+    if (!draft || onOrder.has(lineKey(line.kind, line.id))) return;
+    draft.lines.push(line);
+    // Keep table order of a loaded order: items, labour, assemblies.
+    draft.lines.sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
     newLine = "";
     newLineQuantity = 1;
   }
@@ -320,51 +397,251 @@
     draft?.lines.splice(index, 1);
   }
 
-  // ---- Saving -------------------------------------------------------------
+  // ---- Shortage check (SS-258) ----------------------------------------------
 
-  async function create(addAnother: boolean) {
-    if (!draft || !valid) return;
-    saving = true;
-    saveError = null;
-    savedMessage = null;
+  const STOCK_KIND: Partial<Record<LineKind, StockKind>> = {
+    item: "Item",
+    assembly: "Assembly",
+  };
+
+  /**
+   * Why a line gets a check. "add": line is not on draft yet, a check adds
+   * it. "raise" and "status": Cancel sets quantity or draft status back to
+   * `before`.
+   */
+  type Cause =
+    | { kind: "add" }
+    | { kind: "raise"; before: number | null }
+    | { kind: "status"; before: number };
+  type CheckTask = { line: Line; cause: Cause };
+
+  /** A line beyond stock: dialog shows it. */
+  type Shortage = CheckTask & { needed: number; check: StockCheck };
+
+  let shortage = $state<Shortage | null>(null);
+  /** A check runs or waits for its turn. */
+  let checking = $state(false);
+  let shortBusy = $state(false);
+  let shortError = $state<string | null>(null);
+  /** Kit of "Kit to unbuild" Select; null picks first kit. */
+  let kitId = $state<number | null>(null);
+  /** Quantity of a line when its input got focus. */
+  let quantityBefore: number | null = null;
+  // Checks run one at a time, in order. Cancel and a new load clear queue
+  // and change token, so a check that ends after them does nothing.
+  let queue: CheckTask[] = [];
+  let running = false;
+  let checkToken = 0;
+
+  // Save and Cancel wait until no check runs and no dialog is open.
+  const stockBusy = $derived(checking || shortage !== null);
+
+  function dropChecks() {
+    checkToken++;
+    queue = [];
+    running = false;
+    checking = false;
+    shortage = null;
+  }
+
+  function enqueue(tasks: CheckTask[]) {
+    queue.push(...tasks);
+    runChecks();
+  }
+
+  /** Lines that saved order holds: none unless its status takes stock. */
+  const heldLines = (): Line[] =>
+    !isNew && complete && takesStock(complete.serviceOrder.statusId)
+      ? toLines(complete)
+      : [];
+
+  /**
+   * Stock check of `task` with draft as it is now. Null: no check needed or
+   * stock is enough. Undefined: check failed, error shows in Banner.
+   */
+  async function shortageOf(
+    task: CheckTask,
+  ): Promise<Shortage | null | undefined> {
+    const { line, cause } = task;
+    const kind = STOCK_KIND[line.kind];
+    if (!kind || !draft || !takesStock(draft.statusId)) return null;
+    // A line removed while it waited needs no check.
+    if (cause.kind !== "add" && !draft.lines.includes(line)) return null;
+    const lines = cause.kind === "add" ? [...draft.lines, line] : draft.lines;
+    const needed = neededStock(lines, heldLines(), line.kind, line.id);
+    if (needed < 1) return null;
     try {
-      const result = await invoke<ServiceOrderSaveResult>(
-        "create_complete_service_order",
-        { order: toInput(0, draft) },
-      );
-      if (addAnother) {
-        initNew();
-        savedMessage = result.warnings.length
-          ? `Service order created. Low stock: ${result.warnings.join(", ")}`
-          : "Service order created. Ready for the next one.";
-      } else {
-        soNotice.warnings = result.warnings;
-        await goto("/ServiceOrder");
-      }
+      const check = await invoke<StockCheck>("check_line_stock", {
+        kind,
+        id: line.id,
+        quantity: needed,
+      });
+      return check.missing > 0 ? { ...task, needed, check } : null;
     } catch (e) {
       saveError = e instanceof Error ? e.message : String(e);
-    } finally {
-      saving = false;
+      return undefined;
     }
   }
 
-  async function save() {
-    if (isNew) return create(false);
-    if (!order || !draft || !dirty || !valid || locked) return;
-    if (
-      draft.statusId === STATUS_FINISHED &&
-      !confirm("Mark this service order as Fini? It can't be changed afterwards.")
-    )
-      return;
+  /** Runs queued checks until queue is empty or a dialog opens. */
+  async function runChecks() {
+    if (running || shortage) return;
+    const token = checkToken;
+    running = true;
+    checking = true;
+    while (queue.length > 0) {
+      const task = queue[0];
+      queue = queue.slice(1);
+      const found = await shortageOf(task);
+      if (token !== checkToken) return;
+      if (found === undefined) {
+        queue = [];
+      } else if (found) {
+        kitId = null;
+        shortError = null;
+        shortage = found;
+        break;
+      } else if (task.cause.kind === "add") {
+        pushLine(task.line);
+      }
+    }
+    running = false;
+    checking = queue.length > 0;
+  }
+
+  function checkRaise(line: Line) {
+    const before = quantityBefore;
+    quantityBefore = line.quantity;
+    const quantity = line.quantity;
+    if (quantity === null || !quantityValid(quantity)) return;
+    if (before !== null && quantity <= before) return;
+    enqueue([{ line, cause: { kind: "raise", before } }]);
+  }
+
+  /**
+   * New draft status. From a status without stock to one that takes stock,
+   * each item and assembly line gets a check (one per line in queue).
+   */
+  function changeStatus(next: number) {
+    if (!draft) return;
+    const before = draft.statusId;
+    draft.statusId = next;
+    if (takesStock(before) || !takesStock(next)) return;
+    queue = queue.filter((task) => task.cause.kind !== "status");
+    enqueue(
+      draft.lines
+        .filter((line) => STOCK_KIND[line.kind])
+        .map((line) => ({ line, cause: { kind: "status", before } })),
+    );
+  }
+
+  const shortKits = $derived(shortage?.check.kits ?? []);
+  const chosenKit = $derived(
+    shortKits.find((k) => k.assemblyId === kitId) ?? shortKits[0] ?? null,
+  );
+  const kitOptions = $derived<SelectOption[]>(
+    shortKits.map((k) => ({
+      value: k.assemblyId,
+      label: k.name,
+      hint: `${k.stock} in stock`,
+    })),
+  );
+  const canBuild = $derived(
+    !!shortage &&
+      shortage.check.buildShort.length === 0 &&
+      !shortage.check.recipeEmpty,
+  );
+
+  // "Add anyway", and end of Unbuild N or Build N: keep line, next check.
+  function keepLine() {
+    if (shortage?.cause.kind === "add") pushLine(shortage.line);
+    shortage = null;
+    runChecks();
+  }
+
+  // Cancel of a status check sets status back and drops its other checks.
+  function cancelShortage() {
+    if (!shortage) return;
+    const { line, cause } = shortage;
+    if (cause.kind === "raise") line.quantity = cause.before;
+    if (cause.kind === "status" && draft) {
+      draft.statusId = cause.before;
+      queue = queue.filter((task) => task.cause.kind !== "status");
+    }
+    shortage = null;
+    runChecks();
+  }
+
+  /**
+   * Builds or unbuilds kits, then keeps line. Stock move stays without Save,
+   * so "Reorder" of lines reads reorder list again. After a refusal, dialog
+   * shows stock as it is now.
+   */
+  async function moveKits(
+    command: "build_assembly" | "unbuild_assembly",
+    id: number,
+    quantity: number,
+  ) {
+    const token = checkToken;
+    shortBusy = true;
+    shortError = null;
+    try {
+      await invoke<number>(command, { id, quantity });
+      if (token === checkToken) keepLine();
+    } catch (e) {
+      shortError = e instanceof Error ? e.message : String(e);
+      await refreshShortage(token);
+    } finally {
+      shortBusy = false;
+      loadReorder();
+    }
+  }
+
+  /** Reads stock of open dialog again; its error stays in dialog. */
+  async function refreshShortage(token: number) {
+    const open = shortage;
+    const kind = open && STOCK_KIND[open.line.kind];
+    if (!open || !kind) return;
+    try {
+      const check = await invoke<StockCheck>("check_line_stock", {
+        kind,
+        id: open.line.id,
+        quantity: open.needed,
+      });
+      if (token === checkToken && shortage === open) {
+        shortage = { ...open, check };
+      }
+    } catch (e) {
+      shortError = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  function confirmShortage() {
+    if (!shortage) return;
+    if (shortage.line.kind === "assembly") {
+      if (canBuild)
+        moveKits("build_assembly", shortage.line.id, shortage.check.build);
+    } else if (chosenKit) {
+      moveKits("unbuild_assembly", chosenKit.assemblyId, chosenKit.unbuild);
+    } else {
+      keepLine();
+    }
+  }
+
+  // ---- Saving -------------------------------------------------------------
+
+  // Save with status Fini waits for "Mark as Fini?" to be confirmed.
+  let confirmingFini = $state(false);
+
+  async function create() {
+    if (!draft || !valid) return;
     saving = true;
     saveError = null;
-    savedMessage = null;
     try {
-      const result = await invoke<ServiceOrderSaveResult>(
-        "update_complete_service_order",
-        { order: toInput(order.id, draft) },
-      );
-      soNotice.warnings = result.warnings;
+      // List shows stock below zero itself (SS-260), so warnings stay unused.
+      await invoke<ServiceOrderSaveResult>("create_complete_service_order", {
+        order: toInput(0, draft),
+      });
       await goto("/ServiceOrder");
     } catch (e) {
       saveError = e instanceof Error ? e.message : String(e);
@@ -372,35 +649,110 @@
       saving = false;
     }
   }
+
+  async function update() {
+    if (!order || !draft || !dirty || !valid || locked) return;
+    saving = true;
+    saveError = null;
+    try {
+      await invoke<ServiceOrderSaveResult>("update_complete_service_order", {
+        order: toInput(order.id, draft),
+      });
+      await goto("/ServiceOrder");
+    } catch (e) {
+      saveError = e instanceof Error ? e.message : String(e);
+    } finally {
+      saving = false;
+    }
+  }
+
+  function write() {
+    if (isNew) create();
+    else update();
+  }
+
+  function save() {
+    if (saving || stockBusy) return;
+    if (draft?.statusId === STATUS_FINISHED && (isNew || dirty) && valid)
+      confirmingFini = true;
+    else write();
+  }
+
+  // New: back to the list. Existing: drop the changes.
+  function cancel() {
+    if (stockBusy) return;
+    dropChecks();
+    if (isNew) {
+      goto("/ServiceOrder");
+    } else if (complete) {
+      draft = toDraft(complete);
+      resetDates();
+    }
+  }
 </script>
 
-<section class="so-screen">
-  <div class="table-toolbar">
-    <a class="btn btn-primary" href="/ServiceOrder">← Return to service orders</a>
-  </div>
-
+<section class="so-screen page-scroll">
   <div class="so-detail">
     {#if loading && !complete}
-      <p class="cell-sub-text">Loading…</p>
+      <PageHeader
+        backHref={back.href}
+        backLabel={back.label}
+        showTitle={false}
+      />
+      <p class="empty-state">Loading…</p>
     {:else if error}
-      <p class="cell-sub-text">{error}</p>
+      <PageHeader
+        backHref={back.href}
+        backLabel={back.label}
+        showTitle={false}
+      />
+      <Banner tone="error">{error}</Banner>
     {:else if complete && order && draft}
-      <header class="so-detail__header">
-        <h1>{isNew ? "New service order" : `Service order #${order.id}`}</h1>
-        {#if !isNew && savedStatus}
-          <span class="status-pill {variant ? `status-pill-${variant}` : ''}">
-            {savedStatus}
-          </span>
-        {/if}
-      </header>
+      <PageHeader
+        backHref={back.href}
+        backLabel={back.label}
+        title={isNew ? "New service order" : `Service order #${order.id}`}
+      >
+        {#snippet status()}
+          {#if !isNew && savedStatus}
+            <span class="status-pill {variant ? `status-pill-${variant}` : ''}">
+              {savedStatus}
+            </span>
+          {/if}
+        {/snippet}
+        {#snippet actions()}
+          {#if !locked}
+            <button
+              type="button"
+              class="btn btn-danger"
+              disabled={saving || stockBusy}
+              onclick={cancel}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="so-form"
+              class="btn btn-success"
+              disabled={saving || stockBusy || !valid || (!isNew && !dirty)}
+            >
+              {saving ? "Saving…" : isNew ? "Create" : "Save"}
+            </button>
+          {/if}
+        {/snippet}
+      </PageHeader>
 
       {#if locked}
-        <p class="cell-sub-text">
+        <Banner tone="info">
           This service order is finished and can no longer be changed.
-        </p>
+        </Banner>
+      {/if}
+      {#if saveError}
+        <Banner tone="error">{saveError}</Banner>
       {/if}
 
       <form
+        id="so-form"
         onsubmit={(e) => {
           e.preventDefault();
           save();
@@ -408,188 +760,235 @@
       >
         <!-- A disabled fieldset makes every input in it read-only at once. -->
         <fieldset disabled={locked}>
-          <div class="data-table-container so-detail__card">
+          <div class="card card-pad-md">
             <dl>
-              <dt class="input-label">Status</dt>
+              <dt><label class="input-label" for="so-status">Status</label></dt>
               <dd>
-                <select class="form-input" bind:value={draft.statusId}>
-                  {#each statuses as s (s.id)}
-                    <option value={s.id}>{s.name}</option>
-                  {/each}
-                </select>
-              </dd>
-
-              <dt class="input-label">Creation date</dt>
-              <dd>
-                <input
-                  class="form-input"
-                  class:field-missing={draft.dateCreated.trim() === "" ||
-                    badDates.dateCreated}
-                  type="date"
-                  max={MAX_DATE}
-                  bind:value={draft.dateCreated}
-                  oninput={checkDate("dateCreated")}
-                  onchange={checkDate("dateCreated")}
-                  onblur={checkDate("dateCreated")}
-                  required
+                <Select
+                  id="so-status"
+                  options={statusOptions}
+                  value={draft.statusId}
+                  disabled={locked}
+                  onchange={(v) => changeStatus(Number(v))}
                 />
               </dd>
 
-              <dt class="input-label">Due date</dt>
+              <dt>
+                <label class="input-label" for="so-date-created">
+                  Creation date
+                </label>
+              </dt>
               <dd>
-                <input
-                  class="form-input"
-                  class:field-missing={badDates.dateDue}
-                  type="date"
-                  max={MAX_DATE}
-                  bind:value={draft.dateDue}
-                  oninput={checkDate("dateDue")}
-                  onchange={checkDate("dateDue")}
-                  onblur={checkDate("dateDue")}
+                <span class="date-field">
+                  <input
+                    id="so-date-created"
+                    class="form-input"
+                    aria-invalid={draft.dateCreated.trim() === "" ||
+                      badDates.dateCreated}
+                    type="date"
+                    max={MAX_DATE}
+                    bind:value={draft.dateCreated}
+                    oninput={checkDate("dateCreated")}
+                    onchange={checkDate("dateCreated")}
+                    onblur={checkDate("dateCreated")}
+                    required
+                  />
+                  <span class="date-field-icon">
+                    <Icon name="calendar" size="sm" />
+                  </span>
+                </span>
+              </dd>
+
+              <dt>
+                <label class="input-label" for="so-date-due">Due date</label>
+              </dt>
+              <dd>
+                <span class="date-field">
+                  <input
+                    id="so-date-due"
+                    class="form-input"
+                    aria-invalid={badDates.dateDue}
+                    type="date"
+                    max={MAX_DATE}
+                    bind:value={draft.dateDue}
+                    oninput={checkDate("dateDue")}
+                    onchange={checkDate("dateDue")}
+                    onblur={checkDate("dateDue")}
+                  />
+                  <span class="date-field-icon">
+                    <Icon name="calendar" size="sm" />
+                  </span>
+                </span>
+              </dd>
+
+              <dt>
+                <label class="input-label" for="so-employee">Employee</label>
+              </dt>
+              <dd>
+                <Select
+                  id="so-employee"
+                  options={employeeOptions}
+                  value={draft.employeeId}
+                  disabled={locked}
+                  onchange={(v) => {
+                    if (draft) draft.employeeId = v === null ? null : Number(v);
+                  }}
                 />
               </dd>
 
-              <dt class="input-label">Employee</dt>
+              <dt>
+                <label class="input-label" for="so-customer">Customer</label>
+              </dt>
               <dd>
-                <select class="form-input" bind:value={draft.employeeId}>
-                  <option value={null}>—</option>
-                  {#each employees as e (e.id)}
-                    <option value={e.id}>{e.name} ({e.employeeNumber})</option>
-                  {/each}
-                </select>
-              </dd>
-
-              <dt class="input-label">Customer</dt>
-              <dd>
-                <select class="form-input" bind:value={draft.customerId}>
-                  <option value={null}>—</option>
-                  {#each customers as c (c.id)}
-                    <option value={c.id}>{c.name}</option>
-                  {/each}
-                </select>
+                <Select
+                  id="so-customer"
+                  options={customerOptions}
+                  value={draft.customerId}
+                  disabled={locked}
+                  onchange={(v) => {
+                    if (draft) draft.customerId = v === null ? null : Number(v);
+                  }}
+                />
               </dd>
             </dl>
-
-            <div class="so-lines">
-              <h2 class="input-label so-lines__title">Contents</h2>
-              <table class="data-table">
-                <thead>
-                  <tr>
-                    <th class="so-lines__type">Type</th>
-                    <th>Name</th>
-                    <th class="so-lines__sku">SKU</th>
-                    <th class="so-lines__qty">Qty</th>
-                    {#if !locked}<th class="so-lines__action"></th>{/if}
-                  </tr>
-                </thead>
-                <tbody>
-                  {#each draft.lines as line, index (lineKey(line.kind, line.id))}
-                    <tr>
-                      <td class="cell-sub-text">{KIND_LABEL[line.kind]}</td>
-                      <td><span class="cell-primary-text">{line.name}</span></td>
-                      <td class="cell-sub-text">{line.sku?.trim() || "—"}</td>
-                      <td class="so-lines__qty">
-                        {#if !hasQuantity(line.kind)}
-                          <span class="cell-sub-text">—</span>
-                        {:else if locked}
-                          {line.quantity}
-                        {:else}
-                          <input
-                            class="form-input so-lines__qty-input"
-                            class:field-missing={!quantityValid(line.quantity)}
-                            type="number"
-                            min="1"
-                            step="1"
-                            aria-label="Quantity of {line.name}"
-                            bind:value={draft.lines[index].quantity}
-                          />
-                        {/if}
-                      </td>
-                      {#if !locked}
-                        <td class="so-lines__action">
-                          <button
-                            type="button"
-                            class="btn btn-secondary btn-sm"
-                            onclick={() => removeLine(index)}
-                          >
-                            Remove
-                          </button>
-                        </td>
-                      {/if}
-                    </tr>
-                  {:else}
-                    <tr>
-                      <td colspan={locked ? 4 : 5} class="cell-sub-text">
-                        Nothing on this order yet.
-                      </td>
-                    </tr>
-                  {/each}
-                </tbody>
-              </table>
-
-              {#if !locked}
-                <div class="so-lines__add">
-                  <select
-                    class="form-input"
-                    aria-label="Item, labour or assembly to add"
-                    bind:value={newLine}
-                  >
-                    <option value="">Add an item, labour or assembly…</option>
-                    {#each ["item", "labour", "assembly"] as const as kind}
-                      <optgroup label={GROUP_LABEL[kind]}>
-                        {#each options[kind] as o (o.id)}
-                          {@const key = lineKey(kind, o.id)}
-                          <option value={key} disabled={onOrder.has(key)}>
-                            {o.name}{o.sku ? ` (${o.sku})` : ""}
-                          </option>
-                        {/each}
-                      </optgroup>
-                    {/each}
-                  </select>
-                  {#if newLineKind === null || hasQuantity(newLineKind)}
-                    <input
-                      class="form-input so-lines__qty-input"
-                      type="number"
-                      min="1"
-                      step="1"
-                      aria-label="Quantity to add"
-                      bind:value={newLineQuantity}
-                      onkeydown={(e) => {
-                        // Enter adds the line instead of submitting the form.
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          addLine();
-                        }
-                      }}
-                    />
-                  {/if}
-                  <button
-                    type="button"
-                    class="btn btn-secondary"
-                    disabled={!canAdd}
-                    onclick={addLine}
-                  >
-                    Add
-                  </button>
-                </div>
-              {/if}
-            </div>
           </div>
 
-          <div class="data-table-container so-detail__card">
+          <!-- Contents table has its own card look; add line sits on top, so
+               large orders need no scrolling to add a line. -->
+          <div class="contents-card">
+            <h2 class="card-title">Contents</h2>
+            <table class="data-table contents-table">
+              <thead>
+                <tr>
+                  <th class="col-type">Type</th>
+                  <th>Name</th>
+                  <th class="col-sku">SKU</th>
+                  <th class="col-qty">Qty</th>
+                  {#if !locked}<th class="col-action"></th>{/if}
+                </tr>
+              </thead>
+              <tbody>
+                {#if !locked}
+                  <tr class="add-row">
+                    <td colspan="3">
+                      <Select
+                        ariaLabel="Item, labour or assembly to add"
+                        placeholder="Add an item, labour or assembly…"
+                        options={lineOptions}
+                        value={newLine || null}
+                        onchange={(v) => (newLine = v === null ? "" : String(v))}
+                      />
+                    </td>
+                    <td class="col-qty">
+                      <input
+                        class="form-input qty-input-sm"
+                        type="number"
+                        min="1"
+                        step="1"
+                        aria-label="Quantity to add"
+                        aria-invalid={!quantityValid(newLineQuantity)}
+                        bind:value={newLineQuantity}
+                        onkeydown={(e) => {
+                          // Enter adds the line instead of submitting the form.
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            addLine();
+                          }
+                        }}
+                      />
+                    </td>
+                    <td class="col-action">
+                      <button
+                        type="button"
+                        class="btn btn-secondary btn-sm"
+                        disabled={!canAdd || stockBusy}
+                        onclick={addLine}
+                      >
+                        Add
+                      </button>
+                    </td>
+                  </tr>
+                {/if}
+                {#each draft.lines as line, index (lineKey(line.kind, line.id))}
+                  <tr>
+                    <td class="cell-sub-text">{KIND_LABEL[line.kind]}</td>
+                    <td>
+                      <span class="line-name">
+                        <span class="cell-primary-text">{line.name}</span>
+                        {#if lineNeedsReorder(line, neededKeys, kitParts)}
+                          <span class="status-text status-text-awaiting"
+                            >Reorder</span
+                          >
+                        {/if}
+                      </span>
+                    </td>
+                    <td class="cell-sub-text">{line.sku?.trim() || "—"}</td>
+                    <td class="col-qty">
+                      {#if locked}
+                        {line.quantity}
+                      {:else}
+                        <input
+                          class="form-input qty-input-sm"
+                          aria-invalid={!quantityValid(line.quantity)}
+                          type="number"
+                          min="1"
+                          step="1"
+                          aria-label="Quantity of {line.name}"
+                          bind:value={draft.lines[index].quantity}
+                          onfocus={() => (quantityBefore = line.quantity)}
+                          onchange={() => checkRaise(line)}
+                        />
+                      {/if}
+                    </td>
+                    {#if !locked}
+                      <td class="col-action">
+                        <button
+                          type="button"
+                          class="icon-btn icon-btn-ghost icon-btn-xs"
+                          aria-label="Remove {line.name}"
+                          title="Remove"
+                          onclick={() => removeLine(index)}
+                        >
+                          <Icon name="close" size="xs" />
+                        </button>
+                      </td>
+                    {/if}
+                  </tr>
+                {:else}
+                  <tr class="state-row">
+                    <td colspan={locked ? 4 : 5}>
+                      <p class="empty-state">Nothing on this order yet.</p>
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+
+          <div class="card card-pad-md">
             <dl>
-              <dt class="input-label">Internal notes</dt>
+              <dt>
+                <label class="input-label" for="so-notes-internal">
+                  Internal notes
+                </label>
+              </dt>
               <dd>
                 <input
+                  id="so-notes-internal"
                   class="form-input"
                   placeholder="Only internal"
                   bind:value={draft.notesInternal}
                 />
               </dd>
 
-              <dt class="input-label">Receipt notes</dt>
+              <dt>
+                <label class="input-label" for="so-notes-receipt">
+                  Receipt notes
+                </label>
+              </dt>
               <dd>
                 <input
+                  id="so-notes-receipt"
                   class="form-input"
                   placeholder="Appears on receipts"
                   bind:value={draft.notesReceipt}
@@ -598,155 +997,168 @@
             </dl>
           </div>
         </fieldset>
-
-        {#if !locked && (saveError || savedMessage || (isNew ? valid : dirty))}
-          <div class="so-detail__actions">
-            {#if saveError}
-              <span class="cell-sub-text">{saveError}</span>
-            {:else if savedMessage}
-              <span class="cell-sub-text">{savedMessage}</span>
-            {/if}
-            {#if isNew}
-              {#if valid}
-                <button
-                  type="button"
-                  class="btn btn-secondary"
-                  disabled={saving}
-                  onclick={() => create(true)}
-                >
-                  Save & add another
-                </button>
-                <button type="submit" class="btn btn-primary" disabled={saving}>
-                  {saving ? "Saving…" : "Create service order"}
-                </button>
-              {/if}
-            {:else if dirty}
-              <button
-                type="button"
-                class="btn btn-secondary"
-                disabled={saving}
-                onclick={() => {
-                  draft = toDraft(complete!);
-                  resetDates();
-                }}
-              >
-                Discard
-              </button>
-              <button
-                type="submit"
-                class="btn btn-primary"
-                disabled={saving || !valid}
-              >
-                {saving ? "Saving…" : "Save"}
-              </button>
-            {/if}
-          </div>
-        {/if}
       </form>
     {/if}
   </div>
 </section>
 
+{#if confirmingFini}
+  <Dialog
+    title="Mark this service order as Fini?"
+    tone="danger"
+    confirmLabel="Mark as Fini"
+    busy={saving}
+    onconfirm={() => {
+      confirmingFini = false;
+      write();
+    }}
+    oncancel={() => (confirmingFini = false)}
+  >
+    <p>It can't be changed afterwards.</p>
+  </Dialog>
+{/if}
+
+<!-- Shortage of a new or raised item or assembly line (SS-258) -->
+{#if shortage}
+  {@const check = shortage.check}
+  {@const kitLine = shortage.line.kind === "assembly"}
+  <Dialog
+    title="Not enough stock"
+    confirmLabel={kitLine
+      ? `Build ${check.build}`
+      : chosenKit
+        ? `Unbuild ${chosenKit.unbuild} ${chosenKit.name}`
+        : "Add anyway"}
+    confirmDisabled={kitLine && !canBuild}
+    secondaryLabel={kitLine || chosenKit ? "Add anyway" : undefined}
+    onsecondary={kitLine || chosenKit ? keepLine : undefined}
+    busy={shortBusy}
+    onconfirm={confirmShortage}
+    oncancel={cancelShortage}
+  >
+    <div class="shortage">
+      <p>
+        Not enough {shortage.line.name}: {check.stock} in stock, {shortage.needed}
+        needed.
+      </p>
+      {#if kitLine}
+        {#each check.buildShort as item (item.itemId)}
+          <p class="help-text help-text-error">
+            Not enough {item.name} to build {check.build}: {item.stock} in stock,
+            {item.needed} needed.
+          </p>
+        {/each}
+        {#if check.recipeEmpty}
+          <p class="help-text help-text-error">
+            Add items to this assembly before you build it.
+          </p>
+        {/if}
+      {:else if !chosenKit}
+        <p>No kit in stock contains this item.</p>
+      {:else}
+        {#if shortKits.length > 1}
+          <div class="shortage-field">
+            <label class="input-label" for="so-kit">Kit to unbuild</label>
+            <Select
+              id="so-kit"
+              options={kitOptions}
+              value={chosenKit.assemblyId}
+              disabled={shortBusy}
+              onchange={(v) => (kitId = Number(v))}
+            />
+          </div>
+        {/if}
+        {#if !chosenKit.covers}
+          <p class="kv-note">
+            Unbuild gives {chosenKit.gives} of {check.missing} missing.
+          </p>
+        {/if}
+      {/if}
+      {#if shortError}
+        <Banner tone="error"><p>{shortError}</p></Banner>
+      {/if}
+    </div>
+  </Dialog>
+{/if}
+
 <style>
-  /* Same screen and card layout as the purchase order detail page */
+  /* Own scroll container, as on the list pages */
   .so-screen {
-    width: 100%;
-    min-height: 100vh;
-    box-sizing: border-box;
-    background: var(--surface-subtle, #f1f5f9);
-    font-family: var(--font-sans, "DM Sans", sans-serif);
+    background: var(--bg-page);
   }
+  /* Page shell detail at full page width, as list pages */
   .so-detail {
     box-sizing: border-box;
     width: 100%;
-    max-width: 720px;
-    margin: 0 auto;
-    padding: 24px 16px;
-  }
-  .so-detail__header {
+    padding: var(--layout-page-padding) var(--layout-page-gutter);
     display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-  .so-detail__card {
-    padding: 8px 16px;
-    margin-bottom: 16px;
-  }
-  .so-detail__actions {
-    display: flex;
-    justify-content: flex-end;
-    align-items: center;
-    gap: 8px;
-    padding: 0 0 8px;
+    flex-direction: column;
+    gap: var(--space-16);
   }
   /* The fieldset only groups the inputs; it has no look of its own. */
   fieldset {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-16);
     border: 0;
     padding: 0;
     margin: 0;
     min-width: 0;
   }
+
+  /* Form grid, inline layout, 2 columns of label + field. Fields at least
+     field width (240): sidebar 240 + gutters 32 + scrollbar 12 + card
+     padding 32 + labels 240 + gaps 72 + fields 480 = 1108. Narrower
+     window: 1 column. */
   dl {
     display: grid;
-    grid-template-columns: max-content 1fr;
+    grid-template-columns:
+      var(--field-inline-label-width) minmax(0, 1fr)
+      var(--field-inline-label-width) minmax(0, 1fr);
     align-items: center;
-    gap: 12px 24px;
+    gap: var(--space-12) var(--space-24);
     margin: 0;
   }
+  @media (max-width: 1109px) {
+    dl {
+      grid-template-columns: var(--field-inline-label-width) minmax(0, 1fr);
+    }
+  }
+  dt,
   dd {
     margin: 0;
     min-width: 0;
+  }
+  dd {
     overflow-wrap: anywhere;
   }
-  dd :global(.form-input) {
+  dd > .form-input {
     width: 100%;
   }
 
-  /* Item, labour and assembly lines (same as the purchase order lines) */
-  .so-lines {
-    margin-top: 20px;
-  }
-  .so-lines__title {
-    margin: 0 0 8px;
-  }
-  .so-lines :global(.data-table) {
-    width: 100%;
-  }
-  .so-lines__type {
-    width: 72px;
-  }
-  .so-lines__sku {
-    width: 120px;
-  }
-  .so-lines__qty {
-    width: 88px;
-    text-align: right;
-  }
-  .so-lines__action {
-    width: 84px;
-    text-align: right;
-  }
-  .so-lines__qty-input {
-    width: 72px;
-    box-sizing: border-box;
-    text-align: right;
-  }
-  .so-lines__add {
+  /* Name, then line status "Reorder" at right end of Name column */
+  .line-name {
     display: flex;
-    gap: 8px;
-    align-items: center;
-    padding: 12px 0 4px;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-8);
   }
-  .so-lines__add select {
-    flex: 1 1 auto;
-    min-width: 0;
+  .line-name .status-text {
+    flex-shrink: 0;
   }
 
-  /* Mandatory field still empty, an invalid date, or a quantity below 1 */
-  .field-missing,
-  .field-missing:focus {
-    border-color: #dc2626;
-    background-color: #fef2f2;
-    box-shadow: 0 0 0 2px #fee2e2;
+  /* Shortage dialog body */
+  .shortage {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-16);
+  }
+  .shortage p {
+    margin: 0;
+  }
+  .shortage-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
   }
 </style>

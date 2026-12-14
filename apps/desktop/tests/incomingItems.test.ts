@@ -25,7 +25,6 @@ const brakePads: ProductData = {
   name: "Ceramic Brake Pad Set",
   sku: "ITM-BRK-001",
   quantity: 24,
-  vendorId: 1,
 };
 
 const oilBundle: ProductData = {
@@ -33,7 +32,6 @@ const oilBundle: ProductData = {
   name: "Oil Change Bundle",
   sku: "BOX-OIL-001",
   quantity: 12,
-  vendorId: 2,
 };
 
 const order = (
@@ -56,8 +54,9 @@ const simple = (
   arrivalDate: string | null,
   itemId: number | null,
   itemBoxId: number | null,
+  vendorId: number | null = null,
 ): SimpleOrderData => ({
-  ...order(id, arrivalDate),
+  ...order(id, arrivalDate, vendorId),
   status,
   itemId,
   itemBoxId,
@@ -74,7 +73,7 @@ const fromSimple = (orders: SimpleOrderData[]) =>
 const statuses = [
   { id: 1, name: "Pending" },
   { id: 2, name: "In Transit" },
-  { id: 3, name: "Received" },
+  { id: 3, name: "Finished" },
 ];
 
 const complete = (
@@ -92,9 +91,9 @@ const complete = (
 const fromComplete = (orders: CompleteOrderData[]) =>
   findIncomingItems(linesFromCompleteOrders(orders, statuses), vendors, TODAY);
 
-test("received purchase orders are not incoming", () => {
+test("finished purchase orders are not incoming", () => {
   assert.equal(
-    fromSimple([simple(1, "Received", "2026-11-05", 1, null)]).length,
+    fromSimple([simple(1, "Finished", "2026-11-05", 1, null)]).length,
     0,
   );
   assert.equal(
@@ -105,8 +104,8 @@ test("received purchase orders are not incoming", () => {
 
 test("simple orders are linked to their item, item box and vendor", () => {
   const result = fromSimple([
-    simple(1, "In Transit", "2026-11-20", 1, null),
-    simple(2, "Pending", "2026-11-25", null, 2),
+    simple(1, "In Transit", "2026-11-20", 1, null, 1),
+    simple(2, "Pending", "2026-11-25", null, 2, 2),
   ]);
 
   assert.equal(result.length, 2);
@@ -144,6 +143,7 @@ test("complete orders give one incoming item per line", () => {
   assert.equal(result[0].status, "In Transit");
   assert.equal(result[0].state, "in-transit");
   assert.notEqual(result[0].key, result[1].key);
+  assert.equal(result[0].orderId, 4);
 });
 
 test("arrival state depends on the status and the date", () => {

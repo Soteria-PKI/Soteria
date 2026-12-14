@@ -59,18 +59,18 @@ VALUES
 (5, 'EMP-005', 'Marie Pelletier', '2026-02-20', 'marie@example.com', '514-555-0205', 'Service Advisor'); 
 
 --------------------------------------------------- -- ITEM --------------------------------------------------- 
-INSERT INTO item (id, sku, name, cost, price, quantity, discount_id, tax_class_id, vendor_id) 
+INSERT INTO item (id, sku, name, cost, price, quantity, discount_id, tax_class_id) 
 VALUES 
-(1, 'ITM-BRK-001', 'Ceramic Brake Pad Set', 55.00, 89.99, 24, 1, 2, 1),
-(2, 'ITM-OIL-001', 'Synthetic Motor Oil 5W30', 28.00, 49.99, 40, NULL, 2, 2),
-(3, 'ITM-FLT-001', 'Engine Air Filter', 18.00, 34.99, 18, NULL, 2, 3),
-(4, 'ITM-BAT-001', '12V Automotive Battery', 110.00, 179.99, 10, 3, 2, 4),
-(5, 'ITM-SPK-001', 'Iridium Spark Plug', 12.00, 24.99, 50, 2, 2, 5),
-(6, 'ITM-BRK-002', 'Front Brake Rotor', 48.00, 84.99, 12, NULL, 2, 1),
-(7, 'ITM-BRK-003', 'DOT 4 Brake Fluid 1L', 9.00, 17.99, 30, NULL, 2, 1),
-(8, 'ITM-OIL-002', 'Spin-On Oil Filter', 6.00, 12.99, 36, NULL, 2, 2),
-(9, 'ITM-BAT-002', 'Battery Terminal Kit', 7.50, 14.99, 15, NULL, 2, 4),
-(10, 'ITM-SPK-002', 'Ignition Coil Pack', 38.00, 69.99, 8, 2, 2, 5);
+(1, 'ITM-BRK-001', 'Ceramic Brake Pad Set', 55.00, 89.99, 24, 1, 2),
+(2, 'ITM-OIL-001', 'Synthetic Motor Oil 5W30', 28.00, 49.99, 40, NULL, 2),
+(3, 'ITM-FLT-001', 'Engine Air Filter', 18.00, 34.99, 18, NULL, 2),
+(4, 'ITM-BAT-001', '12V Automotive Battery', 110.00, 179.99, 10, 3, 2),
+(5, 'ITM-SPK-001', 'Iridium Spark Plug', 12.00, 24.99, 50, 2, 2),
+(6, 'ITM-BRK-002', 'Front Brake Rotor', 48.00, 84.99, 12, NULL, 2),
+(7, 'ITM-BRK-003', 'DOT 4 Brake Fluid 1L', 9.00, 17.99, 30, NULL, 2),
+(8, 'ITM-OIL-002', 'Spin-On Oil Filter', 6.00, 12.99, 36, NULL, 2),
+(9, 'ITM-BAT-002', 'Battery Terminal Kit', 7.50, 14.99, 15, NULL, 2),
+(10, 'ITM-SPK-002', 'Ignition Coil Pack', 38.00, 69.99, 8, 2, 2);
 
 --------------------------------------------------- -- LABOUR --------------------------------------------------- 
 INSERT INTO labour 
@@ -90,11 +90,11 @@ INSERT INTO assembly (id, sku, name, cost, price, discount_id, tax_class_id) VAL
 (5, 'ASM-ENG-002', 'Engine Tune-Up Kit', 90.00, 159.99, NULL, 1);
 
 --------------------------------------------------- -- BOX --------------------------------------------------- 
-INSERT INTO item_box (id, sku, name, cost, price, quantity, contained_item_id, contained_quantity, discount_id, tax_class_id, vendor_id) VALUES (1, 'BOX-BRK-001', 'Brake Pad 4-Pack', 200.00, 329.99, 5, 1, 4, 1, 1, 1),
-(2, 'BOX-OIL-001', 'Oil Change Bundle', 45.00, 79.99, 12, 2, 1, NULL, 1, 2),
-(3, 'BOX-FLT-001', 'Filter Maintenance Pack', 30.00, 59.99, 8, 3, 2, NULL, 1, 3),
-(4, 'BOX-BAT-001', 'Battery Service Pack', 125.00, 199.99, 4, 4, 1, 3, 1, 4),
-(5, 'BOX-SPK-001', 'Spark Plug 4-Pack', 45.00, 89.99, 10, 5, 4, 2, 1, 5);
+INSERT INTO item_box (id, sku, name, cost, price, quantity, contained_item_id, contained_quantity, discount_id, tax_class_id) VALUES (1, 'BOX-BRK-001', 'Brake Pad 4-Pack', 200.00, 329.99, 5, 1, 4, 1, 1),
+(2, 'BOX-OIL-001', 'Oil Change Bundle', 45.00, 79.99, 12, 2, 1, NULL, 1),
+(3, 'BOX-FLT-001', 'Filter Maintenance Pack', 30.00, 59.99, 8, 3, 2, NULL, 1),
+(4, 'BOX-BAT-001', 'Battery Service Pack', 125.00, 199.99, 4, 4, 1, 3, 1),
+(5, 'BOX-SPK-001', 'Spark Plug 4-Pack', 45.00, 89.99, 10, 5, 4, 2, 1);
 
 --------------------------------------------------- -- ASSEMBLY / TAG -- Many-to-many --------------------------------------------------- 
 INSERT INTO junc_assembly_tag (tag_id, assembly_id) VALUES 
@@ -236,20 +236,41 @@ INSERT INTO junc_purchase_order_item_box (purchase_order_id, item_box_id, quanti
 -- Brake Service Supplies -> Brake Pad 4-Pack
 
 --------------------------------------------------- -- SERVICE --------------------------------------------------- 
-INSERT INTO service (id, name, description, category_id, employee_id, item_id, assembly_id, labour_id) VALUES 
-(1, 'Brake Pad Replacement', 'Inspect and replace worn front brake pads', 2, 2, 1, 1, 1), 
-(2, 'Oil Change', 'Replace engine oil and inspect the air filter', 5, 3, 2, 2, 2), 
-(3, 'Suspension Repair', 'Inspect and repair front suspension components', 4, 2, 3, 3, 3), 
-(4, 'Battery Replacement', 'Test and replace the vehicle battery', 3, 4, 4, 4, 4), 
-(5, 'Engine Tune-Up', 'Replace spark plugs and inspect engine components', 1, 3, 5, 5, 5);
+-- 1 to 5: published working copies. 6 to 10: their frozen v1, with the final
+-- price (labour + item + assembly prices of the day).
+INSERT INTO service (id, name, description, category_id, employee_id, status_id, price, notes_internal, version_of, version_number, published_on) VALUES
+(1, 'Brake Pad Replacement', 'Inspect and replace worn front brake pads', 2, 2, 2, NULL, NULL, NULL, NULL, NULL),
+(2, 'Oil Change', 'Replace engine oil and inspect the air filter', 5, 3, 2, NULL, NULL, NULL, NULL, NULL),
+(3, 'Suspension Repair', 'Inspect and repair front suspension components', 4, 2, 2, NULL, NULL, NULL, NULL, NULL),
+(4, 'Battery Replacement', 'Test and replace the vehicle battery', 3, 4, 2, NULL, NULL, NULL, NULL, NULL),
+(5, 'Engine Tune-Up', 'Replace spark plugs and inspect engine components', 1, 3, 2, NULL, NULL, NULL, NULL, NULL),
+(6, 'Brake Pad Replacement', 'Inspect and replace worn front brake pads', 2, 2, 4, 484.98, NULL, 1, 1, '2026-09-01'),
+(7, 'Oil Change', 'Replace engine oil and inspect the air filter', 5, 3, 4, 159.97, NULL, 2, 1, '2026-09-01'),
+(8, 'Suspension Repair', 'Inspect and repair front suspension components', 4, 2, 4, 754.98, NULL, 3, 1, '2026-09-01'),
+(9, 'Battery Replacement', 'Test and replace the vehicle battery', 3, 4, 4, 454.98, NULL, 4, 1, '2026-09-01'),
+(10, 'Engine Tune-Up', 'Replace spark plugs and inspect engine components', 1, 3, 4, 304.98, NULL, 5, 1, '2026-09-01');
 
---------------------------------------------------- -- APPOINTMENT --------------------------------------------------- 
-INSERT INTO appointment (id, appointment_number, date_taken, date_occurring, approved, service_id, customer_id) VALUES 
-(1, 1001, '2026-09-15', '2026-09-20', 1, 1, 1), 
-(2, 1002, '2026-09-15', '2026-09-21', 1, 2, 2), 
-(3, 1003, '2026-09-16', '2026-09-22', 1, 3, 3), 
-(4, 1004, '2026-09-17', '2026-09-23', 0, 4, 4), 
-(5, 1005, '2026-09-18', '2026-09-24', 1, 5, 5);
+--------------------------------------------------- -- SERVICE LINES -- Working copies (no unit price) and v1 (frozen unit price) ---------------------------------------------------
+INSERT INTO junc_service_labour (service_id, labour_id, quantity, unit_price) VALUES
+(1, 1, 1, NULL), (2, 2, 1, NULL), (3, 3, 1, NULL), (4, 4, 1, NULL), (5, 5, 1, NULL),
+(6, 1, 1, 95.00), (7, 2, 1, 39.99), (8, 3, 1, 220.00), (9, 4, 1, 55.00), (10, 5, 1, 120.00);
+
+INSERT INTO junc_service_item (service_id, item_id, quantity, unit_price) VALUES
+(1, 1, 1, NULL), (2, 2, 1, NULL), (3, 3, 1, NULL), (4, 4, 1, NULL), (5, 5, 1, NULL),
+(6, 1, 1, 89.99), (7, 2, 1, 49.99), (8, 3, 1, 34.99), (9, 4, 1, 179.99), (10, 5, 1, 24.99);
+
+INSERT INTO junc_service_assembly (service_id, assembly_id, quantity, unit_price) VALUES
+(1, 1, 1, NULL), (2, 2, 1, NULL), (3, 3, 1, NULL), (4, 4, 1, NULL), (5, 5, 1, NULL),
+(6, 1, 1, 299.99), (7, 2, 1, 69.99), (8, 3, 1, 499.99), (9, 4, 1, 219.99), (10, 5, 1, 159.99);
+
+--------------------------------------------------- -- APPOINTMENT ---------------------------------------------------
+-- Each appointment points to the v1 of its service (rows 6 to 10).
+INSERT INTO appointment (id, appointment_number, date_taken, date_occurring, approved, service_id, customer_id, time_occurring) VALUES
+(1, 1001, '2026-09-15', '2026-09-20', 1, 6, 1, '09:00'),
+(2, 1002, '2026-09-15', '2026-09-21', 1, 7, 2, '10:30'),
+(3, 1003, '2026-09-16', '2026-09-22', 1, 8, 3, '14:00'),
+(4, 1004, '2026-09-17', '2026-09-23', 0, 9, 4, '11:00'),
+(5, 1005, '2026-09-18', '2026-09-24', 1, 10, 5, '08:00');
 
 --------------------------------------------------- -- SERVICE ORDER --------------------------------------------------- 
 INSERT INTO service_order (id, date_created, date_due, employee_id, customer_id, notes_receipt, notes_internal) VALUES 
@@ -289,3 +310,251 @@ INSERT INTO sale (id, timestamp, customer_id, employee_id, discount_id, item_box
 (4, '2026-09-17 13:20:00', 4, 5, 3, 4, NULL, NULL, NULL, 4), 
 (5, '2026-09-18 16:10:00', 5, 3, NULL, NULL, 5, NULL, 5, 5);
 
+--------------------------------------------------- -- SS-247: ONE RECORD FOR EACH STATE ---------------------------------------------------
+-- Customers without full contact: none, phone only, email only.
+INSERT INTO customer (id, date_created, name, email, phone_number) VALUES
+(6, '2026-05-12', 'Olivia Côté', NULL, NULL),
+(7, '2026-06-03', 'Noah Lavoie', NULL, '514-555-0107'),
+(8, '2026-07-21', 'Léa Dubois', 'lea.dubois@example.com', NULL);
+
+-- No discount, no tax class, no vendor; low stock (2) and no stock (0).
+INSERT INTO item (id, sku, name, cost, price, quantity, discount_id, tax_class_id) VALUES
+(11, 'ITM-WIP-001', 'Wiper Blade Pair', 9.00, 24.99, 2, NULL, NULL),
+(12, 'ITM-CAB-001', 'Cabin Air Filter', 11.00, 29.99, 0, NULL, 2);
+INSERT INTO labour (id, sku, name, cost, price, duration, discount_id, tax_class_id) VALUES
+(6, 'LAB-TIR-001', 'Tire Rotation', 20.00, 49.99, 45, NULL, NULL);
+INSERT INTO assembly (id, sku, name, cost, price, discount_id, tax_class_id) VALUES
+(6, 'ASM-WIP-001', 'Wiper Service Kit', 20.00, 44.99, NULL, NULL);
+INSERT INTO junc_assembly_item (assembly_id, item_id, quantity) VALUES (6, 11, 1);
+INSERT INTO item_box (id, sku, name, cost, price, quantity, contained_item_id, contained_quantity, discount_id, tax_class_id) VALUES
+(6, 'BOX-WIP-001', 'Wiper Blade 5-Pack', 40.00, 99.99, 1, 11, 5, NULL, NULL);
+
+-- Services in each state:
+-- 11 draft, never published (can be deleted).
+-- 12 archived, with its v1 (13).
+-- 14 published with 2 versions (15, 16) and a manual price; same as v2.
+-- 17 published with unpublished changes: 4 spark plugs now, 2 in v1 (18).
+INSERT INTO service (id, name, description, category_id, employee_id, status_id, price, notes_internal, version_of, version_number, published_on) VALUES
+(11, 'Wheel Alignment', 'Adjust wheel angles to factory values', 4, 3, 1, NULL, 'Waiting for supplier price of new alignment rack.', NULL, NULL, NULL),
+(12, 'Winter Tire Swap', 'Swap summer and winter tires', 5, 3, 3, NULL, 'Seasonal: archived until October.', NULL, NULL, NULL),
+(13, 'Winter Tire Swap', 'Swap summer and winter tires', 5, 3, 4, 49.99, NULL, 12, 1, '2026-04-01'),
+(14, 'Full Inspection', 'Engine tune-up and battery check', 5, 1, 2, 165.00, NULL, NULL, NULL, NULL),
+(15, 'Full Inspection', 'Engine tune-up', 5, 1, 4, 120.00, NULL, 14, 1, '2026-10-01'),
+(16, 'Full Inspection', 'Engine tune-up and battery check', 5, 1, 4, 165.00, NULL, 14, 2, '2026-11-15'),
+(17, 'Spark Plug Service', 'Replace spark plugs', 1, 4, 2, NULL, NULL, NULL, NULL, NULL),
+(18, 'Spark Plug Service', 'Replace spark plugs', 1, 4, 4, 169.98, NULL, 17, 1, '2026-10-20');
+INSERT INTO junc_service_labour (service_id, labour_id, quantity, unit_price) VALUES
+(11, 3, 1, NULL),
+(12, 6, 1, NULL), (13, 6, 1, 49.99),
+(14, 4, 1, NULL), (14, 5, 1, NULL), (15, 5, 1, 120.00), (16, 4, 1, 55.00), (16, 5, 1, 120.00),
+(17, 5, 1, NULL), (18, 5, 1, 120.00);
+INSERT INTO junc_service_item (service_id, item_id, quantity, unit_price) VALUES
+(17, 5, 4, NULL), (18, 5, 2, 24.99);
+
+-- Service orders in status "En cours" (2) and "Fini" (3). Labour only, so no
+-- stock is held. Order 7 has 2 × labour.
+INSERT INTO service_order (id, date_created, date_due, employee_id, customer_id, notes_receipt, notes_internal, status_id) VALUES
+(6, '2026-11-24', '2026-11-25', 3, 6, 'Tires rotated.', NULL, 3),
+(7, '2026-12-08', '2026-12-12', 2, 2, NULL, 'Both front and rear alignment needed.', 2);
+INSERT INTO junc_service_order_labour (service_order_id, labour_id, quantity) VALUES
+(6, 6, 1),
+(7, 3, 2);
+
+-- Appointments 1 to 3 and 5 already have their service order (same customer
+-- and date), so app makes none for them.
+UPDATE appointment SET service_order_id = id WHERE id IN (1, 2, 3, 5);
+
+-- Week of 2026-12-13: 4 on Monday 14 ("+1 more"), 1006 and 1007 overlap
+-- (09:00–10:30 and 10:00–10:30). 1013 is not approved. 1014 is past and booked
+-- an old version (v1 of Full Inspection); 1015 is upcoming in 2027.
+INSERT INTO appointment (id, appointment_number, date_taken, date_occurring, approved, service_id, customer_id, time_occurring) VALUES
+(6, 1006, '2026-12-09', '2026-12-14', 1, 6, 1, '09:00'),
+(7, 1007, '2026-12-09', '2026-12-14', 1, 7, 4, '10:00'),
+(8, 1008, '2026-12-10', '2026-12-14', 1, 9, 3, '15:00'),
+(9, 1009, '2026-12-10', '2026-12-14', 1, 10, 2, '16:00'),
+(10, 1010, '2026-12-10', '2026-12-15', 1, 7, 6, '10:30'),
+(11, 1011, '2026-12-10', '2026-12-16', 1, 8, 7, '14:00'),
+(12, 1012, '2026-12-11', '2026-12-18', 1, 18, 5, '08:00'),
+(13, 1013, '2026-12-11', '2026-12-17', 0, 9, 8, '11:00'),
+(14, 1014, '2026-11-10', '2026-11-20', 1, 15, 8, '13:30'),
+(15, 1015, '2026-12-11', '2027-01-12', 1, 16, 1, '09:30');
+
+--------------------------------------------------- -- SS-248: ARCHIVED ORDERS AND DELETED APPOINTMENTS ---------------------------------------------------
+-- 8: "En cours" order that holds 2 × item 1 (stock 24 is after taking them);
+--    archive gives them back (26).
+-- 9: archived order of appointment 1016; appointment keeps link, app makes no
+--    new order for it.
+-- 10: order of appointment 1017, which was deleted; order stays.
+-- 11: archived order made by hand (cancelled, no sale): hidden until
+--     "Show archived" is on.
+INSERT INTO service_order (id, date_created, date_due, employee_id, customer_id, notes_receipt, notes_internal, status_id) VALUES
+(8, '2026-12-10', '2026-12-16', 2, 5, NULL, 'Brake pads held for this order.', 2),
+(9, '2026-11-02', '2026-11-12', 2, 3, 'Appointment 1016 · Suspension Repair (v1)', 'Customer did not come.', 4),
+(10, '2026-11-20', '2026-11-25', 3, 4, 'Appointment 1017 · Oil Change (v1)', NULL, 1),
+(11, '2026-12-02', '2026-12-05', 4, 7, NULL, 'Customer cancelled: battery under warranty elsewhere.', 4);
+INSERT INTO junc_service_order_item (service_order_id, item_id, quantity) VALUES
+(8, 1, 2), (9, 3, 1), (10, 2, 1), (11, 4, 1);
+INSERT INTO junc_service_order_labour (service_order_id, labour_id, quantity) VALUES
+(8, 1, 1), (9, 3, 1), (10, 2, 1), (11, 4, 1);
+INSERT INTO junc_service_order_assembly (service_order_id, assembly_id, quantity) VALUES
+(9, 3, 1), (10, 2, 1);
+
+-- 1016: past, its order 9 is archived. 1018: past, booked service lost in
+-- migration of an old database (service_id empty), so list shows "—" and app
+-- makes no order.
+INSERT INTO appointment (id, appointment_number, date_taken, date_occurring, approved, service_id, customer_id, time_occurring, service_order_id) VALUES
+(16, 1016, '2026-11-02', '2026-11-12', 1, 8, 3, '10:00', 9),
+(18, 1018, '2026-11-20', '2026-11-28', 1, NULL, 6, '11:30', NULL);
+
+--------------------------------------------------- -- SS-245: DRAFT WITH VERSION HISTORY ---------------------------------------------------
+-- 19 was published (v1 = 20), archived, then restored: a draft with a version.
+INSERT INTO labour (id, sku, name, cost, price, duration, discount_id, tax_class_id) VALUES
+(7, 'LAB-BRK-002', 'Brake Fluid Flush', 30.00, 69.99, 45, NULL, 3);
+INSERT INTO service (id, name, description, category_id, employee_id, status_id, price, notes_internal, version_of, version_number, published_on) VALUES
+(19, 'Brake Fluid Flush', 'Replace brake fluid and bleed brakes', 2, 2, 1, NULL, 'Restored as draft for new fluid prices.', NULL, NULL, NULL),
+(20, 'Brake Fluid Flush', 'Replace brake fluid and bleed brakes', 2, 2, 4, 105.97, NULL, 19, 1, '2026-08-15');
+INSERT INTO junc_service_labour (service_id, labour_id, quantity, unit_price) VALUES
+(19, 7, 1, NULL), (20, 7, 1, 69.99);
+INSERT INTO junc_service_item (service_id, item_id, quantity, unit_price) VALUES
+(19, 7, 2, NULL), (20, 7, 2, 17.99);
+
+--------------------------------------------------- -- SS-210: KIT STOCK AND LOW STOCK THRESHOLDS ---------------------------------------------------
+-- "Low stock only" (frame 243:9686): 4 items, 2 boxes and 2 assemblies at or
+-- below their threshold. Ceramic Brake Pad Set (24, threshold 10) and Brake
+-- Pad 4-Pack (5, threshold 3) are above. Other rows have no threshold.
+UPDATE item SET low_stock_at = 10 WHERE id IN (1, 4, 10);
+UPDATE item SET low_stock_at = 4 WHERE id = 11;
+UPDATE item SET low_stock_at = 5 WHERE id = 12;
+UPDATE item_box SET low_stock_at = 3 WHERE id = 1;
+UPDATE item_box SET low_stock_at = 4 WHERE id = 4;
+UPDATE item_box SET low_stock_at = 2 WHERE id = 6;
+UPDATE assembly SET quantity = 2, low_stock_at = 2 WHERE id = 1;
+UPDATE assembly SET quantity = 0, low_stock_at = 1 WHERE id = 3;
+
+--------------------------------------------------- -- SS-210: EACH INVENTORY TYPE ON SERVICES AND SERVICE ORDERS ---------------------------------------------------
+-- Item 13 and labour 8 have no price (lines show $0.00). Assembly 7 has no
+-- manual price: services show its calculated price, 2 × 17.99 + 0 = 35.98
+-- (cost 2 × 9.00 + 4.00 = 22.00). Boxes cannot go on services or service
+-- orders. Draft 19 gets one line of each case: calculated price 69.99 +
+-- 2 × 17.99 + 0 + 0 + 35.98 = 141.95. Order 12 is "En attente" (1), so it
+-- holds no stock.
+INSERT INTO item (id, sku, name, cost, price, quantity, discount_id, tax_class_id) VALUES
+(13, 'ITM-GRS-001', 'Brake Caliper Grease', 4.00, NULL, 20, NULL, 2);
+INSERT INTO labour (id, sku, name, cost, price, duration, discount_id, tax_class_id) VALUES
+(8, 'LAB-CHK-001', 'Courtesy Brake Check', 10.00, NULL, 15, NULL, 3);
+INSERT INTO assembly (id, sku, name, cost, price, discount_id, tax_class_id) VALUES
+(7, 'ASM-BRK-002', 'Brake Bleed Kit', 22.00, NULL, NULL, 1);
+INSERT INTO junc_assembly_item (assembly_id, item_id, quantity) VALUES
+(7, 7, 2), (7, 13, 1);
+INSERT INTO junc_service_labour (service_id, labour_id, quantity, unit_price) VALUES
+(19, 8, 1, NULL);
+INSERT INTO junc_service_item (service_id, item_id, quantity, unit_price) VALUES
+(19, 13, 1, NULL);
+INSERT INTO junc_service_assembly (service_id, assembly_id, quantity, unit_price) VALUES
+(19, 7, 1, NULL);
+INSERT INTO service_order (id, date_created, date_due, employee_id, customer_id, notes_receipt, notes_internal, status_id) VALUES
+(12, '2026-12-12', '2026-12-19', 2, 3, NULL, 'Brake bleed: kit without manual price.', 1);
+INSERT INTO junc_service_order_item (service_order_id, item_id, quantity) VALUES
+(12, 13, 1);
+INSERT INTO junc_service_order_labour (service_order_id, labour_id, quantity) VALUES
+(12, 8, 1);
+INSERT INTO junc_service_order_assembly (service_order_id, assembly_id, quantity) VALUES
+(12, 7, 1);
+
+--------------------------------------------------- -- VENDOR LINKS (SS-259) ---------------------------------------------------
+-- One preferred link for each item and box that had a vendor, with its cost.
+-- Item 1 and box 1 have a second vendor, with a vendor SKU.
+INSERT INTO junc_item_vendor (item_id, vendor_id, cost, vendor_sku, preferred) VALUES
+(1, 1, 55.00, NULL, 1),
+(1, 2, 52.50, 'CAS-88213', 0),
+(2, 2, 28.00, NULL, 1),
+(3, 3, 18.00, NULL, 1),
+(4, 4, 110.00, NULL, 1),
+(5, 5, 12.00, NULL, 1),
+(6, 1, 48.00, NULL, 1),
+(7, 1, 9.00, NULL, 1),
+(8, 2, 6.00, NULL, 1),
+(9, 4, 7.50, NULL, 1),
+(10, 5, 38.00, NULL, 1),
+(12, 3, 11.00, NULL, 1),
+(13, 1, 4.00, NULL, 1);
+INSERT INTO junc_item_box_vendor (item_box_id, vendor_id, cost, vendor_sku, preferred) VALUES
+(1, 1, 200.00, NULL, 1),
+(1, 3, 195.00, 'QMP-BP4', 0),
+(2, 2, 45.00, NULL, 1),
+(3, 3, 30.00, NULL, 1),
+(4, 4, 125.00, NULL, 1),
+(5, 5, 45.00, NULL, 1);
+
+--------------------------------------------------- -- SS-258: KIT STOCK FOR BUILD, UNBUILD AND SHORTAGE DIALOGS ---------------------------------------------------
+-- QA cases on a new order (line quantities in brackets):
+-- * Item, 1 kit: Ceramic Brake Pad Set [26] (24 in stock) -> "Unbuild 1 Front
+--   Brake Kit" (2 kits in stock; Front Suspension Kit has none).
+-- * Item, several kits: Wiper Blade Pair [4] (2 in stock) -> "Kit to unbuild":
+--   Wiper Twin Pack (1 kit gives 2), Wiper Service Kit (2 kits give 2).
+--   [6]: both kits cover only a part.
+-- * Item in no kit in stock: Cabin Air Filter [1] (0 in stock).
+-- * Kit at 0, items enough: Front Suspension Kit [1] -> "Build 1".
+-- * Kit at 0, item short: Cabin Filter Kit [1] -> Build 1 disabled, names
+--   Cabin Air Filter.
+-- * Kit without items: Seasonal Check Kit [1] -> Build 1 disabled.
+-- Assembly edit screen: Wiper Service Kit (3 in stock) has read-only items
+-- and Unbuild; Build 3 of it names Wiper Blade Pair.
+UPDATE assembly SET quantity = 3 WHERE id = 6;
+INSERT INTO assembly (id, sku, name, cost, price, discount_id, tax_class_id, quantity) VALUES
+(8, 'ASM-WIP-002', 'Wiper Twin Pack', 18.00, 44.99, NULL, NULL, 1),
+(9, 'ASM-CAB-001', 'Cabin Filter Kit', 20.00, 49.99, NULL, 2, 0),
+(10, 'ASM-SEA-001', 'Seasonal Check Kit', 0.00, 19.99, NULL, NULL, 0);
+INSERT INTO junc_assembly_item (assembly_id, item_id, quantity) VALUES
+(8, 11, 2),
+(9, 12, 1), (9, 11, 1);
+
+--------------------------------------------------- -- SS-260: REORDER LIST ---------------------------------------------------
+-- Order 13 is "En cours" (2) and holds its lines, so stocks below are after
+-- taking them: Brake Hardware Clip Set 2 -> 1, Brake Line Fitting 0 -> -1,
+-- Rear Brake Kit 0 -> -2, Caliper Service Kit 0 -> -1.
+-- Expected "To reorder" view (Purchase orders, "To reorder"):
+-- * Needed for SO's: Brake Hardware Clip Set (1 in stock, 4 for 2 Rear Brake
+--   Kits, threshold 2: suggested 5; vendors AutoParts Montreal (preferred,
+--   6.50) and Quebec Motor Parts (5.90, QMP-CLP2)), then Brake Line Fitting
+--   (-1, no vendor: suggested 1).
+-- * Low stock: 12V Automotive Battery, Battery Service Pack, Cabin Air Filter,
+--   Ignition Coil Pack, Wiper Blade 5-Pack, Wiper Blade Pair.
+-- * Groups: AutoParts Montreal, Garage Wholesale Direct, NorthStar Automotive,
+--   Quebec Motor Parts, then "No vendor" (Brake Line Fitting, Wiper Blade
+--   5-Pack, Wiper Blade Pair). Clip Set to Quebec Motor Parts: line cost 5.90.
+-- * Caliper Service Kit is below zero, but its part (grease, 20) is in stock:
+--   no row. Kits never get a row.
+-- QA steps:
+-- 1. Service orders: Banner "2 items have stock below zero."; "See reorder
+--    list" opens view above.
+-- 2. Order 13: "Reorder" on Brake Hardware Clip Set (short only by kit need),
+--    Brake Line Fitting and Rear Brake Kit (part Clip Set short); none on
+--    Caliper Service Kit.
+-- 3. Order 13: Brake Line Fitting [2] -> "Unbuild 2 Brake Line Kit". After
+--    it, line has no "Reorder" (1 in stock); Save -> 0; Banner "1 item has
+--    stock below zero.".
+-- 4. List: order 13 back to "En attente" gives stock back -> no Banner; to
+--    "En cours" again -> Banner again.
+-- 5. "Create PO" on AutoParts Montreal: Pending PO with Clip Set x 5 at
+--    6.50. "Create PO" on "No vendor" asks for a vendor first.
+INSERT INTO item (id, sku, name, cost, price, quantity, discount_id, tax_class_id, low_stock_at) VALUES
+(14, 'ITM-BRK-004', 'Brake Hardware Clip Set', 6.50, 14.99, 1, NULL, 2, 2),
+(15, 'ITM-BRK-005', 'Brake Line Fitting', 3.00, 8.99, -1, NULL, 2, NULL);
+INSERT INTO junc_item_vendor (item_id, vendor_id, cost, vendor_sku, preferred) VALUES
+(14, 1, 6.50, NULL, 1),
+(14, 3, 5.90, 'QMP-CLP2', 0);
+INSERT INTO assembly (id, sku, name, cost, price, discount_id, tax_class_id, quantity) VALUES
+(11, 'ASM-BRK-003', 'Rear Brake Kit', 22.00, 59.99, NULL, 1, -2),
+(12, 'ASM-BRK-004', 'Brake Line Kit', 7.00, 24.99, NULL, 1, 2),
+(13, 'ASM-BRK-005', 'Caliper Service Kit', 4.00, 12.99, NULL, 1, -1);
+INSERT INTO junc_assembly_item (assembly_id, item_id, quantity) VALUES
+(11, 14, 2), (11, 7, 1),
+(12, 15, 1), (12, 13, 1),
+(13, 13, 1);
+INSERT INTO service_order (id, date_created, date_due, employee_id, customer_id, notes_receipt, notes_internal, status_id) VALUES
+(13, '2026-12-13', '2026-12-17', 2, 1, NULL, 'Rear brakes: parts on order.', 2);
+INSERT INTO junc_service_order_item (service_order_id, item_id, quantity) VALUES
+(13, 14, 1), (13, 15, 1);
+INSERT INTO junc_service_order_assembly (service_order_id, assembly_id, quantity) VALUES
+(13, 11, 2), (13, 13, 1);

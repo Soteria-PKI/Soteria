@@ -583,25 +583,25 @@
           </div>
         </div>
 
-        <div class="card contents">
-          <h2 class="card-title contents-title">Contents</h2>
+        <div class="contents-card">
+          <h2 class="card-title">Contents</h2>
           <table class="data-table contents-table">
             <thead>
               <tr>
-                <th class="c-type">Type</th>
+                <th class="col-type">Type</th>
                 <th>Name</th>
-                <th class="c-sku">SKU</th>
-                <th class="c-qty">Qty</th>
-                <th class="c-money cell-money">Unit price</th>
-                <th class="c-money cell-money">Total</th>
-                {#if mode === "edit"}<th class="c-action"></th>{/if}
+                <th class="col-sku">SKU</th>
+                <th class="col-qty">Qty</th>
+                <th class="col-money cell-money">Unit price</th>
+                <th class="col-money cell-money">Total</th>
+                {#if mode === "edit"}<th class="col-action"></th>{/if}
               </tr>
             </thead>
             <tbody>
               <!-- Add line on top, so long lists need no scroll (user rule) -->
               {#if mode === "edit"}
                 <tr class="add-row">
-                  <td colspan="3" class="add-picker">
+                  <td colspan="3">
                     <Combobox
                       ariaLabel="Labour, item, or assembly to add"
                       placeholder="Add labour, item or assembly…"
@@ -609,9 +609,9 @@
                       bind:value={newLine}
                     />
                   </td>
-                  <td>
+                  <td class="col-qty">
                     <input
-                      class="form-input qty-input"
+                      class="form-input qty-input-sm"
                       type="number"
                       min="1"
                       step="1"
@@ -622,7 +622,7 @@
                   </td>
                   <td></td>
                   <td></td>
-                  <td class="c-action">
+                  <td class="col-action">
                     <button
                       type="button"
                       class="btn btn-secondary btn-sm"
@@ -637,10 +637,10 @@
                   <td class="cell-sub-text">{KIND_LABEL[line.kind]}</td>
                   <td><span class="cell-primary-text">{line.name}</span></td>
                   <td class="cell-sub-text">{line.sku?.trim() || "—"}</td>
-                  <td>
+                  <td class="col-qty">
                     {#if mode === "edit"}
                       <input
-                        class="form-input qty-input"
+                        class="form-input qty-input-sm"
                         aria-invalid={!quantityValid(line.quantity)}
                         type="number"
                         min="1"
@@ -655,7 +655,7 @@
                   <td class="cell-money">{formatMoney(line.unitPrice)}</td>
                   <td class="cell-money">{formatMoney(lineTotal(line))}</td>
                   {#if mode === "edit"}
-                    <td class="c-action">
+                    <td class="col-action">
                       <button
                         type="button"
                         class="icon-btn icon-btn-ghost icon-btn-xs"
@@ -872,55 +872,6 @@
     color: var(--text-title);
   }
 
-  /* Contents table (C16): own card look (no overflow clip, so add line
-     picker list can open over lines), token column widths */
-  .contents {
-    padding-top: var(--space-16);
-  }
-  .contents-title {
-    margin: 0 0 var(--space-10) var(--space-16);
-  }
-  .contents-table {
-    table-layout: fixed;
-  }
-  .c-type {
-    width: var(--table-col-type-width);
-  }
-  .c-sku {
-    width: var(--table-col-sku-width);
-  }
-  .c-qty,
-  .c-action {
-    width: var(--table-col-narrow-width);
-  }
-  .c-money {
-    width: var(--table-col-money-width);
-  }
-  .c-action {
-    text-align: right;
-  }
-  .qty-input {
-    width: var(--field-qty-width);
-    height: var(--control-height-sm);
-    padding: 0 var(--space-12);
-    text-align: right;
-  }
-
-  .add-row td {
-    padding-top: var(--space-8);
-    padding-bottom: var(--space-8);
-  }
-  .add-row .add-picker {
-    padding-left: 0;
-  }
-  .contents-table .add-row:hover,
-  .contents-table .state-row:hover {
-    background: none;
-  }
-  .state-row td {
-    padding: var(--space-12);
-  }
-
   /* Price panel (C18) */
   .price-panel {
     grid-area: panel;
@@ -958,19 +909,6 @@
   .price-rows .price-none {
     font-weight: var(--font-weight-regular);
     color: var(--text-muted);
-  }
-
-  /* Help text (F10) */
-  .help-text {
-    font-size: var(--text-xs);
-    line-height: var(--line-height-normal);
-    color: var(--text-muted);
-  }
-  .help-text b {
-    color: var(--text-body);
-  }
-  .help-text-error {
-    color: var(--status-critical);
   }
 
   /* Divider (N8) */

@@ -162,12 +162,15 @@
   </button>
 
   {#if open}
+    <!-- No mousedown default in whole list (headings, padding, scrollbar):
+         field keeps focus, so list stays open. -->
     <ul
       class="select-list"
       id={listId}
       role="listbox"
       aria-label={ariaLabel}
       bind:this={list}
+      onmousedown={(e) => e.preventDefault()}
     >
       {#each options as option, i (i)}
         {#if option.group && option.group !== options[i - 1]?.group}
@@ -185,7 +188,6 @@
           role="option"
           aria-selected={option.value === value}
           aria-disabled={option.disabled}
-          onmousedown={(e) => e.preventDefault()}
           onmouseenter={() => {
             if (!option.disabled) active = i;
           }}

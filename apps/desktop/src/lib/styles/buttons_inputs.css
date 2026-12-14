@@ -148,13 +148,6 @@ button:focus-visible,
   cursor: not-allowed;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .switch,
-  .switch::before {
-    transition: none;
-  }
-}
-
 .btn:disabled {
   opacity: var(--opacity-disabled);
   cursor: not-allowed;
@@ -283,6 +276,28 @@ button:focus-visible,
 
 .form-input[aria-invalid="true"]:focus {
   box-shadow: var(--shadow-focus-error);
+}
+
+/* Number field sm (F3) for qty in a Contents table: value right-aligned */
+.qty-input-sm {
+  width: var(--field-qty-width);
+  height: var(--control-height-sm);
+  text-align: right;
+}
+
+/* Help text (F10) under a field. Tones: muted (default), error. */
+.help-text {
+  font-size: var(--text-xs);
+  line-height: var(--line-height-normal);
+  color: var(--text-muted);
+}
+
+.help-text b {
+  color: var(--text-body);
+}
+
+.help-text-error {
+  color: var(--status-critical);
 }
 
 /* Date field (G20): native date input (OS locale format, plan decision 2)

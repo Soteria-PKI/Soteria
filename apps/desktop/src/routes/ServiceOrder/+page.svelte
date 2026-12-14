@@ -78,6 +78,12 @@
             return activeTab === "All" || value.status === activeTab;
         },
     };
+    const shown = (row: Row) => showArchived || row.status !== STATUS_ARCHIVED;
+    const archivedFilter = {
+        filteredCondition(value: Row, index: number, array: Row[]): value is Row {
+            return shown(value);
+        },
+    };
 
     // Grouped by status from top to bottom (Fini, En cours, En attente), then
     // by SO number. Re-sorts when an arrow moves an order to another status.
@@ -91,28 +97,27 @@
         ),
     );
 
+    const searchFields = (row: Row) => [
+        row.id,
+        statusName(statuses, row.status),
+        row.dateCreated,
+        row.dateDue,
+        row.employeeId,
+        row.customerId,
+        ...row.contents,
+        row.notesReceipt,
+        row.notesInternal,
+    ];
+
     // Tab counts follow these rows: search matches that the switch shows.
-    const searched = $derived(
-        fuzzyFilter(
-            sorted.filter((row) => showArchived || row.status !== STATUS_ARCHIVED),
-            search,
-            (row) => [
-                row.id,
-                statusName(statuses, row.status),
-                row.dateCreated,
-                row.dateDue,
-                row.employeeId,
-                row.customerId,
-                ...row.contents,
-                row.notesReceipt,
-                row.notesInternal,
-            ],
-        ),
-    );
+    // List gets all rows and does same search, so its headers stay.
+    const searched = $derived(fuzzyFilter(sorted.filter(shown), search, searchFields));
     const countFor = (tab: Tab) =>
         tab === "All" ? searched.length : searched.filter((row) => row.status === tab).length;
 
     let actionError: string | null = $state(null);
+    // Shown alone in list rows (G14)
+    let loadError: string | null = $state(null);
 
     onMount(async () => {
         try {
@@ -123,7 +128,7 @@
             items = orders.map(toRow);
             statuses = s;
         } catch (error) {
-            actionError = `Couldn't load service orders: ${error}`;
+            loadError = `Couldn't load service orders: ${error}`;
         }
     });
 
@@ -182,6 +187,7 @@
 <section class="so-screen">
     <div class="page-toolbar">
         <div class="search-input-wrapper">
+            <span class="table-search-icon"><Icon name="search" size="sm" /></span>
             <input
                 class="table-search-input"
                 type="search"
@@ -229,16 +235,19 @@
     {/if}
 
     <List
-        items={searched}
-        filter={tabFilter}
+        items={sorted}
+        filter={[archivedFilter, tabFilter]}
+        {search}
+        {searchFields}
         href={(order) => `/ServiceOrder/Edit?id=${order.id}`}
         cells={{ status: statusCell, contents: contentsCell, action: actionCell }}
         widths={{
-            id: "64px",
+            id: "var(--table-col-narrow-width)",
             status: "var(--table-col-md-width)",
             action: "var(--table-col-narrow-width)",
         }}
         {rowClass}
+        error={loadError}
     ></List>
 
     <!-- Status pill (same as the purchase order list) with steps to move it -->

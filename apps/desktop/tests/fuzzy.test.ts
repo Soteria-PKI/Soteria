@@ -93,3 +93,21 @@ test("fuzzyFilter keeps matching items in their order", () => {
   assert.deepEqual(names(""), items.map((i) => i.name));
   assert.deepEqual(names("wiper"), []);
 });
+
+test("letters such as ß, ø, ł and non-Latin letters stay inside a word", () => {
+  assert.equal(fuzzyMatch("großhndel", ["Großhandel Müller"]), true);
+  assert.equal(fuzzyMatch("smørbrod", ["Smørbrød"]), true);
+  assert.equal(fuzzyMatch("łozyko", ["Łożysko koła"]), true);
+  assert.equal(fuzzyMatch("тормаз", ["Тормозные колодки"]), true);
+});
+
+test("punctuation and white space end a text word", () => {
+  assert.equal(fuzzyMatch("frnt", ["Pad (front)"]), true);
+  assert.equal(fuzzyMatch("rotr", ["Brakes,rotors"]), true);
+});
+
+test("a hyphen counts as a space", () => {
+  assert.equal(fuzzyMatch("brake-pads", ["Brake pads"]), true);
+  assert.equal(fuzzyMatch("brake pads", ["Brake-pads"]), true);
+  assert.equal(fuzzyMatch("pads-brake", ["Brake pads"]), true);
+});

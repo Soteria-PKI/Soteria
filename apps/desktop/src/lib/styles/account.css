@@ -118,6 +118,13 @@
   }
 }
 
+/* Reduced motion: no pulse; filled button alone shows highlight */
+@media (prefers-reduced-motion: reduce) {
+  .account-switch .btn.highlight {
+    animation: none;
+  }
+}
+
 /* Right panel with the same logo as the side menu */
 .account-brand {
   display: flex;

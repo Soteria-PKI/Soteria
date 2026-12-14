@@ -3,6 +3,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { goto } from "$app/navigation";
   import Banner from "$lib/components/Banner.svelte";
+  import Icon from "$lib/components/Icon.svelte";
   import PublishDialog from "$lib/components/PublishDialog.svelte";
   import { fuzzyFilter } from "$lib/fuzzy";
   import {
@@ -111,6 +112,7 @@
 
   <div class="page-toolbar">
     <div class="search-input-wrapper">
+      <span class="table-search-icon"><Icon name="search" size="sm" /></span>
       <input
         class="table-search-input"
         type="search"
@@ -282,18 +284,7 @@
     display: flex;
     flex-direction: column;
     gap: var(--space-16);
-    padding: var(--layout-page-gutter);
-  }
-
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    border: 0;
-    overflow: hidden;
-    white-space: nowrap;
+    padding: var(--layout-page-padding) var(--layout-page-gutter);
   }
 
   .services-table :global(.data-table) {

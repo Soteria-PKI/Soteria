@@ -15,16 +15,6 @@
   font-family: var(--font-sans);
 }
 
-/* Toolbar & Filter Bar */
-.table-toolbar {
-  padding: var(--space-12) var(--space-16);
-  display: flex;
-  align-items: center;
-  gap: var(--space-12);
-  background: var(--surface-main);
-  border-bottom: var(--border-width) solid var(--border-color);
-}
-
 /* Page-top toolbar (C11) of a list page: full width, pinned to top of its
    scroll container. Order: view filter, calendar filter, period, period nav,
    search (fills), filter bar, switch, action. */
@@ -43,7 +33,20 @@
   border-bottom: var(--border-width) solid var(--border-color);
 }
 
-/* Search field fills free toolbar space */
+/* Items keep their natural width; on a narrow row they wrap to a next line
+   instead of shrinking under their content and overlapping. */
+.page-toolbar > * {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+/* Action stays at end of its line, also after a wrap */
+.page-toolbar > .btn:last-child {
+  margin-left: auto;
+}
+
+/* Search field fills free toolbar space, never under its min width */
+.page-toolbar > .search-input-wrapper,
 .search-input-wrapper {
   flex: 1 1 var(--search-min-width);
   min-width: var(--search-min-width);
@@ -90,8 +93,8 @@
   color: var(--text-placeholder);
 }
 
-/* Filter bar (C10) hugs its segments. Fill: equal segments
-   (--segment-fill-width). Compact: add .status-filter-bar-compact. */
+/* Filter bar (C10) hugs its segments. Fill: segments at least
+   --segment-fill-width. Compact: add .status-filter-bar-compact. */
 .status-filter-bar {
   flex: 0 0 auto;
   display: flex;
@@ -102,8 +105,12 @@
   gap: var(--space-4);
 }
 
+/* Min width, not flex basis: a bar takes its width from segment content, so
+   a wider basis made segments spill out of bar over next toolbar item. */
 .filter-btn {
-  flex: 0 0 var(--segment-fill-width);
+  flex: 0 0 auto;
+  min-width: var(--segment-fill-width);
+  white-space: nowrap;
   padding: 0 var(--space-6);
   height: var(--control-height-sm);
   border: none;
@@ -123,7 +130,7 @@
 }
 
 .status-filter-bar-compact .filter-btn {
-  flex: 0 0 auto;
+  min-width: 0;
 }
 
 .filter-btn:hover {
@@ -264,4 +271,63 @@
 .cell-sub-text {
   font-size: var(--text-xs);
   color: var(--text-muted);
+}
+
+/* Contents table (C16) on a .data-table: lines of a detail page (PO, SO,
+   service). Own card look, so never inside a Card or .data-table-container.
+   No overflow clip, so add line picker list can open past table edge.
+   Name column fills; other columns use token widths. */
+.contents-card {
+  background: var(--surface-main);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+.contents-card > .card-title {
+  margin: 0;
+  padding: var(--space-12) var(--space-16);
+}
+
+.contents-table {
+  table-layout: fixed;
+}
+
+.contents-table .col-type {
+  width: var(--table-col-type-width);
+}
+
+.contents-table .col-sku {
+  width: var(--table-col-sku-width);
+}
+
+.contents-table .col-qty {
+  width: var(--table-col-narrow-width);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.contents-table .col-money {
+  width: var(--table-col-money-width);
+}
+
+.contents-table .col-action {
+  width: var(--table-col-narrow-width);
+  text-align: right;
+}
+
+/* Add line, first row under header (user rule: no scroll in large orders) */
+.contents-table .add-row td {
+  padding-top: var(--space-8);
+  padding-bottom: var(--space-8);
+}
+
+/* Empty state alone in lines */
+.contents-table .state-row td {
+  padding: var(--space-12);
+}
+
+.contents-table .add-row:hover,
+.contents-table .state-row:hover {
+  background: none;
 }

@@ -249,16 +249,8 @@ fn restore_version(connection: &Connection, id: i64, version_number: i64) -> Res
   )?
   .ok_or_else(|| format!("Service {id} has no version {version_number}"))?;
 
-  // A version keeps only its final price. When it equals line total, price was
-  // calculated, so working copy gets no manual price.
-  let line_total: f64 = line_keys(connection, version.id, true)?
-    .iter()
-    .map(|(_, _, quantity, price)| price * *quantity as f64)
-    .sum();
-  let manual_price = version
-    .price
-    .filter(|price| (price - line_total).abs() >= PRICE_EPSILON);
-
+  // A version keeps only its final price, so it always comes back as manual
+  // price (no guess from line total).
   sql(connection.execute(
     "UPDATE service SET name = ?1, description = ?2, category_id = ?3, employee_id = ?4,
        price = ?5 WHERE id = ?6",
@@ -267,7 +259,7 @@ fn restore_version(connection: &Connection, id: i64, version_number: i64) -> Res
       &version.description,
       version.category_id,
       version.employee_id,
-      manual_price,
+      version.price,
       id,
     ),
   ))?;
@@ -1002,8 +994,8 @@ mod tests {
       restored.service.description.as_deref(),
       Some("Engine tune-up")
     );
-    // v1 price was its line total, so no manual price.
-    assert_eq!(restored.service.price, None);
+    // v1 price was its line total; it still comes back as manual price.
+    assert_eq!(restored.service.price, Some(120.0));
     assert_eq!(restored.service.status_id, STATUS_PUBLISHED);
     assert_eq!(restored.service.notes_internal.as_deref(), Some("Keep me"));
     assert!(restored.has_unpublished_changes);

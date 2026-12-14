@@ -1048,11 +1048,10 @@
   .so-screen {
     background: var(--bg-page);
   }
+  /* Page shell detail at full page width, as list pages */
   .so-detail {
     box-sizing: border-box;
     width: 100%;
-    max-width: var(--layout-detail-max-width);
-    margin: 0 auto;
     padding: var(--layout-page-padding) var(--layout-page-gutter);
     display: flex;
     flex-direction: column;
@@ -1069,13 +1068,23 @@
     min-width: 0;
   }
 
-  /* Form grid, inline layout: label column, then field */
+  /* Form grid, inline layout, 2 columns of label + field. Fields at least
+     field width (240): sidebar 240 + gutters 32 + scrollbar 12 + card
+     padding 32 + labels 240 + gaps 72 + fields 480 = 1108. Narrower
+     window: 1 column. */
   dl {
     display: grid;
-    grid-template-columns: var(--field-inline-label-width) 1fr;
+    grid-template-columns:
+      var(--field-inline-label-width) minmax(0, 1fr)
+      var(--field-inline-label-width) minmax(0, 1fr);
     align-items: center;
     gap: var(--space-12) var(--space-24);
     margin: 0;
+  }
+  @media (max-width: 1109px) {
+    dl {
+      grid-template-columns: var(--field-inline-label-width) minmax(0, 1fr);
+    }
   }
   dt,
   dd {

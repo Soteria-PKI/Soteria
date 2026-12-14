@@ -642,15 +642,13 @@
 </section>
 
 <style>
-  /* Detail page: max width, page padding and gutter */
+  /* Detail page at full page width, as list pages: page padding and gutter */
   .po-detail {
     display: flex;
     flex-direction: column;
     gap: var(--space-16);
     box-sizing: border-box;
     width: 100%;
-    max-width: var(--layout-detail-max-width);
-    margin: 0 auto;
     padding: var(--layout-page-padding) var(--layout-page-gutter);
   }
   .po-form {
@@ -659,13 +657,21 @@
     gap: var(--space-16);
   }
 
-  /* Form grid, inline layout: label left, field right */
+  /* Form grid, inline layout, 2 columns of label + field. Narrower window
+     (same breakpoint as SO edit): 1 column. */
   .form-grid {
     display: grid;
-    grid-template-columns: max-content 1fr;
+    grid-template-columns:
+      max-content minmax(0, 1fr)
+      max-content minmax(0, 1fr);
     align-items: center;
     gap: var(--space-12) var(--space-24);
     margin: var(--space-8) 0;
+  }
+  @media (max-width: 1109px) {
+    .form-grid {
+      grid-template-columns: max-content minmax(0, 1fr);
+    }
   }
   dt {
     display: flex;

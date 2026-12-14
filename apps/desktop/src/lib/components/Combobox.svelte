@@ -248,7 +248,7 @@
     background: var(--surface-main);
     border: var(--border-width) solid var(--border-color);
     border-radius: var(--radius-md);
-    box-shadow: var(--shadow-md);
+    box-shadow: var(--shadow-lg);
   }
 
   .combo-group {

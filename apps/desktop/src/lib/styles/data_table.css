@@ -176,6 +176,11 @@
   border-left: var(--border-width-status) solid transparent;
 }
 
+/* Hover on rows without status; status rows use their own hover tint */
+.data-table tbody tr:hover {
+  background-color: var(--surface-muted);
+}
+
 /* Status-Coded Row Background Tints */
 .row-status-progress {
   background-color: var(--status-in-progress-bg);
@@ -183,7 +188,7 @@
 .row-status-progress td:first-child {
   border-left-color: var(--status-in-progress);
 }
-.row-status-progress:hover {
+.data-table tbody tr.row-status-progress:hover {
   background-color: var(--status-in-progress-hover);
 }
 
@@ -193,18 +198,8 @@
 .row-status-critical td:first-child {
   border-left-color: var(--status-critical);
 }
-.row-status-critical:hover {
+.data-table tbody tr.row-status-critical:hover {
   background-color: var(--status-critical-hover);
-}
-
-.row-status-scheduled {
-  background-color: var(--status-scheduled-bg);
-}
-.row-status-scheduled td:first-child {
-  border-left-color: var(--status-scheduled);
-}
-.row-status-scheduled:hover {
-  background-color: rgba(124, 58, 237, 0.15);
 }
 
 .row-status-completed {
@@ -213,7 +208,7 @@
 .row-status-completed td:first-child {
   border-left-color: var(--status-completed);
 }
-.row-status-completed:hover {
+.data-table tbody tr.row-status-completed:hover {
   background-color: var(--status-completed-hover);
 }
 
@@ -223,33 +218,23 @@
 .row-status-awaiting td:first-child {
   border-left-color: var(--status-awaiting);
 }
-.row-status-awaiting:hover {
+.data-table tbody tr.row-status-awaiting:hover {
   background-color: var(--status-awaiting-hover);
 }
 
-/* Status-Preserving Saturated Selection State */
-.data-table tbody tr.is-selected td:first-child {
-  border-left-width: 4px;
+/* Muted row (D19), for example an archived item: muted text, no opacity and
+   no tint, so text and pills keep their contrast. Ids stay links. */
+.data-table tbody tr.row-muted td,
+.row-muted .cell-primary-text,
+.row-muted .order-link {
+  color: var(--text-muted);
 }
 
-.row-status-progress.is-selected {
-  background-color: var(--status-in-progress-selected) !important;
-}
-
-.row-status-critical.is-selected {
-  background-color: var(--status-critical-selected) !important;
-}
-
-.row-status-scheduled.is-selected {
-  background-color: var(--status-scheduled-selected) !important;
-}
-
-.row-status-completed.is-selected {
-  background-color: var(--status-completed-selected) !important;
-}
-
-.row-status-awaiting.is-selected {
-  background-color: var(--status-awaiting-selected) !important;
+/* Money cell (th and td): right-aligned, digits of equal width */
+.data-table .cell-money {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* Typography & Cell Components */
@@ -271,21 +256,6 @@
 .cell-sub-text {
   font-size: var(--text-xs);
   color: var(--text-muted);
-}
-
-.tech-cell {
-  display: flex;
-  align-items: center;
-  gap: var(--space-6);
-}
-
-.tech-badge {
-  font-size: var(--text-3xs);
-  font-weight: var(--font-weight-bold);
-  padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--surface-strong);
-  color: var(--text-title);
 }
 
 .btn-row-action {

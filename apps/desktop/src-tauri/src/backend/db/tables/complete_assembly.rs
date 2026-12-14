@@ -41,8 +41,8 @@ pub struct CompleteAssembly {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct AssemblyLineInput {
-  item_id: i64,
-  quantity: i64,
+  pub(crate) item_id: i64,
+  pub(crate) quantity: i64,
 }
 
 /// An assembly and its full list of lines, sent to create or update. Lines
@@ -51,8 +51,8 @@ pub struct AssemblyLineInput {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct CompleteAssemblyInput {
-  assembly: Assembly,
-  items: Vec<AssemblyLineInput>,
+  pub(crate) assembly: Assembly,
+  pub(crate) items: Vec<AssemblyLineInput>,
 }
 
 /// SQL value: calculated price of assembly `alias` (sum of current item price

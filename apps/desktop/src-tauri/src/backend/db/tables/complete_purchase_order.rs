@@ -284,11 +284,15 @@ fn receive(connection: &Connection, receipt: &ReceiptInput) -> Result<(), String
   Ok(())
 }
 
-/// Ids of `table` ("item" or "item_box") on lines of order `id`.
+/// Ids of `table` ("item" or "item_box") on lines of order `id`. Same join
+/// as `with_lines`: a line whose item or box no longer exists (old databases
+/// without foreign keys) is not on page, so it is not expected either.
 fn ordered_ids(connection: &Connection, id: i64, table: &str) -> Result<HashSet<i64>, String> {
   err_wrap(|| {
     let mut statement = connection.prepare(&format!(
-      "SELECT {table}_id FROM junc_purchase_order_{table} WHERE purchase_order_id = ?1"
+      "SELECT line.{table}_id FROM junc_purchase_order_{table} AS line
+       JOIN {table} ON {table}.id = line.{table}_id
+       WHERE line.purchase_order_id = ?1"
     ))?;
     statement.query_map((id,), |row| row.get(0))?.collect()
   })
@@ -715,6 +719,33 @@ mod tests {
       .is_err()
     );
     assert_eq!(snapshot(&connection), after);
+  }
+
+  #[test]
+  fn receipt_ignores_line_of_deleted_item() {
+    let connection = seeded();
+    // An old database without foreign keys can keep a line of a deleted item.
+    connection
+      .execute_batch("PRAGMA foreign_keys = OFF; DELETE FROM item WHERE id = 9;")
+      .unwrap();
+    let stock: Option<i64> = value(&connection, "SELECT quantity FROM item WHERE id = 4");
+
+    // Item 9 is not on order any more.
+    let with_deleted = receipt(vec![counted(4, 5), counted(9, 6)], vec![counted(4, 2)]);
+    assert!(run(&connection, &with_deleted).is_err());
+
+    // Page shows only lines of items that exist, so it sends only those.
+    run(
+      &connection,
+      &receipt(vec![counted(4, 5)], vec![counted(4, 2)]),
+    )
+    .unwrap();
+    let order = read(&connection, 4);
+    assert_eq!(order.purchase_order.status_id, STATUS_FINISHED);
+    assert_eq!(
+      value::<Option<i64>>(&connection, "SELECT quantity FROM item WHERE id = 4"),
+      stock.map(|s| s + 5)
+    );
   }
 
   #[test]

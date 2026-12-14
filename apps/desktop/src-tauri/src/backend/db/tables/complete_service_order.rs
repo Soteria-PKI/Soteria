@@ -21,7 +21,9 @@
 //!
 //! A "Fini" order is locked: it can't be edited or moved to another status.
 
-use super::complete_assembly::{kit_stock, parts, short_parts};
+use super::complete_assembly::{
+  MAX_QUANTITY, TOO_LARGE, check_quantity, kit_stock, parts, short_parts,
+};
 use super::crud_tables::{Assembly, Item, Labour, ServiceOrder};
 use rusqlite::{Connection, Error, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
@@ -280,7 +282,8 @@ fn held_stock(connection: &Connection, id: i64) -> Result<Stock, Error> {
     let rows = statement.query_map((id,), |row| Ok((row.get(0)?, row.get(1)?)))?;
     for row in rows {
       let (target_id, quantity): (i64, i64) = row?;
-      *stock.entry((kind, target_id)).or_default() += quantity;
+      let held = stock.entry((kind, target_id)).or_default();
+      *held = held.checked_add(quantity).ok_or_else(too_large)?;
     }
   }
   Ok(stock)
@@ -299,27 +302,38 @@ fn move_stock(
     before.keys().chain(after.keys()).copied().collect();
 
   for key in keys {
-    let taken = after.get(&key).copied().unwrap_or(0) - before.get(&key).copied().unwrap_or(0);
+    let taken = after
+      .get(&key)
+      .copied()
+      .unwrap_or(0)
+      .checked_sub(before.get(&key).copied().unwrap_or(0))
+      .ok_or_else(too_large)?;
     if taken == 0 {
       continue;
     }
     let (kind, target_id) = key;
     let table = kind.table();
     // A missing stock quantity counts as 0.
-    connection.execute(
-      &format!("UPDATE {table} SET quantity = COALESCE(quantity, 0) - ?1 WHERE id = ?2"),
-      (taken, target_id),
-    )?;
-    let (name, left): (String, i64) = connection.query_row(
-      &format!("SELECT name, quantity FROM {table} WHERE id = ?1"),
+    let (name, stock): (String, i64) = connection.query_row(
+      &format!("SELECT name, COALESCE(quantity, 0) FROM {table} WHERE id = ?1"),
       (target_id,),
       |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let left = stock.checked_sub(taken).ok_or_else(too_large)?;
+    connection.execute(
+      &format!("UPDATE {table} SET quantity = ?1 WHERE id = ?2"),
+      (left, target_id),
     )?;
     if taken > 0 && left < 0 {
       warnings.push(format!("{name}: {left} in stock"));
     }
   }
   Ok(warnings)
+}
+
+/// Error of stock math whose result does not fit in i64.
+fn too_large() -> Error {
+  Error::ToSqlConversionFailure(TOO_LARGE.into())
 }
 
 /// Moves order `id` to `status_id`, taking or returning its stock. Refused for
@@ -415,14 +429,12 @@ fn check_stock(
   id: i64,
   quantity: i64,
 ) -> Result<StockCheck, String> {
-  if quantity < 1 {
-    return Err("The quantity must be 1 or more".into());
-  }
+  check_quantity(quantity)?;
   let stock = match kind {
     StockKind::Item => item_stock(connection, id)?,
     StockKind::Assembly => kit_stock(connection, id)?.1,
   };
-  let missing = (quantity - stock).max(0);
+  let missing = quantity.checked_sub(stock).ok_or(TOO_LARGE)?.max(0);
   let mut check = StockCheck {
     stock,
     missing,
@@ -440,7 +452,7 @@ fn check_stock(
       let parts = parts(connection, id)?;
       check.build = missing;
       check.recipe_empty = parts.is_empty();
-      check.build_short = short_parts(&parts, missing)
+      check.build_short = short_parts(&parts, missing)?
         .into_iter()
         .map(|(part, needed)| ShortItem {
           item_id: part.item_id,
@@ -473,7 +485,7 @@ fn kits_with_item(
   item_id: i64,
   missing: i64,
 ) -> Result<Vec<KitOption>, String> {
-  let mut kits = err_wrap(|| {
+  let rows: Vec<(i64, String, i64, i64)> = err_wrap(|| {
     let mut statement = connection.prepare(
       "SELECT assembly.id, assembly.name, assembly.quantity, COALESCE(line.quantity, 1)
        FROM junc_assembly_item AS line JOIN assembly ON assembly.id = line.assembly_id
@@ -481,20 +493,24 @@ fn kits_with_item(
     )?;
     statement
       .query_map((item_id,), |row| {
-        let (stock, per_kit): (i64, i64) = (row.get(2)?, row.get(3)?);
-        // Smallest N with N × per_kit >= missing, at most kit stock.
-        let unbuild = ((missing + per_kit - 1) / per_kit).min(stock);
-        Ok(KitOption {
-          assembly_id: row.get(0)?,
-          name: row.get(1)?,
-          stock,
-          unbuild,
-          gives: unbuild * per_kit,
-          covers: unbuild * per_kit >= missing,
-        })
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
       })?
-      .collect::<Result<Vec<_>, _>>()
+      .collect()
   })?;
+  let mut kits = Vec::new();
+  for (assembly_id, name, stock, per_kit) in rows {
+    // Smallest N with N × per_kit >= missing (missing >= 1), at most kit stock.
+    let unbuild = ((missing - 1) / per_kit + 1).min(stock);
+    let gives = unbuild.checked_mul(per_kit).ok_or(TOO_LARGE)?;
+    kits.push(KitOption {
+      assembly_id,
+      name,
+      stock,
+      unbuild,
+      gives,
+      covers: gives >= missing,
+    });
+  }
   kits.sort_by(|a, b| {
     b.covers.cmp(&a.covers).then_with(|| {
       if a.covers {
@@ -618,8 +634,8 @@ fn delete_lines(connection: &Connection, id: i64) -> Result<(), Error> {
   Ok(())
 }
 
-/// Rejects quantities below 1 and an item, labour or assembly that occurs
-/// twice.
+/// Rejects quantities below 1 or above [`MAX_QUANTITY`] and an item, labour
+/// or assembly that occurs twice.
 fn validate_lines(order: &CompleteServiceOrderInput) -> Result<(), String> {
   for (kind, lines) in [
     ("item", &order.items),
@@ -631,6 +647,12 @@ fn validate_lines(order: &CompleteServiceOrderInput) -> Result<(), String> {
       if line.quantity < 1 {
         return Err(format!(
           "The quantity of {kind} {} must be 1 or more",
+          line.id
+        ));
+      }
+      if line.quantity > MAX_QUANTITY {
+        return Err(format!(
+          "The quantity of {kind} {} must be {MAX_QUANTITY} or less",
           line.id
         ));
       }
@@ -930,6 +952,25 @@ mod tests {
     assert!(validate_lines(&input(vec![], vec![line(1, 1), line(1, 2)])).is_err());
     assert!(validate_lines(&input(vec![], vec![line(1, 0)])).is_err());
     assert!(validate_lines(&input(vec![line(1, 1)], vec![line(1, 2)])).is_ok());
+    assert!(validate_lines(&input(vec![line(1, MAX_QUANTITY)], vec![])).is_ok());
+    assert_eq!(
+      validate_lines(&input(vec![line(1, MAX_QUANTITY + 1)], vec![])).unwrap_err(),
+      format!("The quantity of item 1 must be {MAX_QUANTITY} or less")
+    );
+    assert!(validate_lines(&input(vec![], vec![line(1, i64::MAX)])).is_err());
+  }
+
+  /// Huge stock refuses a take and moves nothing, also in a release build
+  /// (no wrap around).
+  #[test]
+  fn huge_stock_refuses_take() {
+    let connection = seeded();
+    connection
+      .execute("UPDATE item SET quantity = ?1 WHERE id = 1", (i64::MIN,))
+      .unwrap();
+    let error = change_status(&connection, 1, STATUS_IN_PROGRESS).unwrap_err();
+    assert_eq!(error.to_string(), TOO_LARGE);
+    assert_eq!(stock(&connection, 1), i64::MIN);
   }
 
   // ---- check_line_stock (SS-258) ----
@@ -1053,5 +1094,61 @@ mod tests {
     // Enough stock: no check of recipe.
     let enough = check_stock(&connection, StockKind::Assembly, 2, 1).unwrap();
     assert!(!enough.recipe_empty);
+  }
+
+  /// Huge values give an error, never a wrapped number.
+  #[test]
+  fn check_line_stock_refuses_huge_values() {
+    let connection = with_kits();
+    let error = format!("The quantity must be {MAX_QUANTITY} or less");
+    for kind in [StockKind::Item, StockKind::Assembly] {
+      assert_eq!(
+        check_stock(&connection, kind, 1, MAX_QUANTITY + 1).unwrap_err(),
+        error
+      );
+      assert_eq!(
+        check_stock(&connection, kind, 1, i64::MAX).unwrap_err(),
+        error
+      );
+    }
+
+    // quantity - stock overflows.
+    connection
+      .execute("UPDATE item SET quantity = ?1 WHERE id = 1", (i64::MIN,))
+      .unwrap();
+    assert_eq!(
+      check_stock(&connection, StockKind::Item, 1, 1).unwrap_err(),
+      TOO_LARGE
+    );
+
+    // Part quantity × kits to build overflows.
+    connection
+      .execute(
+        "UPDATE junc_assembly_item SET quantity = ?1 WHERE assembly_id = 1",
+        (i64::MAX,),
+      )
+      .unwrap();
+    assert_eq!(
+      check_stock(&connection, StockKind::Assembly, 1, 5).unwrap_err(),
+      TOO_LARGE
+    );
+
+    // A huge part quantity: 1 kit covers all.
+    connection
+      .execute(
+        "UPDATE junc_assembly_item SET quantity = ?1 WHERE assembly_id = 3",
+        (i64::MAX,),
+      )
+      .unwrap();
+    let small = check_stock(&connection, StockKind::Item, 2, MAX_QUANTITY)
+      .unwrap()
+      .kits
+      .into_iter()
+      .find(|kit| kit.name == "Small kit")
+      .unwrap();
+    assert_eq!(
+      (small.unbuild, small.gives, small.covers),
+      (1, i64::MAX, true)
+    );
   }
 }

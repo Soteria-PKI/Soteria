@@ -383,12 +383,15 @@ pub(crate) fn parts(connection: &Connection, id: i64) -> Result<Vec<Part>, Strin
 }
 
 /// Parts that are short for `kits` kits, as `(part, needed)`.
-pub(crate) fn short_parts(parts: &[Part], kits: i64) -> Vec<(&Part, i64)> {
-  parts
-    .iter()
-    .map(|part| (part, part.per_kit * kits))
-    .filter(|(part, needed)| part.stock < *needed)
-    .collect()
+pub(crate) fn short_parts(parts: &[Part], kits: i64) -> Result<Vec<(&Part, i64)>, String> {
+  let mut short = Vec::new();
+  for part in parts {
+    let needed = part.per_kit.checked_mul(kits).ok_or(TOO_LARGE)?;
+    if part.stock < needed {
+      short.push((part, needed));
+    }
+  }
+  Ok(short)
 }
 
 /// Name and kit stock of assembly `id`. Empty stock counts as 0.
@@ -406,57 +409,77 @@ pub(crate) fn kit_stock(connection: &Connection, id: i64) -> Result<(String, i64
 }
 
 fn build(connection: &Connection, id: i64, quantity: i64) -> Result<i64, String> {
-  check_move_quantity(quantity)?;
+  check_quantity(quantity)?;
   let (_, stock) = kit_stock(connection, id)?;
   let parts = parts(connection, id)?;
   if parts.is_empty() {
     return Err(NO_ITEMS.into());
   }
-  let short: Vec<String> = short_parts(&parts, quantity)
+  let short: Vec<String> = short_parts(&parts, quantity)?
     .into_iter()
     .map(|(part, needed)| format!("{}: {needed} needed, {} in stock", part.name, part.stock))
     .collect();
   if !short.is_empty() {
     return Err(short.join("; "));
   }
-  move_kits(connection, id, &parts, quantity)?;
-  Ok(stock + quantity)
+  move_kits(connection, id, stock, &parts, quantity)
 }
 
 fn unbuild(connection: &Connection, id: i64, quantity: i64) -> Result<i64, String> {
-  check_move_quantity(quantity)?;
+  check_quantity(quantity)?;
   let (name, stock) = kit_stock(connection, id)?;
   if quantity > stock {
     return Err(format!("{name}: {quantity} to unbuild, {stock} in stock"));
   }
-  move_kits(connection, id, &parts(connection, id)?, -quantity)?;
-  Ok(stock - quantity)
+  move_kits(connection, id, stock, &parts(connection, id)?, -quantity)
 }
 
 /// Error of a build of an assembly without items.
 pub(crate) const NO_ITEMS: &str = "Add items to this assembly before you build it.";
 
-fn check_move_quantity(quantity: i64) -> Result<(), String> {
+/// Largest quantity of one build, unbuild, stock check or service order line.
+/// Keeps stock math far from i64 limits.
+pub(crate) const MAX_QUANTITY: i64 = 1_000_000;
+
+/// Error of stock math whose result does not fit in i64.
+pub(crate) const TOO_LARGE: &str = "The stock values are too large to calculate.";
+
+/// Rejects a quantity below 1 or above [`MAX_QUANTITY`].
+pub(crate) fn check_quantity(quantity: i64) -> Result<(), String> {
   if quantity < 1 {
     return Err("The quantity must be 1 or more".into());
+  }
+  if quantity > MAX_QUANTITY {
+    return Err(format!("The quantity must be {MAX_QUANTITY} or less"));
   }
   Ok(())
 }
 
-/// Adds `kits` kits (below 0: takes them) and moves their items in opposite
-/// direction.
-fn move_kits(connection: &Connection, id: i64, parts: &[Part], kits: i64) -> Result<(), String> {
+/// Adds `kits` kits (below 0: takes them) to kit stock `stock` and moves their
+/// items in opposite direction. Returns new kit stock. All new values are
+/// calculated before a write, so an overflow writes nothing.
+fn move_kits(
+  connection: &Connection,
+  id: i64,
+  stock: i64,
+  parts: &[Part],
+  kits: i64,
+) -> Result<i64, String> {
+  let mut item_stock = Vec::new();
   for part in parts {
-    sql(connection.execute(
-      "UPDATE item SET quantity = COALESCE(quantity, 0) - ?1 WHERE id = ?2",
-      (part.per_kit * kits, part.item_id),
-    ))?;
+    let moved = part.per_kit.checked_mul(kits).ok_or(TOO_LARGE)?;
+    let left = part.stock.checked_sub(moved).ok_or(TOO_LARGE)?;
+    item_stock.push((left, part.item_id));
+  }
+  let kit_stock = stock.checked_add(kits).ok_or(TOO_LARGE)?;
+  for row in item_stock {
+    sql(connection.execute("UPDATE item SET quantity = ?1 WHERE id = ?2", row))?;
   }
   sql(connection.execute(
-    "UPDATE assembly SET quantity = COALESCE(quantity, 0) + ?1 WHERE id = ?2",
-    (kits, id),
+    "UPDATE assembly SET quantity = ?1 WHERE id = ?2",
+    (kit_stock, id),
   ))?;
-  Ok(())
+  Ok(kit_stock)
 }
 
 fn not_found(id: i64) -> String {
@@ -861,6 +884,63 @@ mod tests {
     let id = kit(&connection, Some(3), Some(0), Some(0));
     assert_eq!(unbuild(&connection, id, 3), Ok(0));
     assert_eq!(stocks(&connection, id), (Some(0), Some(6), Some(3)));
+  }
+
+  #[test]
+  fn refuses_quantity_above_max() {
+    let connection = database();
+    let id = kit(&connection, Some(i64::MAX), Some(i64::MAX), Some(i64::MAX));
+    let error = format!("The quantity must be {MAX_QUANTITY} or less");
+    assert_eq!(build(&connection, id, MAX_QUANTITY + 1).unwrap_err(), error);
+    assert_eq!(build(&connection, id, i64::MAX).unwrap_err(), error);
+    assert_eq!(unbuild(&connection, id, i64::MAX).unwrap_err(), error);
+    assert_eq!(
+      stocks(&connection, id),
+      (Some(i64::MAX), Some(i64::MAX), Some(i64::MAX))
+    );
+  }
+
+  /// Huge part quantities or stock refuse a build or unbuild and move nothing,
+  /// also in a release build (no wrap around).
+  #[test]
+  fn huge_values_refuse_build_and_unbuild() {
+    let connection = database();
+    let id = kit(&connection, Some(0), Some(10), Some(10));
+    connection
+      .execute(
+        "UPDATE junc_assembly_item SET quantity = ?1 WHERE item_id = 1",
+        (i64::MAX / 2 + 1,),
+      )
+      .unwrap();
+    assert_eq!(build(&connection, id, 2).unwrap_err(), TOO_LARGE);
+    assert_eq!(stocks(&connection, id), (Some(0), Some(10), Some(10)));
+
+    connection
+      .execute(
+        "UPDATE junc_assembly_item SET quantity = 1 WHERE item_id = 1",
+        (),
+      )
+      .unwrap();
+    connection
+      .execute(
+        "UPDATE assembly SET quantity = ?1 WHERE id = ?2",
+        (i64::MAX, id),
+      )
+      .unwrap();
+    assert_eq!(build(&connection, id, 1).unwrap_err(), TOO_LARGE);
+    assert_eq!(
+      stocks(&connection, id),
+      (Some(i64::MAX), Some(10), Some(10))
+    );
+
+    connection
+      .execute("UPDATE item SET quantity = ?1 WHERE id = 2", (i64::MAX,))
+      .unwrap();
+    assert_eq!(unbuild(&connection, id, 1).unwrap_err(), TOO_LARGE);
+    assert_eq!(
+      stocks(&connection, id),
+      (Some(i64::MAX), Some(10), Some(i64::MAX))
+    );
   }
 
   #[test]

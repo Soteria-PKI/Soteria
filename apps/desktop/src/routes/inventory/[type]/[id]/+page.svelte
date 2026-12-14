@@ -1,0 +1,365 @@
+<script lang="ts">
+  import { invoke } from "@tauri-apps/api/core";
+  import { goto } from "$app/navigation";
+  import { page } from "$app/state";
+  import Banner from "$lib/components/Banner.svelte";
+  import InventoryForm, {
+    type AssemblyLine,
+    type InventoryValues,
+    isValid,
+    SKU_IN_USE,
+    snapshot,
+    toAssemblyInput,
+    toBox,
+    toItem,
+    toLabour,
+    toNewRecord,
+    valuesOf,
+  } from "$lib/components/InventoryForm.svelte";
+  import PageHeader from "$lib/components/PageHeader.svelte";
+  import {
+    editPath,
+    INVENTORY_TYPES,
+    type InventoryType,
+    TYPE_LABEL,
+  } from "$lib/inventory";
+  import type { CompleteAssembly } from "$lib/types/CompleteAssembly";
+  import type { Discount } from "$lib/types/Discount";
+  import type { InventoryKey } from "$lib/types/InventoryKey";
+  import type { InventoryUsage } from "$lib/types/InventoryUsage";
+  import type { Item } from "$lib/types/Item";
+  import type { ItemBox } from "$lib/types/ItemBox";
+  import type { Labour } from "$lib/types/Labour";
+  import type { TaxClass } from "$lib/types/TaxClass";
+  import type { Vendor } from "$lib/types/Vendor";
+
+  /** Types a record can change to (labour never changes type). */
+  const MOVABLE: InventoryType[] = ["item", "box", "assembly"];
+
+  /** Record of edit route, as saved. */
+  type Loaded = {
+    type: InventoryType;
+    id: number;
+    name: string;
+    sku: string | null;
+    values: InventoryValues;
+    usage: InventoryUsage;
+  };
+
+  let loaded = $state<Loaded | null>(null);
+  let draft = $state<InventoryValues | null>(null);
+  /** Type in Type Select; another type than loaded one saves a type change. */
+  let chosenType = $state<InventoryType>("item");
+  let items = $state<Item[]>([]);
+  let vendors = $state<Vendor[]>([]);
+  let taxClasses = $state<TaxClass[]>([]);
+  let discounts = $state<Discount[]>([]);
+  let loading = $state(true);
+  let loadError = $state<string | null>(null);
+  let saving = $state(false);
+  let saveError = $state<string | null>(null);
+  let skuError = $state<string | null>(null);
+  let notice = $state<string | null>(null);
+
+  const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+  const linesOf = (complete: CompleteAssembly): AssemblyLine[] =>
+    complete.items.map(({ item, quantity }) => ({
+      itemId: item.id,
+      name: item.name,
+      sku: item.sku,
+      price: item.price,
+      cost: item.cost,
+      quantity,
+    }));
+
+  /** Reads one record of a type; null when it does not exist. */
+  async function readRecord(
+    type: InventoryType,
+    id: number,
+  ): Promise<{
+    name: string;
+    sku: string | null;
+    values: InventoryValues;
+  } | null> {
+    if (type === "assembly") {
+      const found = await invoke<CompleteAssembly | null>(
+        "read_one_complete_assembly",
+        { id },
+      );
+      return (
+        found && {
+          ...found.assembly,
+          values: valuesOf(found.assembly, linesOf(found)),
+        }
+      );
+    }
+    const command =
+      type === "item"
+        ? "read_one_item"
+        : type === "box"
+          ? "read_one_item_box"
+          : "read_one_labour";
+    const found = await invoke<Item | ItemBox | Labour | null>(command, { id });
+    return (
+      found && { name: found.name, sku: found.sku, values: valuesOf(found) }
+    );
+  }
+
+  /** Reads record, its usage and form options. */
+  async function read(type: InventoryType, id: number): Promise<Loaded | null> {
+    const [record, usage] = await Promise.all([
+      readRecord(type, id),
+      invoke<InventoryUsage>("read_inventory_usage", { kind: type, id }),
+      invoke<Item[]>("read_item").then((r) => (items = r)),
+      invoke<Vendor[]>("read_vendor").then((r) => (vendors = r)),
+      invoke<TaxClass[]>("read_tax_class").then((r) => (taxClasses = r)),
+      invoke<Discount[]>("read_discount").then((r) => (discounts = r)),
+    ]);
+    if (!record) return null;
+    return {
+      type,
+      id,
+      name: record.name,
+      sku: record.sku,
+      values: record.values,
+      usage,
+    };
+  }
+
+  function show(found: Loaded) {
+    loaded = found;
+    draft = {
+      ...found.values,
+      lines: found.values.lines.map((l) => ({ ...l })),
+    };
+    chosenType = found.type;
+    skuError = null;
+  }
+
+  async function load(rawType: string, rawId: string, banner: string | null) {
+    loading = true;
+    loadError = null;
+    saveError = null;
+    loaded = null;
+    draft = null;
+    const type = INVENTORY_TYPES.find((t) => t === rawType);
+    const id = Number(rawId);
+    try {
+      const found = type && Number.isInteger(id) ? await read(type, id) : null;
+      if (!found) {
+        loadError = `${type ? TYPE_LABEL[type] : "Record"} not found.`;
+        return;
+      }
+      show(found);
+      notice =
+        banner === "created" || banner === "saved"
+          ? `${TYPE_LABEL[found.type]} ${banner}.`
+          : null;
+    } catch (e) {
+      loadError = message(e);
+    } finally {
+      loading = false;
+    }
+  }
+
+  // Runs again only when route changes: load reads no state before its first
+  // await.
+  $effect(() => {
+    load(
+      page.params.type ?? "",
+      page.params.id ?? "",
+      page.url.searchParams.get("banner"),
+    );
+  });
+
+  const inUse = $derived(
+    !!loaded &&
+      (loaded.usage.services > 0 ||
+        loaded.usage.serviceVersions > 0 ||
+        loaded.usage.serviceOrders > 0 ||
+        loaded.usage.purchaseOrders > 0 ||
+        loaded.usage.boxes > 0 ||
+        loaded.usage.assemblies > 0 ||
+        loaded.usage.sales > 0),
+  );
+  const typeOptions = $derived(
+    loaded && loaded.type !== "labour" && !inUse ? MOVABLE : null,
+  );
+
+  const plural = (count: number, word: string) =>
+    `${count} ${word}${count === 1 ? "" : "s"}`;
+  // "Used in 2 services and 3 service orders."
+  const usedIn = $derived.by(() => {
+    if (!loaded) return null;
+    const parts = [
+      loaded.usage.services > 0 ? plural(loaded.usage.services, "service") : "",
+      loaded.usage.serviceOrders > 0
+        ? plural(loaded.usage.serviceOrders, "service order")
+        : "",
+    ].filter((part) => part !== "");
+    return parts.length === 0 ? null : `Used in ${parts.join(" and ")}.`;
+  });
+
+  const typeChanged = $derived(!!loaded && chosenType !== loaded.type);
+  const dirty = $derived(
+    !!loaded &&
+      !!draft &&
+      (typeChanged || snapshot(draft) !== snapshot(loaded.values)),
+  );
+  const canSave = $derived(
+    !saving &&
+      dirty &&
+      !skuError &&
+      !!draft &&
+      isValid(chosenType, draft, "edit"),
+  );
+
+  const subtitle = $derived(
+    loaded
+      ? `${TYPE_LABEL[loaded.type]} #${loaded.id}${loaded.sku?.trim() ? ` · ${loaded.sku.trim()}` : ""}`
+      : "",
+  );
+
+  async function saveRecord(current: Loaded, values: InventoryValues) {
+    const { type, id } = current;
+    if (chosenType !== type) {
+      const key = await invoke<InventoryKey>("change_inventory_type", {
+        kind: type,
+        id,
+        record: toNewRecord(chosenType, values),
+      });
+      await goto(`${editPath(key.kind, key.id)}?banner=saved`, {
+        replaceState: true,
+      });
+      return;
+    }
+    if (type === "assembly") {
+      await invoke("update_complete_assembly", {
+        assembly: toAssemblyInput(id, values),
+      });
+    } else {
+      if (type === "item") {
+        await invoke("update_item", { with: toItem(id, values) });
+      } else if (type === "box") {
+        await invoke("update_item_box", { with: toBox(id, values) });
+      } else {
+        await invoke("update_labour", { with: toLabour(id, values) });
+      }
+    }
+    const found = await read(type, id);
+    if (!found) throw new Error(`${TYPE_LABEL[type]} not found.`);
+    show(found);
+    notice = `${TYPE_LABEL[type]} saved.`;
+  }
+
+  async function save() {
+    if (!loaded || !draft || !canSave) return;
+    saving = true;
+    saveError = null;
+    notice = null;
+    try {
+      await saveRecord(loaded, draft);
+    } catch (e) {
+      const text = message(e);
+      if (text === SKU_IN_USE) skuError = text;
+      else saveError = text;
+    } finally {
+      saving = false;
+    }
+  }
+
+  // Drops changes; with none, goes back to list.
+  function cancel() {
+    if (loaded && dirty) {
+      show(loaded);
+      saveError = null;
+    } else {
+      goto("/inventory");
+    }
+  }
+</script>
+
+{#snippet actions()}
+  <button
+    type="button"
+    class="btn btn-danger"
+    disabled={saving}
+    onclick={cancel}>Cancel</button
+  >
+  <button
+    type="button"
+    class="btn btn-success"
+    disabled={!canSave}
+    onclick={save}>{saving ? "Saving…" : "Save"}</button
+  >
+{/snippet}
+
+{#snippet header()}
+  {#if loaded}
+    <PageHeader
+      backHref="/inventory"
+      backLabel="Back to inventory"
+      title={loaded.name}
+      {subtitle}
+      {actions}
+    />
+  {/if}
+  {#if saveError}
+    <Banner tone="error"><p>{saveError}</p></Banner>
+  {:else if notice}
+    <Banner tone="success" ondismiss={() => (notice = null)}
+      ><p>{notice}</p></Banner
+    >
+  {/if}
+  {#if usedIn}
+    <Banner tone="info"><p>{usedIn}</p></Banner>
+  {/if}
+{/snippet}
+
+<section class="inventory-edit">
+  {#if loading || loadError || !loaded || !draft}
+    <div class="inventory-state">
+      <PageHeader
+        backHref="/inventory"
+        backLabel="Back to inventory"
+        showTitle={false}
+      />
+      {#if loadError}
+        <Banner tone="error"><p>{loadError}</p></Banner>
+      {:else}
+        <p class="empty-state">Loading…</p>
+      {/if}
+    </div>
+  {:else}
+    <InventoryForm
+      type={chosenType}
+      bind:values={draft}
+      mode="edit"
+      {typeOptions}
+      ontypechange={(next) => (chosenType = next)}
+      selfItemId={loaded.type === "item" ? loaded.id : null}
+      {items}
+      {vendors}
+      {taxClasses}
+      {discounts}
+      bind:skuError
+      {header}
+    />
+  {/if}
+</section>
+
+<style>
+  .inventory-edit {
+    box-sizing: border-box;
+    width: 100%;
+    padding: var(--layout-page-padding) var(--layout-page-gutter);
+  }
+  .inventory-state {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-16);
+    max-width: var(--layout-detail-max-width);
+    margin: 0 auto;
+  }
+</style>

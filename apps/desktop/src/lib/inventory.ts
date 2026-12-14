@@ -209,6 +209,22 @@ export function cleanTags(names: string[]): string[] {
   return clean;
 }
 
+/**
+ * Tag that typed text adds when a tag field loses focus: spelling of a known
+ * tag with same name, else trimmed text (as its "Add" entry). Null for blank
+ * or picked names.
+ */
+export function typedTag(
+  typed: string,
+  options: string[],
+  picked: string[],
+): string | null {
+  const key = tagKey(typed);
+  if (key === "" || picked.some((name) => tagKey(name) === key)) return null;
+  return cleanTags(options).find((name) => tagKey(name) === key) ??
+    typed.trim();
+}
+
 /** Tags of a form, as text that does not change with order or case. */
 export const tagsSnapshot = (names: string[]) =>
   cleanTags(names).map(tagKey).sort().join("\n");

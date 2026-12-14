@@ -9,6 +9,7 @@ import {
   tagOwner,
   tagsByRow,
   tagsSnapshot,
+  typedTag,
 } from "../src/lib/inventory";
 import type { TagWithLinks } from "../src/lib/types/TagWithLinks";
 
@@ -47,6 +48,17 @@ test("tags snapshot does not change with order or case", () => {
   );
   assert.notEqual(tagsSnapshot(["Engine"]), tagsSnapshot(["Engine", "Kit"]));
   assert.equal(tagsSnapshot([" "]), tagsSnapshot([]));
+});
+
+test("typed tag on blur is trimmed text or spelling of known tag", () => {
+  const options = ["Brakes", "Engine"];
+  assert.equal(typedTag("  Rust proof ", options, []), "Rust proof");
+  assert.equal(typedTag("brakes ", options, []), "Brakes");
+  assert.equal(typedTag("brake", options, []), "brake");
+  assert.equal(typedTag("ENGINE", options, ["engine"]), null);
+  assert.equal(typedTag("kit", [], ["Kit"]), null);
+  assert.equal(typedTag("   ", options, []), null);
+  assert.equal(typedTag("", options, []), null);
 });
 
 test("tag owner has shape of Rust TagOwner", () => {

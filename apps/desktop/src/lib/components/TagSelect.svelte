@@ -3,8 +3,9 @@
   // pills in field, typing filters list. With `allowNew`, a typed name that
   // no tag has can be added; it is saved by page. Same list look and keys
   // as Combobox: arrow keys move, Enter picks or drops, Escape closes,
-  // Backspace in an empty field drops last tag.
-  import { cleanTags, tagKey } from "$lib/inventory";
+  // Backspace in an empty field drops last tag. With `allowNew`, typed text
+  // is added as a tag when field loses focus.
+  import { cleanTags, tagKey, typedTag } from "$lib/inventory";
   import Icon from "./Icon.svelte";
 
   let {
@@ -147,6 +148,9 @@
       }}
       onblur={() => {
         open = false;
+        // Save button takes focus, so a typed name is in value before save.
+        const typed = allowNew ? typedTag(query, options, value) : null;
+        if (typed !== null) value = [...value, typed];
         query = "";
       }}
       {onkeydown}

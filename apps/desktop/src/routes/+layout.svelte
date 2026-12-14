@@ -7,17 +7,26 @@ import "$lib/styles/data_table.css";
 import "$lib/styles/sidebar_nav.css";
 import "$lib/styles/layout.css";
 
+import { page } from "$app/state";
 import SideMenu from "$lib/components/SideMenu.svelte";
+import { accountPaths } from "$lib/routes.js";
 
 let { children } = $props();
+
+// Login and register bring their own <main> and account layout.
+const isAccountPage = $derived(accountPaths.includes(page.url.pathname));
 </script>
 
-<main class="container">
-  <SideMenu />
-  <div class="page">
-    {@render children()}
+{#if isAccountPage}
+  {@render children()}
+{:else}
+  <div class="container">
+    <SideMenu />
+    <main class="page">
+      {@render children()}
+    </main>
   </div>
-</main>
+{/if}
 
 <style>
   :global(body) {

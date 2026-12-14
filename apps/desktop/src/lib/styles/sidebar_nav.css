@@ -66,26 +66,6 @@
   line-height: var(--line-height-tight);
 }
 
-.btn-collapse {
-  background: transparent;
-  border: var(--border-width) solid var(--border-color);
-  color: var(--text-muted);
-  border-radius: var(--radius-md);
-  padding: var(--space-4) var(--space-8);
-  cursor: pointer;
-  font-size: var(--text-2xs);
-  transition:
-    background-color var(--duration-fast) var(--ease-default),
-    border-color var(--duration-fast) var(--ease-default),
-    color var(--duration-fast) var(--ease-default);
-}
-
-.btn-collapse:hover {
-  background: var(--surface-main);
-  color: var(--text-title);
-  border-color: var(--border-subtle);
-}
-
 /* Section Label */
 .sidebar-section-title {
   font-size: var(--text-2xs);
@@ -135,10 +115,6 @@
   font-weight: var(--font-weight-semibold);
 }
 
-.nav-icon {
-  flex-shrink: 0;
-}
-
 .nav-label {
   flex: 1;
   white-space: nowrap;
@@ -146,29 +122,19 @@
   text-overflow: ellipsis;
 }
 
-.nav-badge {
-  font-size: var(--text-2xs);
-  font-weight: var(--font-weight-semibold);
-  padding: var(--space-2) var(--space-6);
-  border-radius: var(--radius-md);
-  background-color: var(--overlay-neutral);
-  color: var(--text-body);
-  line-height: var(--line-height-none);
-}
-
-.nav-item.active .nav-badge {
-  background-color: var(--surface-main);
-  color: var(--accent-primary);
-}
-
-/* Collapsed Rail Overrides */
+/* Collapsed rail (D39): logo above expand button, icon-only nav items with
+   label as Tooltip, user menu beside rail. */
 .sidebar-collapsed .brand-info,
 .sidebar-collapsed .sidebar-section-title,
-.sidebar-collapsed .nav-label,
 .sidebar-collapsed .user-details,
-.sidebar-collapsed .user-chip-chevron,
-.sidebar-collapsed .btn-collapse {
+.sidebar-collapsed .user-chip-chevron {
   display: none;
+}
+
+.sidebar-collapsed .sidebar-header {
+  flex-direction: column;
+  gap: var(--space-8);
+  padding: 0;
 }
 
 .sidebar-collapsed .nav-item {
@@ -176,20 +142,31 @@
   padding: var(--space-10) 0;
 }
 
-.sidebar-collapsed .nav-badge {
+.nav-tooltip {
   position: absolute;
-  top: var(--space-6);
-  right: var(--space-10);
-  width: 6px;
-  height: 6px;
-  padding: 0;
-  border-radius: var(--radius-full);
-  font-size: 0;
-  background-color: var(--accent-primary);
+  top: 50%;
+  left: calc(100% + var(--space-8));
+  display: none;
+  transform: translateY(-50%);
+  pointer-events: none;
 }
 
-.sidebar-collapsed .nav-item.active .nav-badge {
-  background-color: var(--text-on-accent);
+.nav-item:hover .nav-tooltip,
+.nav-item:focus-visible .nav-tooltip {
+  display: block;
+}
+
+.sidebar-collapsed .user-chip {
+  justify-content: center;
+}
+
+/* Left edge 8px right of rail (footer sits inside rail padding), bottom
+   aligned with user chip, same width as expanded panel. */
+.sidebar-collapsed .user-menu {
+  left: calc(100% + var(--space-10) + var(--space-8));
+  right: auto;
+  bottom: 0;
+  width: calc(var(--sidebar-expanded-width) - 2 * var(--space-12));
 }
 
 /* User Profile Footer */
@@ -229,6 +206,7 @@
 }
 
 .user-chip-chevron {
+  display: flex;
   flex-shrink: 0;
   color: var(--text-muted);
   transition: transform var(--duration-fast) var(--ease-default);

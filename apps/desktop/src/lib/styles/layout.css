@@ -1,0 +1,45 @@
+/* ==========================================================================
+   Soteria UI System — Page Layout (Vanilla CSS)
+   File: layout.css
+   Dependencies: tokens.css
+   Page header (C5) is lib/components/PageHeader.svelte.
+   ========================================================================== */
+
+/* heading/page (D7): one title look for every app page h1 */
+h1 {
+  font-size: var(--text-xl);
+  font-weight: var(--font-weight-bold);
+  line-height: var(--line-height-normal);
+  color: var(--text-title);
+}
+
+/* Card (C6, D24). Padding none by default, for a card that holds a toolbar or
+   a list. Never wrap a Data table, Contents table or Price panel: they have
+   their own card look. */
+.card {
+  background-color: var(--surface-main);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+  box-sizing: border-box;
+}
+
+/* Form card */
+.card-pad-md {
+  padding: var(--space-8) var(--space-16);
+}
+
+.card-pad-lg {
+  padding: var(--space-16);
+}
+
+/* Optional section title (label/caps) */
+.card-title {
+  margin: 0 0 var(--space-12);
+  font-size: var(--text-2xs);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-normal);
+  letter-spacing: var(--letter-spacing-caps);
+  text-transform: uppercase;
+  color: var(--text-muted);
+}

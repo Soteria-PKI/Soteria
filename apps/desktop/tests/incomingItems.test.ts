@@ -74,7 +74,7 @@ const fromSimple = (orders: SimpleOrderData[]) =>
 const statuses = [
   { id: 1, name: "Pending" },
   { id: 2, name: "In Transit" },
-  { id: 3, name: "Received" },
+  { id: 3, name: "Finished" },
 ];
 
 const complete = (
@@ -92,9 +92,9 @@ const complete = (
 const fromComplete = (orders: CompleteOrderData[]) =>
   findIncomingItems(linesFromCompleteOrders(orders, statuses), vendors, TODAY);
 
-test("received purchase orders are not incoming", () => {
+test("finished purchase orders are not incoming", () => {
   assert.equal(
-    fromSimple([simple(1, "Received", "2026-11-05", 1, null)]).length,
+    fromSimple([simple(1, "Finished", "2026-11-05", 1, null)]).length,
     0,
   );
   assert.equal(

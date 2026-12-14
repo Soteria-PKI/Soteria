@@ -9,16 +9,20 @@
   import Select, { type SelectOption } from "$lib/components/Select.svelte";
   import {
     EDITABLE_STATUS,
+    FINISHED_STATUS,
     loadPoStatuses,
     statusName,
     statusVariantOf,
   } from "$lib/purchaseOrderStatus";
+  import { formatMoney } from "$lib/services";
   import type { CompletePurchaseOrder } from "$lib/types/CompletePurchaseOrder";
   import type { PoStatus } from "$lib/types/PoStatus";
   import type { PurchaseOrder } from "$lib/types/PurchaseOrder";
   import type { Vendor } from "$lib/types/Vendor";
   import type { Item } from "$lib/types/Item";
   import type { ItemBox } from "$lib/types/ItemBox";
+  import type { JuncItemVendor } from "$lib/types/JuncItemVendor";
+  import type { JuncItemBoxVendor } from "$lib/types/JuncItemBoxVendor";
 
   // One item or item box on the order. `name` and `sku` are only for display.
   type LineKind = "item" | "itemBox";
@@ -28,6 +32,15 @@
     name: string;
     sku: string | null;
     quantity: number | null; // null while the quantity input is empty
+    cost: number | null; // cost of one unit; empty is valid
+  };
+
+  // Vendor link of an item or a box, one shape for both.
+  type VendorLink = {
+    key: string;
+    vendorId: number;
+    cost: number | null;
+    vendorSku: string | null;
   };
 
   // Editable copy of the order.
@@ -51,6 +64,7 @@
   let vendors = $state<Vendor[]>([]);
   let items = $state<Item[]>([]);
   let itemBoxes = $state<ItemBox[]>([]);
+  let links = $state<VendorLink[]>([]);
   let saving = $state(false);
   let saveError = $state<string | null>(null);
   // Vendor, item and box list load error; cancel() keeps it.
@@ -64,19 +78,21 @@
   // Items first, then item boxes, each in the order the backend sends
   // (sorted by name).
   const toLines = (c: CompletePurchaseOrder): Line[] => [
-    ...c.items.map(({ item, quantity }) => ({
+    ...c.items.map(({ item, quantity, cost }) => ({
       kind: "item" as const,
       id: Number(item.id),
       name: item.name,
       sku: item.sku,
       quantity: Number(quantity),
+      cost: num(cost),
     })),
-    ...c.itemBoxes.map(({ itemBox, quantity }) => ({
+    ...c.itemBoxes.map(({ itemBox, quantity, cost }) => ({
       kind: "itemBox" as const,
       id: Number(itemBox.id),
       name: itemBox.name,
       sku: itemBox.sku,
       quantity: Number(quantity),
+      cost: num(cost),
     })),
   ];
 
@@ -190,6 +206,8 @@
   const status = $derived(statusName(statuses, po?.statusId));
   const variant = $derived(statusVariantOf(status));
   const editable = $derived(status === EDITABLE_STATUS);
+  // Receipt changed stock, so a Finished order is read-only, status too.
+  const finished = $derived(status === FINISHED_STATUS);
 
   // The dropdown options are only needed when the form is editable.
   let optionsLoaded = false;
@@ -201,11 +219,27 @@
       invoke<Vendor[]>("read_vendor"),
       invoke<Item[]>("read_item"),
       invoke<ItemBox[]>("read_item_box"),
+      invoke<JuncItemVendor[]>("read_junc_item_vendor"),
+      invoke<JuncItemBoxVendor[]>("read_junc_item_box_vendor"),
     ])
-      .then(([v, i, b]) => {
+      .then(([v, i, b, itemLinks, boxLinks]) => {
         vendors = v;
         items = i;
         itemBoxes = b;
+        links = [
+          ...itemLinks.map((l) => ({
+            key: lineKey("item", Number(l.itemId)),
+            vendorId: Number(l.vendorId),
+            cost: num(l.cost),
+            vendorSku: l.vendorSku,
+          })),
+          ...boxLinks.map((l) => ({
+            key: lineKey("itemBox", Number(l.itemBoxId)),
+            vendorId: Number(l.vendorId),
+            cost: num(l.cost),
+            vendorSku: l.vendorSku,
+          })),
+        ];
       })
       .catch((e) => {
         optionsLoaded = false;
@@ -216,16 +250,24 @@
   const quantityValid = (q: number | null) =>
     q !== null && Number.isInteger(q) && q >= 1;
 
+  // An emptied number input gives undefined, so == null covers both.
+  const costValid = (c: number | null | undefined) =>
+    c == null || (Number.isFinite(c) && c >= 0);
+
+  const snapshot = (d: Draft) =>
+    JSON.stringify({
+      ...d,
+      lines: d.lines.map((l) => ({ ...l, cost: l.cost ?? null })),
+    });
+
   const dirty = $derived(
-    !!complete &&
-      !!draft &&
-      JSON.stringify(draft) !== JSON.stringify(toDraft(complete)),
+    !!complete && !!draft && snapshot(draft) !== snapshot(toDraft(complete)),
   );
   const valid = $derived(
     !!draft &&
       draft.name.trim() !== "" &&
       draft.orderDate.trim() !== "" &&
-      draft.lines.every((l) => quantityValid(l.quantity)),
+      draft.lines.every((l) => quantityValid(l.quantity) && costValid(l.cost)),
   );
 
   // ---- Adding and removing lines ----------------------------------------
@@ -233,43 +275,95 @@
   // Value of the "add" picker: "item:<id>" or "itemBox:<id>", or null.
   let newLine = $state<number | string | null>(null);
   let newLineQuantity = $state<number | null>(1);
+  let newLineCost = $state<number | null>(null);
 
   // Items and boxes already on the order can't be added a second time.
   const onOrder = $derived(
     new Set(draft?.lines.map((l) => lineKey(l.kind, l.id)) ?? []),
   );
 
-  const lineOption = (
-    kind: LineKind,
-    source: Item | ItemBox,
-    group: string,
-  ): SelectOption => {
-    const key = lineKey(kind, Number(source.id));
-    return {
-      value: key,
-      label: source.name,
-      hint: source.sku?.trim() || undefined,
-      group,
-      disabled: onOrder.has(key),
-    };
-  };
+  // Links to vendor of order, by line key.
+  const vendorLinks = $derived(
+    new Map(
+      links
+        .filter((l) => l.vendorId === draft?.vendorId)
+        .map((l) => [l.key, l]),
+    ),
+  );
+  const vendorName = $derived(
+    vendors.find((v) => Number(v.id) === draft?.vendorId)?.name ?? "",
+  );
 
-  const lineOptions = $derived<SelectOption[]>([
-    ...items.map((i) => lineOption("item", i, "Items")),
-    ...itemBoxes.map((b) => lineOption("itemBox", b, "Boxes")),
-  ]);
+  // "<vendor SKU> · <vendor cost>", each part only when it is there.
+  const linkHint = (link: VendorLink) =>
+    [
+      link.vendorSku?.trim() ?? "",
+      link.cost === null ? "" : formatMoney(link.cost),
+    ]
+      .filter((part) => part !== "")
+      .join(" · ") || undefined;
+
+  // Group "From <vendor>" (linked to vendor of order), then "Other items".
+  // Items come before boxes in each group.
+  const lineOptions = $derived.by<SelectOption[]>(() => {
+    const fromVendor: SelectOption[] = [];
+    const other: SelectOption[] = [];
+    const sources = [
+      ...items.map((source) => ({ kind: "item" as const, source })),
+      ...itemBoxes.map((source) => ({ kind: "itemBox" as const, source })),
+    ];
+    for (const { kind, source } of sources) {
+      const key = lineKey(kind, Number(source.id));
+      const link = vendorLinks.get(key);
+      const option = {
+        value: key,
+        label: source.name,
+        disabled: onOrder.has(key),
+      };
+      if (link) {
+        fromVendor.push({
+          ...option,
+          hint: linkHint(link),
+          group: `From ${vendorName}`,
+        });
+      } else {
+        other.push({
+          ...option,
+          hint: source.sku?.trim() || undefined,
+          group: "Other items",
+        });
+      }
+    }
+    return [...fromVendor, ...other];
+  });
 
   const vendorOptions = $derived<SelectOption[]>([
     { value: null, label: "—" },
     ...vendors.map((v) => ({ value: Number(v.id), label: v.name })),
   ]);
 
+  // Only a receipt sets Finished.
   const statusOptions = $derived<SelectOption[]>(
-    statuses.map((s) => ({ value: Number(s.id), label: s.name })),
+    statuses
+      .filter((s) => s.name !== FINISHED_STATUS)
+      .map((s) => ({ value: Number(s.id), label: s.name })),
   );
 
+  // A picked line takes cost of its vendor link as default; other items
+  // start with an empty cost.
+  function pickLine(value: number | string | null) {
+    newLineCost =
+      value === null ? null : (vendorLinks.get(String(value))?.cost ?? null);
+  }
+
   function addLine() {
-    if (!draft || newLine === null || !quantityValid(newLineQuantity)) return;
+    if (
+      !draft ||
+      newLine === null ||
+      !quantityValid(newLineQuantity) ||
+      !costValid(newLineCost)
+    )
+      return;
     const key = String(newLine);
     const [kind, rawId] = key.split(":") as [LineKind, string];
     const id = Number(rawId);
@@ -285,9 +379,19 @@
       name: source.name,
       sku: source.sku,
       quantity: newLineQuantity,
+      cost: newLineCost ?? null,
     });
     newLine = null;
     newLineQuantity = 1;
+    newLineCost = null;
+  }
+
+  // Enter adds a line, not a form submit.
+  function addOnEnter(e: KeyboardEvent) {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      addLine();
+    }
   }
 
   function removeLine(index: number) {
@@ -301,7 +405,7 @@
     const linesOf = (kind: LineKind) =>
       d.lines
         .filter((l) => l.kind === kind)
-        .map((l) => ({ id: l.id, quantity: l.quantity }));
+        .map((l) => ({ id: l.id, quantity: l.quantity, cost: l.cost ?? null }));
     return {
       purchaseOrder: {
         id,
@@ -384,6 +488,7 @@
           <th>Name</th>
           <th class="col-sku">SKU</th>
           <th class="col-qty">Qty</th>
+          <th class="col-money cell-money">Cost</th>
           {#if canEdit}<th class="col-action"></th>{/if}
         </tr>
       </thead>
@@ -394,6 +499,7 @@
               <Select
                 options={lineOptions}
                 bind:value={newLine}
+                onchange={pickLine}
                 placeholder="Add an item or box…"
                 ariaLabel="Item or box to add"
               />
@@ -407,20 +513,31 @@
                 step="1"
                 aria-label="Quantity to add"
                 bind:value={newLineQuantity}
-                onkeydown={(e) => {
-                  // Enter adds the line instead of submitting the whole form.
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    addLine();
-                  }
-                }}
+                onkeydown={addOnEnter}
               />
+            </td>
+            <td class="col-money">
+              <div class="money-field">
+                <span class="money-prefix">$</span>
+                <input
+                  class="form-input cost-input-sm"
+                  aria-invalid={!costValid(newLineCost)}
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  aria-label="Cost to add"
+                  bind:value={newLineCost}
+                  onkeydown={addOnEnter}
+                />
+              </div>
             </td>
             <td class="col-action">
               <button
                 type="button"
                 class="btn btn-secondary btn-sm"
-                disabled={newLine === null || !quantityValid(newLineQuantity)}
+                disabled={newLine === null ||
+                  !quantityValid(newLineQuantity) ||
+                  !costValid(newLineCost)}
                 onclick={addLine}
               >
                 Add
@@ -450,6 +567,24 @@
                 {line.quantity}
               {/if}
             </td>
+            <td class="col-money cell-money">
+              {#if canEdit && draft}
+                <div class="money-field">
+                  <span class="money-prefix">$</span>
+                  <input
+                    class="form-input cost-input-sm"
+                    aria-invalid={!costValid(line.cost)}
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    aria-label="Cost of {line.name}"
+                    bind:value={draft.lines[index].cost}
+                  />
+                </div>
+              {:else}
+                {line.cost === null ? "—" : formatMoney(line.cost)}
+              {/if}
+            </td>
             {#if canEdit}
               <td class="col-action">
                 <button
@@ -466,7 +601,7 @@
           </tr>
         {:else}
           <tr class="state-row">
-            <td colspan={canEdit ? 5 : 4}>
+            <td colspan={canEdit ? 6 : 5}>
               <p class="empty-state">No items on this order.</p>
             </td>
           </tr>
@@ -477,7 +612,10 @@
 {/snippet}
 
 {#snippet statusField()}
-  {#if draft}
+  {#if finished}
+    <dt class="input-label">Status</dt>
+    <dd class="field-value">{status}</dd>
+  {:else if draft}
     <dt><label class="input-label" for="po-status">Status</label></dt>
     <dd>
       <Select
@@ -556,7 +694,7 @@
       backLabel="Back to purchase orders"
       title={po.orderId}
       status={statusPill}
-      {actions}
+      actions={finished ? undefined : actions}
     />
 
     {#if loadError}
@@ -682,5 +820,25 @@
   .field-value {
     font-size: var(--text-sm);
     color: var(--text-title);
+  }
+
+  /* Number field sm with prefix "$" (F3) for a line cost */
+  .money-field {
+    position: relative;
+  }
+  .money-prefix {
+    position: absolute;
+    top: 50%;
+    left: var(--space-8);
+    transform: translateY(-50%);
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+    pointer-events: none;
+  }
+  .cost-input-sm {
+    width: 100%;
+    height: var(--control-height-sm);
+    padding-left: calc(var(--space-8) + var(--space-12));
+    text-align: right;
   }
 </style>

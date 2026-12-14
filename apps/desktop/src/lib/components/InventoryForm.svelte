@@ -974,6 +974,9 @@
   .price-panel .card-title {
     margin: 0;
   }
+  .price-panel .field {
+    flex: none;
+  }
   .price-rows {
     margin: 0;
     display: flex;

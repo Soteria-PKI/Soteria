@@ -67,6 +67,16 @@ pub(crate) fn effective_price_sql(alias: &str) -> String {
   format!("COALESCE({alias}.price, {})", calculated_price_sql(alias))
 }
 
+/// SQL value: price of row `alias` of `table` (labour, item or assembly):
+/// effective price for an assembly, `price` column for the others.
+pub(crate) fn price_sql(table: &str, alias: &str) -> String {
+  if table == "assembly" {
+    effective_price_sql(alias)
+  } else {
+    format!("{alias}.price")
+  }
+}
+
 fn sum_of_items_sql(alias: &str, column: &str) -> String {
   format!(
     "(SELECT COALESCE(SUM(COALESCE(part_item.{column}, 0) * COALESCE(part.quantity, 1)), 0)

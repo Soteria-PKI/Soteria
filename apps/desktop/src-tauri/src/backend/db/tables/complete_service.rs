@@ -3,6 +3,7 @@
 //! version (see `service_migration::freeze_version`); web side and
 //! appointments only use versions.
 
+use super::complete_assembly::price_sql;
 use super::crud_tables::{Assembly, Item, Labour, Service};
 use crate::backend::db::service_migration::{
   LINE_KINDS, STATUS_PUBLISHED, STATUS_VERSION, freeze_version,
@@ -44,6 +45,9 @@ pub struct ServiceItemLine {
 pub struct ServiceAssemblyLine {
   assembly: Assembly,
   quantity: i64,
+  /// Manual price of the assembly, else its calculated price. Line price is
+  /// this × quantity.
+  effective_price: f64,
 }
 
 /// A working copy with its lines and values that Rust calculates.
@@ -204,6 +208,7 @@ fn read(connection: &Connection, id: i64) -> Result<Option<CompleteService>, Str
     Ok(ServiceAssemblyLine {
       assembly: Assembly::from_row(row)?,
       quantity: row.get("line_quantity")?,
+      effective_price: row.get::<_, Option<f64>>("line_price")?.unwrap_or(0.0),
     })
   })?;
 
@@ -438,10 +443,11 @@ fn lines<T>(
   map: impl FnMut(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
 ) -> Result<Vec<T>, String> {
   // `line_quantity` is aliased: items also have a `quantity` column (stock).
+  let price = price_sql(kind, "target");
   sql(
     connection
       .prepare(&format!(
-        "SELECT target.*, line.quantity AS line_quantity
+        "SELECT target.*, line.quantity AS line_quantity, {price} AS line_price
          FROM junc_service_{kind} AS line JOIN {kind} AS target ON target.id = line.{kind}_id
          WHERE line.service_id = ?1 ORDER BY target.name"
       ))
@@ -455,9 +461,9 @@ fn line_keys(connection: &Connection, id: i64, frozen: bool) -> Result<Vec<LineK
   let mut keys = Vec::new();
   for kind in LINE_KINDS {
     let price = if frozen {
-      "line.unit_price"
+      "line.unit_price".to_string()
     } else {
-      "target.price"
+      price_sql(kind, "target")
     };
     let rows: Vec<(i64, i64, Option<f64>)> = sql(
       connection
@@ -708,6 +714,50 @@ mod tests {
 
     // Nothing changed: no new version.
     assert_eq!(publish(&connection, id).unwrap(), None);
+  }
+
+  /// An assembly without a manual price counts at its calculated price, in
+  /// working copy and in frozen version.
+  #[test]
+  fn assembly_without_manual_price_uses_calculated_price() {
+    let connection = seeded();
+    // Wiper Service Kit: 1 × Wiper Blade Pair at 24.99.
+    connection
+      .execute("UPDATE assembly SET price = NULL WHERE id = 6", ())
+      .unwrap();
+    let service = Service {
+      name: "Wiper service".into(),
+      ..Default::default()
+    };
+    let id = create(
+      &connection,
+      CompleteServiceInput {
+        service,
+        labours: vec![line(6, 1)],
+        items: vec![],
+        assemblies: vec![line(6, 2)],
+      },
+    )
+    .unwrap();
+
+    let draft = one(&connection, id);
+    assert!((draft.assemblies[0].effective_price - 24.99).abs() < PRICE_EPSILON);
+    // 49.99 labour + 2 × 24.99
+    assert!((draft.calculated_price - 99.97).abs() < PRICE_EPSILON);
+
+    let version = publish(&connection, id).unwrap().unwrap();
+    let (frozen, final_price): (f64, f64) = connection
+      .query_row(
+        "SELECT line.unit_price, service.price
+         FROM junc_service_assembly AS line JOIN service ON service.id = line.service_id
+         WHERE line.service_id = ?1",
+        (version,),
+        |row| Ok((row.get(0)?, row.get(1)?)),
+      )
+      .unwrap();
+    assert!((frozen - 24.99).abs() < PRICE_EPSILON);
+    assert!((final_price - 99.97).abs() < PRICE_EPSILON);
+    assert!(!one(&connection, id).has_unpublished_changes);
   }
 
   #[test]

@@ -4,6 +4,7 @@
 //! `CREATE TABLE IF NOT EXISTS` does not alter an existing table.
 
 use super::database_connection::{has_column, without_foreign_keys};
+use super::tables::complete_assembly::price_sql;
 use rusqlite::{Connection, Result};
 
 /// Status ids from `service_status` (created by schema).
@@ -117,7 +118,8 @@ fn add_published_on(conn: &Connection) -> Result<()> {
 
 /// Copies working copy `service_id` and its lines into a new version row
 /// (status `version`, next `version_number`, today as `published_on`). Each
-/// line gets current price of its labour, item or assembly. Internal notes stay
+/// line gets current price of its labour, item or assembly (effective price of
+/// an assembly, see `complete_assembly`). Internal notes stay
 /// on working copy only. Version `price` is
 /// manual price of working copy, or else sum of unit price × quantity. Returns
 /// id of new version.
@@ -137,10 +139,11 @@ pub(crate) fn freeze_version(conn: &Connection, service_id: i64) -> Result<i64> 
   let version = conn.last_insert_rowid();
 
   for kind in LINE_KINDS {
+    let price = price_sql(kind, "target");
     conn.execute(
       &format!(
         "INSERT INTO junc_service_{kind} (service_id, {kind}_id, quantity, unit_price)
-           SELECT ?1, line.{kind}_id, line.quantity, COALESCE(target.price, 0)
+           SELECT ?1, line.{kind}_id, line.quantity, COALESCE({price}, 0)
            FROM junc_service_{kind} AS line
            JOIN {kind} AS target ON target.id = line.{kind}_id
            WHERE line.service_id = ?2"

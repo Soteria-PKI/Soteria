@@ -4,4 +4,12 @@ import type { Assembly } from "./Assembly";
 /**
  * One assembly on a service and its quantity.
  */
-export type ServiceAssemblyLine = { assembly: Assembly; quantity: number };
+export type ServiceAssemblyLine = {
+  assembly: Assembly;
+  quantity: number;
+  /**
+   * Manual price of the assembly, else its calculated price. Line price is
+   * this × quantity.
+   */
+  effectivePrice: number;
+};

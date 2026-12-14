@@ -12,7 +12,6 @@
     statusVariantOf,
     takesStock,
   } from "$lib/serviceOrderStatus";
-  import { soNotice } from "$lib/state/serviceOrderNotice.svelte";
   import Banner from "$lib/components/Banner.svelte";
   import Dialog from "$lib/components/Dialog.svelte";
   import Icon from "$lib/components/Icon.svelte";
@@ -609,11 +608,10 @@
     saving = true;
     saveError = null;
     try {
-      const result = await invoke<ServiceOrderSaveResult>(
-        "create_complete_service_order",
-        { order: toInput(0, draft) },
-      );
-      soNotice.warnings = result.warnings;
+      // List shows stock below zero itself (SS-260), so warnings stay unused.
+      await invoke<ServiceOrderSaveResult>("create_complete_service_order", {
+        order: toInput(0, draft),
+      });
       await goto("/ServiceOrder");
     } catch (e) {
       saveError = e instanceof Error ? e.message : String(e);
@@ -627,11 +625,9 @@
     saving = true;
     saveError = null;
     try {
-      const result = await invoke<ServiceOrderSaveResult>(
-        "update_complete_service_order",
-        { order: toInput(order.id, draft) },
-      );
-      soNotice.warnings = result.warnings;
+      await invoke<ServiceOrderSaveResult>("update_complete_service_order", {
+        order: toInput(order.id, draft),
+      });
       await goto("/ServiceOrder");
     } catch (e) {
       saveError = e instanceof Error ? e.message : String(e);

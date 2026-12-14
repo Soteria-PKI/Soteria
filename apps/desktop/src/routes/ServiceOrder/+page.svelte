@@ -21,7 +21,11 @@
         statusRank,
         statusVariantOf,
     } from "$lib/serviceOrderStatus";
-    import { soNotice } from "$lib/state/serviceOrderNotice.svelte";
+    import { goto } from "$app/navigation";
+    import { belowZeroText } from "$lib/reorderList";
+    import type { Assembly } from "$lib/types/Assembly";
+    import type { Item } from "$lib/types/Item";
+    import type { ItemBox } from "$lib/types/ItemBox";
 
     // One list row: the order's own fields, its status, and the names of
     // everything on it, placed before the notes so the column order reads
@@ -119,7 +123,25 @@
     // Shown alone in list rows (G14)
     let loadError: string | null = $state(null);
 
+    // Items, boxes and kits with stock below zero (SS-260). Banner shows while
+    // count is 1 or more; a status move changes stock, so it reads again.
+    let belowZero = $state(0);
+
+    async function countBelowZero() {
+        try {
+            const records = await Promise.all([
+                invoke<Item[]>("read_item"),
+                invoke<ItemBox[]>("read_item_box"),
+                invoke<Assembly[]>("read_assembly"),
+            ]);
+            belowZero = records.flat().filter((r) => (r.quantity ?? 0) < 0).length;
+        } catch (error) {
+            console.error(error);
+        }
+    }
+
     onMount(async () => {
+        countBelowZero();
         try {
             const [orders, s] = await Promise.all([
                 invoke<CompleteServiceOrder[]>("read_complete_service_order"),
@@ -148,12 +170,12 @@
         moving = row.id;
         actionError = null;
         try {
-            const result = await invoke<ServiceOrderSaveResult>("set_service_order_status", {
+            await invoke<ServiceOrderSaveResult>("set_service_order_status", {
                 id: row.id,
                 statusId,
             });
             row.status = statusId;
-            soNotice.warnings = result.warnings;
+            countBelowZero();
         } catch (error) {
             actionError = `Couldn't change service order #${row.id}: ${error}`;
         } finally {
@@ -221,11 +243,15 @@
         <a class="btn btn-primary" href="/ServiceOrder/Edit">New service order</a>
     </div>
 
-    {#if actionError || soNotice.warnings.length > 0}
+    {#if actionError || belowZero > 0}
         <div class="so-messages">
-            {#if soNotice.warnings.length > 0}
-                <Banner tone="error" actionLabel="Dismiss" onaction={() => (soNotice.warnings = [])}>
-                    Stock below zero: {soNotice.warnings.join(", ")}
+            {#if belowZero > 0}
+                <Banner
+                    tone="error"
+                    actionLabel="See reorder list"
+                    onaction={() => goto("/purchase-orders/reorder")}
+                >
+                    {belowZeroText(belowZero)}
                 </Banner>
             {/if}
             {#if actionError}

@@ -94,6 +94,22 @@ pub struct CompleteServiceInput {
   assemblies: Vec<ServiceLineInput>,
 }
 
+/// One frozen version of a service, for version history.
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ServiceVersion {
+  /// Row id of version (appointments point to it).
+  id: i64,
+  version_number: i64,
+  /// Publish date (YYYY-MM-DD).
+  published_on: Option<String>,
+  /// Final price of version.
+  price: Option<f64>,
+  /// Newest version of service.
+  is_newest: bool,
+}
+
 /// Reads all working copies (drafts, published, archived) with their lines.
 #[tauri::command]
 pub(crate) fn read_complete_service() -> Result<Vec<CompleteService>, String> {
@@ -168,6 +184,107 @@ pub(crate) fn delete_draft_service(id: i64) -> Result<(), String> {
 #[tauri::command]
 pub(crate) fn update_service_notes(id: i64, notes: Option<String>) -> Result<(), String> {
   in_transaction(|connection| update_notes(connection, id, notes))
+}
+
+/// Lists versions of a working copy, newest first. Empty for a service that
+/// was never published.
+#[tauri::command]
+pub(crate) fn read_service_versions(id: i64) -> Result<Vec<ServiceVersion>, String> {
+  versions(&open()?, id)
+}
+
+/// Copies a version of a working copy back into that working copy: name,
+/// description, category, employee, manual price, and lines. Status and
+/// internal notes do not change. Refused on an archived service.
+#[tauri::command]
+pub(crate) fn restore_service_version(id: i64, version_number: i64) -> Result<(), String> {
+  in_transaction(|connection| restore_version(connection, id, version_number))
+}
+
+fn versions(connection: &Connection, id: i64) -> Result<Vec<ServiceVersion>, String> {
+  working_copy(connection, id)?.ok_or_else(|| not_working_copy(id))?;
+  let mut versions: Vec<ServiceVersion> = sql(
+    connection
+      .prepare(&format!(
+        "SELECT id, version_number, published_on, price FROM service
+         WHERE version_of = ?1 AND status_id = {STATUS_VERSION}
+         ORDER BY version_number DESC"
+      ))
+      .and_then(|mut statement| {
+        statement
+          .query_map((id,), |row| {
+            Ok(ServiceVersion {
+              id: row.get(0)?,
+              version_number: row.get(1)?,
+              published_on: row.get(2)?,
+              price: row.get(3)?,
+              is_newest: false,
+            })
+          })?
+          .collect()
+      }),
+  )?;
+  if let Some(newest) = versions.first_mut() {
+    newest.is_newest = true;
+  }
+  Ok(versions)
+}
+
+fn restore_version(connection: &Connection, id: i64, version_number: i64) -> Result<(), String> {
+  let working = working_copy(connection, id)?.ok_or_else(|| not_working_copy(id))?;
+  if working.status_id == STATUS_ARCHIVED {
+    return Err("Restore the service before you restore a version of it".into());
+  }
+  let version = sql(
+    connection
+      .query_row(
+        &format!(
+          "SELECT * FROM service
+           WHERE version_of = ?1 AND version_number = ?2 AND status_id = {STATUS_VERSION}"
+        ),
+        (id, version_number),
+        Service::from_row,
+      )
+      .optional(),
+  )?
+  .ok_or_else(|| format!("Service {id} has no version {version_number}"))?;
+
+  // A version keeps only its final price. When it equals line total, price was
+  // calculated, so working copy gets no manual price.
+  let line_total: f64 = line_keys(connection, version.id, true)?
+    .iter()
+    .map(|(_, _, quantity, price)| price * *quantity as f64)
+    .sum();
+  let manual_price = version
+    .price
+    .filter(|price| (price - line_total).abs() >= PRICE_EPSILON);
+
+  sql(connection.execute(
+    "UPDATE service SET name = ?1, description = ?2, category_id = ?3, employee_id = ?4,
+       price = ?5 WHERE id = ?6",
+    (
+      &version.name,
+      &version.description,
+      version.category_id,
+      version.employee_id,
+      manual_price,
+      id,
+    ),
+  ))?;
+  for kind in LINE_KINDS {
+    sql(connection.execute(
+      &format!("DELETE FROM junc_service_{kind} WHERE service_id = ?1"),
+      (id,),
+    ))?;
+    sql(connection.execute(
+      &format!(
+        "INSERT INTO junc_service_{kind} (service_id, {kind}_id, quantity)
+           SELECT ?1, {kind}_id, quantity FROM junc_service_{kind} WHERE service_id = ?2"
+      ),
+      (id, version.id),
+    ))?;
+  }
+  Ok(())
 }
 
 fn update_notes(connection: &Connection, id: i64, notes: Option<String>) -> Result<(), String> {
@@ -848,6 +965,78 @@ mod tests {
     assert_eq!(one(&connection, 1).service.status_id, STATUS_DRAFT);
     // Restore works only on an archived service.
     assert!(set_status(&connection, 1, &[STATUS_ARCHIVED], STATUS_DRAFT).is_err());
+  }
+
+  #[test]
+  fn lists_versions_newest_first() {
+    let connection = seeded();
+    let inspection = versions(&connection, 14).unwrap();
+    let numbers: Vec<(i64, i64, bool)> = inspection
+      .iter()
+      .map(|version| (version.id, version.version_number, version.is_newest))
+      .collect();
+    assert_eq!(numbers, vec![(16, 2, true), (15, 1, false)]);
+    assert_eq!(inspection[0].published_on.as_deref(), Some("2026-11-15"));
+    assert!((inspection[1].price.unwrap() - 120.0).abs() < PRICE_EPSILON);
+
+    // Never published: no versions. A version has no versions of its own.
+    assert!(versions(&connection, 11).unwrap().is_empty());
+    assert!(versions(&connection, 15).is_err());
+  }
+
+  #[test]
+  fn restores_version_lines_into_working_copy() {
+    let connection = seeded();
+    update_notes(&connection, 14, Some("Keep me".into())).unwrap();
+    restore_version(&connection, 14, 1).unwrap();
+
+    let restored = one(&connection, 14);
+    let labours: Vec<(i64, i64)> = restored
+      .labours
+      .iter()
+      .map(|line| (line.labour.id, line.quantity))
+      .collect();
+    assert_eq!(labours, vec![(5, 1)]);
+    assert!(restored.items.is_empty() && restored.assemblies.is_empty());
+    assert_eq!(
+      restored.service.description.as_deref(),
+      Some("Engine tune-up")
+    );
+    // v1 price was its line total, so no manual price.
+    assert_eq!(restored.service.price, None);
+    assert_eq!(restored.service.status_id, STATUS_PUBLISHED);
+    assert_eq!(restored.service.notes_internal.as_deref(), Some("Keep me"));
+    assert!(restored.has_unpublished_changes);
+    // Version itself does not change.
+    assert_eq!(line_keys(&connection, 15, true).unwrap().len(), 1);
+
+    // A manual price comes back as manual price.
+    let mut input = brake_input(&connection);
+    input.service.price = Some(450.0);
+    update(&connection, input).unwrap();
+    publish(&connection, 1).unwrap().unwrap();
+    let mut input = brake_input(&connection);
+    input.service.price = None;
+    input.items.clear();
+    update(&connection, input).unwrap();
+    restore_version(&connection, 1, 2).unwrap();
+    let brake = one(&connection, 1);
+    assert_eq!(brake.service.price, Some(450.0));
+    assert_eq!(brake.items.len(), 1);
+    assert!(!brake.has_unpublished_changes);
+  }
+
+  #[test]
+  fn restore_of_missing_version_fails() {
+    let connection = seeded();
+    assert!(restore_version(&connection, 14, 9).is_err());
+    // Service 2 has only v1.
+    assert!(restore_version(&connection, 2, 2).is_err());
+    // A version is not a working copy.
+    assert!(restore_version(&connection, 15, 1).is_err());
+    // Archived service 12 has v1, but is refused.
+    assert!(restore_version(&connection, 12, 1).is_err());
+    assert_eq!(one(&connection, 14).labours.len(), 2);
   }
 
   #[test]

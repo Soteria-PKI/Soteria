@@ -85,22 +85,22 @@
     flex-direction: column;
     gap: 16px;
     padding: 24px;
-    background: var(--surface-main, #ffffff);
-    border: 1px solid var(--border-color, #e2e8f0);
-    border-radius: var(--radius-lg, 6px);
+    background: var(--surface-main);
+    border: var(--border-width) solid var(--border-color);
+    border-radius: var(--radius-lg);
     box-shadow: var(--shadow-lg);
-    font-family: var(--font-sans, "DM Sans", sans-serif);
+    font-family: var(--font-sans);
   }
 
   h2 {
     margin: 0;
-    font-size: var(--text-lg, 18px);
-    color: var(--text-title, #0f172a);
+    font-size: var(--text-lg);
+    color: var(--text-title);
   }
 
   .confirm-body {
-    font-size: var(--text-sm, 13px);
-    color: var(--text-body, #334155);
+    font-size: var(--text-sm);
+    color: var(--text-body);
   }
 
   /* Body sits in a flex column with gap: browser margins of caller's top-level

@@ -77,7 +77,7 @@
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
     min-height: 600px;
-    border-top: 1px solid var(--border-color, #e2e8f0);
+    border-top: var(--border-width) solid var(--border-color);
   }
 
   .month-day-name {
@@ -85,9 +85,9 @@
     font-size: 10px;
     text-transform: uppercase;
     letter-spacing: 0.04em;
-    color: var(--text-muted, #64748b);
-    background: var(--surface-sidebar, #f8fafc);
-    border-bottom: 1px solid var(--border-color, #e2e8f0);
+    color: var(--text-muted);
+    background: var(--surface-sidebar);
+    border-bottom: var(--border-width) solid var(--border-color);
   }
 
   .month-day {
@@ -96,17 +96,17 @@
     display: flex;
     flex-direction: column;
     gap: 4px;
-    border-right: 1px solid var(--border-color, #e2e8f0);
-    border-bottom: 1px solid var(--border-color, #e2e8f0);
+    border-right: var(--border-width) solid var(--border-color);
+    border-bottom: var(--border-width) solid var(--border-color);
   }
   .month-day:nth-of-type(7n) {
     border-right: none;
   }
   .month-day.outside {
-    background: var(--surface-sidebar, #f8fafc);
+    background: var(--surface-sidebar);
   }
   .month-day.outside .month-date {
-    color: var(--text-muted, #64748b);
+    color: var(--text-muted);
     font-weight: 400;
   }
 
@@ -120,12 +120,12 @@
     justify-content: center;
     font-size: 11px;
     font-weight: 600;
-    color: var(--text-title, #0f172a);
+    color: var(--text-title);
   }
   .month-date.today {
     border-radius: 50%;
-    background: var(--accent-primary, #2563eb);
-    color: var(--text-on-accent, #ffffff);
+    background: var(--accent-primary);
+    color: var(--text-on-accent);
   }
 
   .entry {
@@ -139,19 +139,14 @@
     cursor: pointer;
     font-size: 11px;
     font-weight: 500;
-    color: var(--accent-primary, #2563eb);
-    background: var(--accent-subtle, #eff6ff);
-    border-left: 3px solid var(--accent-primary, #2563eb);
+    color: var(--accent-primary);
+    background: var(--accent-subtle);
+    border-left: 3px solid var(--accent-primary);
     border-radius: 2px;
   }
   .entry.selected {
-    color: var(--text-on-accent, #ffffff);
-    background: var(--accent-primary, #2563eb);
-  }
-  .entry:focus-visible,
-  .more:focus-visible {
-    outline: 2px solid var(--accent-primary, #2563eb);
-    outline-offset: 1px;
+    color: var(--text-on-accent);
+    background: var(--accent-primary);
   }
 
   .more-wrap {
@@ -163,7 +158,7 @@
     cursor: pointer;
     font-size: 10px;
     font-weight: 500;
-    color: var(--accent-primary, #2563eb);
+    color: var(--accent-primary);
   }
   .more:hover {
     text-decoration: underline;
@@ -178,8 +173,8 @@
     padding: 4px 8px;
     white-space: nowrap;
     font-size: 11px;
-    color: var(--text-on-accent, #ffffff);
-    background: var(--text-title, #0f172a);
+    color: var(--text-on-accent);
+    background: var(--text-title);
     border-radius: 4px;
     visibility: hidden;
   }

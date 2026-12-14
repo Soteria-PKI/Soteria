@@ -259,8 +259,8 @@
         width: 100%;
         min-height: 100vh;
         box-sizing: border-box;
-        background: var(--surface-subtle, #f1f5f9);
-        font-family: var(--font-sans, "DM Sans", sans-serif);
+        background: var(--surface-subtle);
+        font-family: var(--font-sans);
     }
     /* New service order at left, Show archived at right (SS-248) */
     .so-toolbar {
@@ -269,7 +269,7 @@
     /* Archived rows: gray text, no status tint (SS-248) */
     .so-screen :global(.so-row-archived td),
     .so-screen :global(.so-row-archived .order-link) {
-        color: var(--text-muted, #64748b);
+        color: var(--text-muted);
     }
     /* Messages sit under the toolbar, in line with the table */
     .so-messages {

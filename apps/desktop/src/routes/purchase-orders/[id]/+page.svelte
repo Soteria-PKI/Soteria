@@ -353,7 +353,7 @@
               {#if canEdit && draft}
                 <input
                   class="form-input po-lines__qty-input"
-                  class:field-missing={!quantityValid(line.quantity)}
+                  aria-invalid={!quantityValid(line.quantity)}
                   type="number"
                   min="1"
                   step="1"
@@ -509,7 +509,7 @@
           <dd>
             <input
               class="form-input"
-              class:field-missing={isNew && draft.name.trim() === ""}
+              aria-invalid={isNew && draft.name.trim() === ""}
               bind:value={draft.name}
               required
             />
@@ -529,7 +529,7 @@
           <dd>
             <input
               class="form-input"
-              class:field-missing={isNew && draft.orderDate.trim() === ""}
+              aria-invalid={isNew && draft.orderDate.trim() === ""}
               type="date"
               bind:value={draft.orderDate}
               required
@@ -670,13 +670,5 @@
   .po-lines__add select {
     flex: 1 1 auto;
     min-width: 0;
-  }
-
-  /* Mandatory field still empty on a new purchase order */
-  .field-missing,
-  .field-missing:focus {
-    border-color: #dc2626;
-    background-color: #fef2f2;
-    box-shadow: 0 0 0 2px #fee2e2;
   }
 </style>

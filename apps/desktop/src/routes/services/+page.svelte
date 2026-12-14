@@ -254,14 +254,14 @@
     display: flex;
     flex-direction: column;
     gap: 16px;
-    background: var(--bg-page, #eef2f6);
-    font-family: var(--font-sans, "DM Sans", sans-serif);
+    background: var(--bg-page);
+    font-family: var(--font-sans);
   }
 
   .services-header h1 {
     margin: 0;
-    font-size: var(--text-xl, 22px);
-    color: var(--text-title, #0f172a);
+    font-size: var(--text-xl);
+    color: var(--text-title);
   }
 
   .services-toolbar {
@@ -278,8 +278,8 @@
   .services-error {
     margin: 0;
     padding: 8px 16px;
-    font-size: var(--text-sm, 13px);
-    color: var(--status-critical, #dc2626);
+    font-size: var(--text-sm);
+    color: var(--status-critical);
   }
 
   .services-card :global(.data-table) {
@@ -321,6 +321,6 @@
   .services-changes {
     font-size: 12px;
     font-weight: 500;
-    color: var(--status-awaiting, #d97706);
+    color: var(--status-awaiting);
   }
 </style>

@@ -547,10 +547,8 @@
                   <td>
                     {#if mode === "edit"}
                       <input
-                        class={[
-                          "form-input qty-input",
-                          { invalid: !quantityValid(line.quantity) },
-                        ]}
+                        class="form-input qty-input"
+                        aria-invalid={!quantityValid(line.quantity)}
                         type="number"
                         min="1"
                         step="1"
@@ -649,7 +647,8 @@
           <div class="field">
             <span class="input-label">Manual price</span>
             <input
-              class={["form-input", { invalid: !priceValid }]}
+              class="form-input"
+              aria-invalid={!priceValid}
               type="text"
               inputmode="decimal"
               aria-label="Manual price"
@@ -738,14 +737,14 @@
     display: flex;
     flex-direction: column;
     gap: 16px;
-    background: var(--bg-page, #eef2f6);
-    font-family: var(--font-sans, "DM Sans", sans-serif);
+    background: var(--bg-page);
+    font-family: var(--font-sans);
   }
 
   .service-back {
-    font-size: var(--text-sm, 13px);
+    font-size: var(--text-sm);
     font-weight: 600;
-    color: var(--accent-primary, #2563eb);
+    color: var(--accent-primary);
     text-decoration: none;
     align-self: flex-start;
   }
@@ -767,18 +766,18 @@
   }
   .service-title h1 {
     margin: 0;
-    font-size: var(--text-xl, 22px);
-    color: var(--text-title, #0f172a);
+    font-size: var(--text-xl);
+    color: var(--text-title);
   }
   .service-subtitle {
     margin: 6px 0 0;
-    font-size: var(--text-xs, 12px);
-    color: var(--text-muted, #64748b);
+    font-size: var(--text-xs);
+    color: var(--text-muted);
   }
   .service-changes {
     font-size: 12px;
     font-weight: 500;
-    color: var(--status-awaiting, #d97706);
+    color: var(--status-awaiting);
   }
   .service-actions {
     display: flex;
@@ -787,8 +786,8 @@
 
   .service-error {
     margin: 0;
-    font-size: var(--text-sm, 13px);
-    color: var(--status-critical, #dc2626);
+    font-size: var(--text-sm);
+    color: var(--status-critical);
   }
 
   .service-body {
@@ -804,9 +803,9 @@
     min-width: 0;
   }
   .service-card {
-    background: var(--surface-main, #ffffff);
-    border: 1px solid var(--border-color, #e2e8f0);
-    border-radius: var(--radius-lg, 6px);
+    background: var(--surface-main);
+    border: var(--border-width) solid var(--border-color);
+    border-radius: var(--radius-lg);
     box-sizing: border-box;
   }
 
@@ -844,7 +843,7 @@
   .notes-saved {
     font-size: 11px;
     font-weight: 500;
-    color: var(--status-completed, #16a34a);
+    color: var(--status-completed);
   }
   .field-area {
     height: 60px;
@@ -852,8 +851,8 @@
     resize: vertical;
   }
   .field-value {
-    font-size: var(--text-sm, 13px);
-    color: var(--text-title, #0f172a);
+    font-size: var(--text-sm);
+    color: var(--text-title);
   }
 
   .service-contents {
@@ -892,14 +891,11 @@
     height: 30px;
     padding: 0 8px;
   }
-  .invalid {
-    border-color: var(--status-critical, #dc2626);
-  }
   .remove-btn {
     border: none;
     background: none;
     cursor: pointer;
-    color: var(--text-muted, #64748b);
+    color: var(--text-muted);
     font-size: 13px;
   }
 
@@ -908,7 +904,7 @@
      text starts under Type text. */
   .add-row td {
     padding: 8px 12px;
-    border-top: 1px solid var(--border-color, #e2e8f0);
+    border-top: var(--border-width) solid var(--border-color);
   }
   .add-row td:first-child {
     border-left: 3px solid transparent;
@@ -931,43 +927,43 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-    font-size: var(--text-sm, 13px);
+    font-size: var(--text-sm);
   }
   .price-rows div {
     display: flex;
     justify-content: space-between;
   }
   .price-rows dt {
-    color: var(--text-body, #334155);
+    color: var(--text-body);
   }
   .price-rows dd {
     margin: 0;
     font-weight: 600;
-    color: var(--text-title, #0f172a);
+    color: var(--text-title);
   }
   .price-new dd {
     font-weight: 700;
-    color: var(--status-awaiting, #d97706);
+    color: var(--status-awaiting);
   }
   .price-rows .price-none {
     font-weight: 400;
-    color: var(--text-muted, #64748b);
+    color: var(--text-muted);
   }
   .price-reference {
-    font-size: var(--text-xs, 12px);
-    color: var(--text-muted, #64748b);
+    font-size: var(--text-xs);
+    color: var(--text-muted);
   }
   .price-reference b {
-    color: var(--text-body, #334155);
+    color: var(--text-body);
   }
   .price-error {
-    font-size: var(--text-xs, 12px);
-    color: var(--status-critical, #dc2626);
+    font-size: var(--text-xs);
+    color: var(--status-critical);
   }
   hr {
     width: 100%;
     margin: 0;
     border: none;
-    border-top: 1px solid var(--border-color, #e2e8f0);
+    border-top: var(--border-width) solid var(--border-color);
   }
 </style>

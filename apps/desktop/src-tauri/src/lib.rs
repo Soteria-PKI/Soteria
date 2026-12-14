@@ -66,6 +66,8 @@ pub fn run() {
       complete_service::restore_service,
       complete_service::delete_draft_service,
       complete_service::update_service_notes,
+      complete_service::read_service_versions,
+      complete_service::restore_service_version,
       complete_appointment::read_appointments,
       complete_assembly::read_complete_assembly,
       complete_assembly::read_one_complete_assembly,

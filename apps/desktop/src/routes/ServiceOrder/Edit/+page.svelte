@@ -419,7 +419,7 @@
               <dd>
                 <input
                   class="form-input"
-                  class:field-missing={draft.dateCreated.trim() === "" ||
+                  aria-invalid={draft.dateCreated.trim() === "" ||
                     badDates.dateCreated}
                   type="date"
                   max={MAX_DATE}
@@ -435,7 +435,7 @@
               <dd>
                 <input
                   class="form-input"
-                  class:field-missing={badDates.dateDue}
+                  aria-invalid={badDates.dateDue}
                   type="date"
                   max={MAX_DATE}
                   bind:value={draft.dateDue}
@@ -490,7 +490,7 @@
                         {:else}
                           <input
                             class="form-input so-lines__qty-input"
-                            class:field-missing={!quantityValid(line.quantity)}
+                            aria-invalid={!quantityValid(line.quantity)}
                             type="number"
                             min="1"
                             step="1"
@@ -645,8 +645,8 @@
     width: 100%;
     min-height: 100vh;
     box-sizing: border-box;
-    background: var(--surface-subtle, #f1f5f9);
-    font-family: var(--font-sans, "DM Sans", sans-serif);
+    background: var(--surface-subtle);
+    font-family: var(--font-sans);
   }
   .so-detail {
     box-sizing: border-box;
@@ -732,13 +732,5 @@
   .so-lines__add select {
     flex: 1 1 auto;
     min-width: 0;
-  }
-
-  /* Mandatory field still empty, an invalid date, or a quantity below 1 */
-  .field-missing,
-  .field-missing:focus {
-    border-color: #dc2626;
-    background-color: #fef2f2;
-    box-shadow: 0 0 0 2px #fee2e2;
   }
 </style>

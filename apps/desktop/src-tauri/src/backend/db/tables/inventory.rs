@@ -193,15 +193,19 @@ pub(crate) fn change_type(
   let new_id = match record {
     NewInventoryRecord::Item(mut item) => {
       check_name_and_sku("item", &item.name, &item.sku)?;
+      check_sku_free(connection, &item.sku, Some((kind, id)))?;
       item.sku = trimmed(item.sku);
       sql(item.insert(connection))?
     }
     NewInventoryRecord::ItemBox(mut item_box) => {
       check_box(&item_box)?;
+      check_sku_free(connection, &item_box.sku, Some((kind, id)))?;
       item_box.sku = trimmed(item_box.sku);
       sql(item_box.insert(connection))?
     }
-    NewInventoryRecord::Assembly(input) => complete_assembly::create(connection, input)?,
+    NewInventoryRecord::Assembly(input) => {
+      complete_assembly::create(connection, input, Some((kind, id)))?
+    }
   };
 
   let new_table = to.table();
@@ -257,6 +261,69 @@ fn check_box(item_box: &ItemBox) -> Result<(), String> {
 
 fn trimmed(sku: Option<String>) -> Option<String> {
   sku.map(|sku| sku.trim().to_string())
+}
+
+/// Error of a SKU that another record has.
+pub(crate) const SKU_IN_USE: &str = "This SKU is already in use.";
+
+/// Whether an item, box, labour or assembly other than record
+/// `except_id` of type `except_type` has SKU `sku`. Case and spaces at the
+/// ends do not count. An empty SKU is never in use. Forms call this before a
+/// generic save.
+#[tauri::command]
+pub(crate) fn sku_in_use(
+  sku: String,
+  except_type: Option<InventoryType>,
+  except_id: Option<i64>,
+) -> Result<bool, String> {
+  let except = except_type.zip(except_id);
+  sql(sku_taken(&open()?, &sku, except))
+}
+
+pub(crate) fn sku_taken(
+  connection: &Connection,
+  sku: &str,
+  except: Option<(InventoryType, i64)>,
+) -> rusqlite::Result<bool> {
+  let sku = sku.trim();
+  if sku.is_empty() {
+    return Ok(false);
+  }
+  for kind in [
+    InventoryType::Item,
+    InventoryType::ItemBox,
+    InventoryType::Labour,
+    InventoryType::Assembly,
+  ] {
+    let except_id = except
+      .filter(|(except_kind, _)| *except_kind == kind)
+      .map(|(_, id)| id);
+    // `id IS NOT NULL` is true for each row.
+    let taken: bool = connection.query_row(
+      &format!(
+        "SELECT COUNT(*) > 0 FROM {} WHERE lower(trim(sku)) = lower(?1) AND id IS NOT ?2",
+        kind.table()
+      ),
+      (sku, except_id),
+      |row| row.get(0),
+    )?;
+    if taken {
+      return Ok(true);
+    }
+  }
+  Ok(false)
+}
+
+/// Refuses `sku` when another record has it (see [`sku_taken`]).
+pub(crate) fn check_sku_free(
+  connection: &Connection,
+  sku: &Option<String>,
+  except: Option<(InventoryType, i64)>,
+) -> Result<(), String> {
+  if sql(sku_taken(connection, sku.as_deref().unwrap_or(""), except))? {
+    return Err(SKU_IN_USE.into());
+  }
+  Ok(())
 }
 
 #[cfg(test)]
@@ -369,6 +436,19 @@ mod tests {
     assert!(unused(&connection, ItemBox, 1));
     assert!(unused(&connection, Assembly, 1));
     assert!(unused(&connection, Item, 2));
+  }
+
+  #[test]
+  fn finds_sku_across_types() {
+    let connection = database();
+    assert!(sku_taken(&connection, "L1", None).unwrap());
+    assert!(sku_taken(&connection, " b1 ", None).unwrap());
+    assert!(!sku_taken(&connection, "X1", None).unwrap());
+    assert!(!sku_taken(&connection, "  ", None).unwrap());
+    // Own SKU is free for the record itself only.
+    assert!(!sku_taken(&connection, "A1", Some((Assembly, 1))).unwrap());
+    assert!(sku_taken(&connection, "A1", Some((Item, 1))).unwrap());
+    assert!(sku_taken(&connection, "I1", Some((Item, 2))).unwrap());
   }
 
   #[test]
@@ -696,6 +776,11 @@ mod type_change_tests {
         items: vec![],
       }),
     );
+    let mut taken = pad_as_box(&connection, Some(1));
+    if let NewInventoryRecord::ItemBox(item_box) = &mut taken {
+      item_box.sku = Some("a1".into());
+    }
+    assert_eq!(refused(InventoryType::Item, 1, taken), SKU_IN_USE);
     // Same type, unknown record, and a box that holds the item it replaces.
     refused(InventoryType::Item, 1, item(Some("I1")));
     refused(InventoryType::Assembly, 9, item(Some("A9")));

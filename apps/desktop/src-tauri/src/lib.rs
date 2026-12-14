@@ -73,6 +73,7 @@ pub fn run() {
       complete_assembly::update_complete_assembly,
       inventory::read_inventory_usage,
       inventory::change_inventory_type,
+      inventory::sku_in_use,
       backend::account::read_password_requirements,
       backend::account::create_account,
       backend::account::login,

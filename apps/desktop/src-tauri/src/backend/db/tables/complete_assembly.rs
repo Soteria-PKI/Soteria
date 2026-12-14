@@ -7,6 +7,7 @@
 
 use super::complete_service::{in_transaction, open, sql};
 use super::crud_tables::{Assembly, Item};
+use super::inventory::{InventoryType, check_sku_free};
 use rusqlite::{Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -113,7 +114,7 @@ pub(crate) fn read_one_complete_assembly(id: i64) -> Result<Option<CompleteAssem
 /// Creates an assembly and its lines. Returns id of new assembly.
 #[tauri::command]
 pub(crate) fn create_complete_assembly(assembly: CompleteAssemblyInput) -> Result<i64, String> {
-  in_transaction(|connection| create(connection, assembly))
+  in_transaction(|connection| create(connection, assembly, None))
 }
 
 /// Saves an assembly and replaces its lines.
@@ -174,8 +175,15 @@ pub(crate) fn read(connection: &Connection, id: i64) -> Result<Option<CompleteAs
   Ok(Some(complete))
 }
 
-pub(crate) fn create(connection: &Connection, input: CompleteAssemblyInput) -> Result<i64, String> {
+/// Creates an assembly. `except` is a record whose SKU the new assembly can
+/// take (the old record of a type change).
+pub(crate) fn create(
+  connection: &Connection,
+  input: CompleteAssemblyInput,
+  except: Option<(InventoryType, i64)>,
+) -> Result<i64, String> {
   validate(&input)?;
+  check_sku_free(connection, &input.assembly.sku, except)?;
   let mut assembly = input.assembly;
   assembly.sku = assembly.sku.map(|sku| sku.trim().to_string());
   let id = sql(assembly.insert(connection))?;
@@ -195,6 +203,11 @@ fn update(connection: &Connection, input: CompleteAssemblyInput) -> Result<(), S
   if !exists {
     return Err(not_found(id));
   }
+  check_sku_free(
+    connection,
+    &input.assembly.sku,
+    Some((InventoryType::Assembly, id)),
+  )?;
   let mut assembly = input.assembly;
   assembly.sku = assembly.sku.map(|sku| sku.trim().to_string());
   sql(assembly.update(connection))?;
@@ -274,6 +287,7 @@ fn not_found(id: i64) -> String {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::backend::db::tables::inventory::SKU_IN_USE;
 
   /// Two items: 1 (price 10, cost 4) and 2 (price 2.5, cost 1).
   fn database() -> Connection {
@@ -321,7 +335,7 @@ mod tests {
   #[test]
   fn creates_with_lines_and_cost() {
     let connection = database();
-    let id = create(&connection, input(vec![line(1, 2), line(2, 4)])).unwrap();
+    let id = create(&connection, input(vec![line(1, 2), line(2, 4)]), None).unwrap();
 
     let kit = one(&connection, id);
     assert_eq!(kit.assembly.sku.as_deref(), Some("ASM-1"));
@@ -340,7 +354,7 @@ mod tests {
   #[test]
   fn empty_price_gives_calculated_price() {
     let connection = database();
-    let id = create(&connection, input(vec![line(1, 2), line(2, 4)])).unwrap();
+    let id = create(&connection, input(vec![line(1, 2), line(2, 4)]), None).unwrap();
     let kit = one(&connection, id);
     assert_eq!(kit.assembly.price, None);
     // 2 × 10 + 4 × 2.5
@@ -365,7 +379,7 @@ mod tests {
   #[test]
   fn update_replaces_lines_and_cost() {
     let connection = database();
-    let id = create(&connection, input(vec![line(1, 2), line(2, 4)])).unwrap();
+    let id = create(&connection, input(vec![line(1, 2), line(2, 4)]), None).unwrap();
 
     let mut changed = input(vec![line(2, 1)]);
     changed.assembly.id = id;
@@ -395,7 +409,7 @@ mod tests {
     let refused = |edit: fn(&mut CompleteAssemblyInput)| {
       let mut bad = input(vec![line(1, 1)]);
       edit(&mut bad);
-      create(&connection, bad).is_err()
+      create(&connection, bad, None).is_err()
     };
     assert!(refused(|bad| bad.assembly.name = " ".into()));
     assert!(refused(|bad| bad.assembly.sku = None));
@@ -413,7 +427,8 @@ mod tests {
     // Manual price 0 is fine.
     let mut free = input(vec![]);
     free.assembly.price = Some(0.0);
-    assert!(create(&connection, free).is_ok());
+    free.assembly.sku = Some("ASM-2".into());
+    assert!(create(&connection, free, None).is_ok());
 
     // Unknown assembly.
     let mut missing = input(vec![]);
@@ -421,11 +436,28 @@ mod tests {
     assert!(update(&connection, missing).is_err());
   }
 
+  #[test]
+  fn refuses_sku_of_another_record() {
+    let connection = database();
+    let mut taken = input(vec![]);
+    taken.assembly.sku = Some(" i1".into());
+    assert_eq!(create(&connection, taken, None).unwrap_err(), SKU_IN_USE);
+
+    let id = create(&connection, input(vec![]), None).unwrap();
+    let mut same = input(vec![]);
+    same.assembly.id = id;
+    assert!(update(&connection, same).is_ok());
+    let mut other = input(vec![]);
+    other.assembly.id = id;
+    other.assembly.sku = Some("I2".into());
+    assert_eq!(update(&connection, other).unwrap_err(), SKU_IN_USE);
+  }
+
   /// Shared SQL gives the same price as a read.
   #[test]
   fn effective_price_sql_matches_read() {
     let connection = database();
-    let id = create(&connection, input(vec![line(1, 1), line(2, 2)])).unwrap();
+    let id = create(&connection, input(vec![line(1, 1), line(2, 2)]), None).unwrap();
     let price: f64 = connection
       .query_row(
         &format!(

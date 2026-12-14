@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS  assembly (
 ---                junc_assembly_tag                 ---
 ---------------------------------------------------
 CREATE TABLE IF NOT EXISTS  junc_assembly_tag ( 
+	id                   INTEGER PRIMARY KEY  ,
 	tag_id                    INT     ,
 	assembly_id               INT     ,
 	CONSTRAINT pk_assembly_tag UNIQUE ( tag_id, assembly_id ),
@@ -103,6 +104,7 @@ CREATE TABLE IF NOT EXISTS  labour (
 ---                 junc_labour_tag                  ---
 ---------------------------------------------------
 CREATE TABLE IF NOT EXISTS  junc_labour_tag ( 
+	id                   INTEGER PRIMARY KEY  ,
 	tag_id                   INT     ,
 	labour_id                INT     ,
 	CONSTRAINT pk_labour_tag UNIQUE ( tag_id, labour_id ),
@@ -161,6 +163,7 @@ CREATE TABLE IF NOT EXISTS  item_box (
 ---                   junc_item_box_tag                   ---
 ---------------------------------------------------
 CREATE TABLE IF NOT EXISTS  junc_item_box_tag ( 
+	id                   INTEGER PRIMARY KEY  ,
 	tag_id                   INT     ,
 	item_box_id                   INT     ,
 	CONSTRAINT pk_item_box_tag UNIQUE ( tag_id, item_box_id ),
@@ -172,6 +175,7 @@ CREATE TABLE IF NOT EXISTS  junc_item_box_tag (
 ---                  junc_item_tag                   ---
 ---------------------------------------------------
 CREATE TABLE IF NOT EXISTS  junc_item_tag ( 
+	id                   INTEGER PRIMARY KEY  ,
 	tag_id                   INT     ,
 	item_id                  INT     ,
 	CONSTRAINT pk_item_tag UNIQUE ( tag_id, item_id ),
@@ -183,10 +187,11 @@ CREATE TABLE IF NOT EXISTS  junc_item_tag (
 ---             junc_assembly_item              ---
 ---------------------------------------------------
 CREATE TABLE IF NOT EXISTS  junc_assembly_item ( 
+	id                   INTEGER PRIMARY KEY  ,
 	assembly_id          INTEGER   ,
 	item_id              INTEGER   ,
 	quantity             INTEGER   ,
-	CONSTRAINT pk_junc_assembly_item PRIMARY KEY ( assembly_id, item_id ),
+	CONSTRAINT pk_junc_assembly_item UNIQUE ( assembly_id, item_id ),
 	FOREIGN KEY ( assembly_id ) REFERENCES assembly( id )  ,
 	FOREIGN KEY ( item_id ) REFERENCES item( id )  
  );
@@ -225,10 +230,11 @@ CREATE TABLE IF NOT EXISTS  purchase_order (
 ---          junc_purchase_order_item           ---
 ---------------------------------------------------
 CREATE TABLE IF NOT EXISTS  junc_purchase_order_item (
+	id                   INTEGER PRIMARY KEY  ,
 	purchase_order_id    INTEGER NOT NULL   ,
 	item_id              INTEGER NOT NULL   ,
 	quantity             INTEGER NOT NULL DEFAULT 1   ,
-	CONSTRAINT pk_junc_purchase_order_item PRIMARY KEY ( purchase_order_id, item_id ),
+	CONSTRAINT pk_junc_purchase_order_item UNIQUE ( purchase_order_id, item_id ),
 	FOREIGN KEY ( purchase_order_id ) REFERENCES purchase_order( id ) ON DELETE CASCADE  ,
 	FOREIGN KEY ( item_id ) REFERENCES item( id )
  );
@@ -237,10 +243,11 @@ CREATE TABLE IF NOT EXISTS  junc_purchase_order_item (
 ---        junc_purchase_order_item_box         ---
 ---------------------------------------------------
 CREATE TABLE IF NOT EXISTS  junc_purchase_order_item_box (
+	id                   INTEGER PRIMARY KEY  ,
 	purchase_order_id    INTEGER NOT NULL   ,
 	item_box_id          INTEGER NOT NULL   ,
 	quantity             INTEGER NOT NULL DEFAULT 1   ,
-	CONSTRAINT pk_junc_purchase_order_item_box PRIMARY KEY ( purchase_order_id, item_box_id ),
+	CONSTRAINT pk_junc_purchase_order_item_box UNIQUE ( purchase_order_id, item_box_id ),
 	FOREIGN KEY ( purchase_order_id ) REFERENCES purchase_order( id ) ON DELETE CASCADE  ,
 	FOREIGN KEY ( item_box_id ) REFERENCES item_box( id )
  );
@@ -314,11 +321,12 @@ CREATE TABLE IF NOT EXISTS  service (
 -- unit_price is empty on a working copy and frozen on a version. Same for the
 -- item and assembly lines below.
 CREATE TABLE IF NOT EXISTS  junc_service_labour (
+	id                   INTEGER PRIMARY KEY  ,
 	service_id           INTEGER NOT NULL   ,
 	labour_id            INTEGER NOT NULL   ,
 	quantity             INTEGER NOT NULL DEFAULT 1   ,
 	unit_price           REAL     ,
-	CONSTRAINT pk_junc_service_labour PRIMARY KEY ( service_id, labour_id ),
+	CONSTRAINT pk_junc_service_labour UNIQUE ( service_id, labour_id ),
 	FOREIGN KEY ( service_id ) REFERENCES service( id ) ON DELETE CASCADE  ,
 	FOREIGN KEY ( labour_id ) REFERENCES labour( id )
  );
@@ -327,11 +335,12 @@ CREATE TABLE IF NOT EXISTS  junc_service_labour (
 ---             junc_service_item               ---
 ---------------------------------------------------
 CREATE TABLE IF NOT EXISTS  junc_service_item (
+	id                   INTEGER PRIMARY KEY  ,
 	service_id           INTEGER NOT NULL   ,
 	item_id              INTEGER NOT NULL   ,
 	quantity             INTEGER NOT NULL DEFAULT 1   ,
 	unit_price           REAL     ,
-	CONSTRAINT pk_junc_service_item PRIMARY KEY ( service_id, item_id ),
+	CONSTRAINT pk_junc_service_item UNIQUE ( service_id, item_id ),
 	FOREIGN KEY ( service_id ) REFERENCES service( id ) ON DELETE CASCADE  ,
 	FOREIGN KEY ( item_id ) REFERENCES item( id )
  );
@@ -340,11 +349,12 @@ CREATE TABLE IF NOT EXISTS  junc_service_item (
 ---           junc_service_assembly             ---
 ---------------------------------------------------
 CREATE TABLE IF NOT EXISTS  junc_service_assembly (
+	id                   INTEGER PRIMARY KEY  ,
 	service_id           INTEGER NOT NULL   ,
 	assembly_id          INTEGER NOT NULL   ,
 	quantity             INTEGER NOT NULL DEFAULT 1   ,
 	unit_price           REAL     ,
-	CONSTRAINT pk_junc_service_assembly PRIMARY KEY ( service_id, assembly_id ),
+	CONSTRAINT pk_junc_service_assembly UNIQUE ( service_id, assembly_id ),
 	FOREIGN KEY ( service_id ) REFERENCES service( id ) ON DELETE CASCADE  ,
 	FOREIGN KEY ( assembly_id ) REFERENCES assembly( id )
  );
@@ -411,10 +421,11 @@ CREATE TABLE IF NOT EXISTS  service_order (
 ---          junc_service_order_item            ---
 ---------------------------------------------------
 CREATE TABLE IF NOT EXISTS  junc_service_order_item (
+	id                   INTEGER PRIMARY KEY  ,
 	service_order_id     INTEGER NOT NULL   ,
 	item_id              INTEGER NOT NULL   ,
 	quantity             INTEGER NOT NULL DEFAULT 1   ,
-	CONSTRAINT pk_junc_service_order_item PRIMARY KEY ( service_order_id, item_id ),
+	CONSTRAINT pk_junc_service_order_item UNIQUE ( service_order_id, item_id ),
 	FOREIGN KEY ( service_order_id ) REFERENCES service_order( id ) ON DELETE CASCADE  ,
 	FOREIGN KEY ( item_id ) REFERENCES item( id )
  );
@@ -423,10 +434,11 @@ CREATE TABLE IF NOT EXISTS  junc_service_order_item (
 ---          junc_service_order_labour          ---
 ---------------------------------------------------
 CREATE TABLE IF NOT EXISTS  junc_service_order_labour (
+	id                   INTEGER PRIMARY KEY  ,
 	service_order_id     INTEGER NOT NULL   ,
 	labour_id            INTEGER NOT NULL   ,
 	quantity             INTEGER NOT NULL DEFAULT 1   ,
-	CONSTRAINT pk_junc_service_order_labour PRIMARY KEY ( service_order_id, labour_id ),
+	CONSTRAINT pk_junc_service_order_labour UNIQUE ( service_order_id, labour_id ),
 	FOREIGN KEY ( service_order_id ) REFERENCES service_order( id ) ON DELETE CASCADE  ,
 	FOREIGN KEY ( labour_id ) REFERENCES labour( id )
  );
@@ -435,10 +447,11 @@ CREATE TABLE IF NOT EXISTS  junc_service_order_labour (
 ---         junc_service_order_assembly         ---
 ---------------------------------------------------
 CREATE TABLE IF NOT EXISTS  junc_service_order_assembly (
+	id                   INTEGER PRIMARY KEY  ,
 	service_order_id     INTEGER NOT NULL   ,
 	assembly_id          INTEGER NOT NULL   ,
 	quantity             INTEGER NOT NULL DEFAULT 1   ,
-	CONSTRAINT pk_junc_service_order_assembly PRIMARY KEY ( service_order_id, assembly_id ),
+	CONSTRAINT pk_junc_service_order_assembly UNIQUE ( service_order_id, assembly_id ),
 	FOREIGN KEY ( service_order_id ) REFERENCES service_order( id ) ON DELETE CASCADE  ,
 	FOREIGN KEY ( assembly_id ) REFERENCES assembly( id )
  );
@@ -454,7 +467,9 @@ CREATE TABLE IF NOT EXISTS  account (
  );
 
 CREATE TABLE IF NOT EXISTS database_version (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
     version INT NOT NULL
 );
 
-INSERT INTO database_version (version) VALUES (1);
+-- One row only (id 1): schema runs at each start. Migration of SS-253 reduces older databases to one row.
+INSERT INTO database_version (version) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM database_version);

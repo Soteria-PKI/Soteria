@@ -14,20 +14,6 @@ define_table_crud! {
     pub(crate) service_order_id: Option<i64>,
   }
 
-  /// `price` empty = calculated from items; a value = manual price. `cost` is
-  /// written at each save (`complete_assembly.rs`). Kit stock: empty = 0.
-  pub struct Assembly {
-    pub(crate) sku: Option<String>,
-    pub(crate) name: String,
-    pub(crate) cost: Option<f64>,
-    pub(crate) price: Option<f64>,
-    pub(crate) discount_id: Option<i64>,
-    pub(crate) tax_class_id: Option<i64>,
-    pub(crate) quantity: Option<i64>,
-    /// Low-stock threshold; empty = none.
-    pub(crate) low_stock_at: Option<i64>,
-  }
-
   pub struct Category {
     name: String,
     description: Option<String>,
@@ -155,12 +141,13 @@ define_table_crud! {
 
 }
 
-pub use no_delete::{Item, ItemBox, Vendor};
+pub use no_delete::{Assembly, Item, ItemBox, Vendor};
 
 /// Tables that frontend can create, read and update but not delete: `lib.rs`
-/// registers no `delete_` command for them (SS-259). Other rows link to them
-/// (order and service lines, vendor links, box contents), so a plain delete
-/// fails with a foreign key error. Removal is a later story.
+/// registers no `delete_` command for them (SS-259, SS-258). Other rows link to
+/// them (order and service lines, vendor links, box contents, assembly lines),
+/// so a plain delete fails with a foreign key error, or leaves lines behind on
+/// a connection without foreign keys. Removal is a later story.
 pub mod no_delete {
   // The macro also makes a delete command. No code uses it.
   #![allow(dead_code)]
@@ -168,6 +155,20 @@ pub mod no_delete {
   use crate::define_table_crud;
 
   define_table_crud! {
+    /// `price` empty = calculated from items; a value = manual price. `cost` is
+    /// written at each save (`complete_assembly.rs`). Kit stock: empty = 0.
+    pub struct Assembly {
+      pub(crate) sku: Option<String>,
+      pub(crate) name: String,
+      pub(crate) cost: Option<f64>,
+      pub(crate) price: Option<f64>,
+      pub(crate) discount_id: Option<i64>,
+      pub(crate) tax_class_id: Option<i64>,
+      pub(crate) quantity: Option<i64>,
+      /// Low-stock threshold; empty = none.
+      pub(crate) low_stock_at: Option<i64>,
+    }
+
     pub struct Item {
       pub(crate) sku: Option<String>,
       pub(crate) name: String,

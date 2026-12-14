@@ -59,6 +59,9 @@ pub mod db {
 
     /// Vendor links of items and boxes, written as a full list (SS-259).
     pub mod vendor_links;
+
+    /// Items and boxes to order: below zero or low on stock (SS-260).
+    pub mod reorder_list;
   }
 }
 

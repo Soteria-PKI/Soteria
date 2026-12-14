@@ -4,6 +4,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import Banner from "$lib/components/Banner.svelte";
   import Icon from "$lib/components/Icon.svelte";
+  import PurchaseOrderViews from "$lib/components/PurchaseOrderViews.svelte";
   import { fuzzyFilter } from "$lib/fuzzy";
   import { tabCounts } from "$lib/helper/listCounts";
   import { poList } from "$lib/state/purchaseOrderList.svelte";
@@ -14,6 +15,7 @@
     statusVariantOf,
   } from "$lib/purchaseOrderStatus";
   import type { CompletePurchaseOrder } from "$lib/types/CompletePurchaseOrder";
+  import type { ReorderRow } from "$lib/types/ReorderRow";
   import type { Vendor } from "$lib/types/Vendor";
 
   let vendors = $state<Vendor[]>([]);
@@ -22,12 +24,17 @@
   let error = $state<string | null>(null);
 
   onMount(async () => {
+    // Count of "To reorder" view; without it, view switch shows no count.
+    invoke<ReorderRow[]>("read_reorder_list")
+      .then((rows) => (poList.reorderCount = rows.length))
+      .catch(() => (poList.reorderCount = null));
     try {
       [vendors, poList.purchaseOrders, poList.statuses] = await Promise.all([
         invoke<Vendor[]>("read_vendor"),
         invoke<CompletePurchaseOrder[]>("read_complete_purchase_order"),
         loadPoStatuses(),
       ]);
+      poList.orderCount = poList.purchaseOrders.length;
     } catch (e) {
       error = String(e);
     } finally {
@@ -80,6 +87,8 @@
 </script>
 
 <div class="page-toolbar">
+  <PurchaseOrderViews active="orders" />
+
   <div class="search-input-wrapper">
     <span class="table-search-icon"><Icon name="search" size="sm" /></span>
     <input

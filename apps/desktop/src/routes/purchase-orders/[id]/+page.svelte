@@ -15,6 +15,7 @@
     statusName,
     statusVariantOf,
   } from "$lib/purchaseOrderStatus";
+  import { nextOrderId } from "$lib/purchaseOrders";
   import { formatMoney } from "$lib/services";
   import { isMoney, NUMBER_ERROR } from "$lib/inventory";
   import {
@@ -25,7 +26,6 @@
   } from "$lib/differences";
   import type { CompletePurchaseOrder } from "$lib/types/CompletePurchaseOrder";
   import type { PoStatus } from "$lib/types/PoStatus";
-  import type { PurchaseOrder } from "$lib/types/PurchaseOrder";
   import type { Vendor } from "$lib/types/Vendor";
   import type { Item } from "$lib/types/Item";
   import type { ItemBox } from "$lib/types/ItemBox";
@@ -477,19 +477,6 @@
       itemBoxes: linesOf("itemBox"),
     };
   };
-
-  // Next "PO-<year>-NNN" after the highest existing one for that year.
-  async function nextOrderId(): Promise<string> {
-    const year = new Date().getFullYear();
-    const prefix = `PO-${year}-`;
-    const existing = await invoke<PurchaseOrder[]>("read_purchase_order");
-    const max = existing.reduce((m, o) => {
-      if (!o.orderId.startsWith(prefix)) return m;
-      const n = parseInt(o.orderId.slice(prefix.length), 10);
-      return Number.isNaN(n) ? m : Math.max(m, n);
-    }, 0);
-    return `${prefix}${String(max + 1).padStart(3, "0")}`;
-  }
 
   async function create() {
     if (!draft || !valid) return;

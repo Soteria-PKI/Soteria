@@ -13,7 +13,11 @@
     takesStock,
   } from "$lib/serviceOrderStatus";
   import { orderBackLink } from "$lib/appointments";
-  import { soNotice } from "$lib/state/serviceOrderNotice.svelte";
+  import {
+    kitPartsOf,
+    lineNeedsReorder,
+    neededForOrdersKeys,
+  } from "$lib/reorderList";
   import Banner from "$lib/components/Banner.svelte";
   import Dialog from "$lib/components/Dialog.svelte";
   import Icon from "$lib/components/Icon.svelte";
@@ -31,12 +35,14 @@
   import type { Customer } from "$lib/types/Customer";
   import type { StockCheck } from "$lib/types/StockCheck";
   import type { StockKind } from "$lib/types/StockKind";
+  import type { ReorderRow } from "$lib/types/ReorderRow";
+  import type { JuncAssemblyItem } from "$lib/types/JuncAssemblyItem";
 
   // /ServiceOrder/Edit?id=<id> edits an existing order;
   // /ServiceOrder/Edit (no id) creates a new one.
 
-  // One item, labour or assembly on the order. `name` and `sku` are only for
-  // display.
+  // One item, labour or assembly on the order. `name` and `sku` are only
+  // for display.
   type LineKind = "item" | "labour" | "assembly";
   type Line = {
     kind: LineKind;
@@ -214,12 +220,36 @@
     loading = false;
   }
 
+  // "Reorder" on a line follows "Needed for SO's" rows of reorder list
+  // (SS-260), so it matches that list and banner of service order list.
+  let reorderRows = $state<ReorderRow[]>([]);
+  let kitLinks = $state<JuncAssemblyItem[]>([]);
+  const neededKeys = $derived(neededForOrdersKeys(reorderRows));
+  const kitParts = $derived(kitPartsOf(kitLinks));
+  let reorderToken = 0;
+
+  async function loadReorder() {
+    const token = ++reorderToken;
+    try {
+      const [rows, links] = await Promise.all([
+        invoke<ReorderRow[]>("read_reorder_list"),
+        invoke<JuncAssemblyItem[]>("read_junc_assembly_item"),
+      ]);
+      if (token !== reorderToken) return;
+      reorderRows = rows;
+      kitLinks = links;
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
   // Re-runs only when the ?id changes. The body is untracked so the state it
   // writes can't re-trigger it and reset the form while the user is typing.
   $effect(() => {
     const id = idParam;
     untrack(() => {
       saveError = null;
+      loadReorder();
       if (id === null) initNew();
       else load(Number(id));
     });
@@ -543,8 +573,9 @@
   }
 
   /**
-   * Builds or unbuilds kits, then keeps line. Stock move stays without Save.
-   * After a refusal, dialog shows stock as it is now.
+   * Builds or unbuilds kits, then keeps line. Stock move stays without Save,
+   * so "Reorder" of lines reads reorder list again. After a refusal, dialog
+   * shows stock as it is now.
    */
   async function moveKits(
     command: "build_assembly" | "unbuild_assembly",
@@ -562,6 +593,7 @@
       await refreshShortage(token);
     } finally {
       shortBusy = false;
+      loadReorder();
     }
   }
 
@@ -606,11 +638,10 @@
     saving = true;
     saveError = null;
     try {
-      const result = await invoke<ServiceOrderSaveResult>(
-        "create_complete_service_order",
-        { order: toInput(0, draft) },
-      );
-      soNotice.warnings = result.warnings;
+      // List shows stock below zero itself (SS-260), so warnings stay unused.
+      await invoke<ServiceOrderSaveResult>("create_complete_service_order", {
+        order: toInput(0, draft),
+      });
       await goto("/ServiceOrder");
     } catch (e) {
       saveError = e instanceof Error ? e.message : String(e);
@@ -624,11 +655,9 @@
     saving = true;
     saveError = null;
     try {
-      const result = await invoke<ServiceOrderSaveResult>(
-        "update_complete_service_order",
-        { order: toInput(order.id, draft) },
-      );
-      soNotice.warnings = result.warnings;
+      await invoke<ServiceOrderSaveResult>("update_complete_service_order", {
+        order: toInput(order.id, draft),
+      });
       await goto("/ServiceOrder");
     } catch (e) {
       saveError = e instanceof Error ? e.message : String(e);
@@ -883,7 +912,16 @@
                 {#each draft.lines as line, index (lineKey(line.kind, line.id))}
                   <tr>
                     <td class="cell-sub-text">{KIND_LABEL[line.kind]}</td>
-                    <td><span class="cell-primary-text">{line.name}</span></td>
+                    <td>
+                      <span class="line-name">
+                        <span class="cell-primary-text">{line.name}</span>
+                        {#if lineNeedsReorder(line, neededKeys, kitParts)}
+                          <span class="status-text status-text-awaiting"
+                            >Reorder</span
+                          >
+                        {/if}
+                      </span>
+                    </td>
                     <td class="cell-sub-text">{line.sku?.trim() || "—"}</td>
                     <td class="col-qty">
                       {#if locked}
@@ -1096,6 +1134,17 @@
   }
   dd > .form-input {
     width: 100%;
+  }
+
+  /* Name, then line status "Reorder" at right end of Name column */
+  .line-name {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-8);
+  }
+  .line-name .status-text {
+    flex-shrink: 0;
   }
 
   /* Shortage dialog body */

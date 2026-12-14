@@ -508,3 +508,53 @@ INSERT INTO assembly (id, sku, name, cost, price, discount_id, tax_class_id, qua
 INSERT INTO junc_assembly_item (assembly_id, item_id, quantity) VALUES
 (8, 11, 2),
 (9, 12, 1), (9, 11, 1);
+
+--------------------------------------------------- -- SS-260: REORDER LIST ---------------------------------------------------
+-- Order 13 is "En cours" (2) and holds its lines, so stocks below are after
+-- taking them: Brake Hardware Clip Set 2 -> 1, Brake Line Fitting 0 -> -1,
+-- Rear Brake Kit 0 -> -2, Caliper Service Kit 0 -> -1.
+-- Expected "To reorder" view (Purchase orders, "To reorder"):
+-- * Needed for SO's: Brake Hardware Clip Set (1 in stock, 4 for 2 Rear Brake
+--   Kits, threshold 2: suggested 5; vendors AutoParts Montreal (preferred,
+--   6.50) and Quebec Motor Parts (5.90, QMP-CLP2)), then Brake Line Fitting
+--   (-1, no vendor: suggested 1).
+-- * Low stock: 12V Automotive Battery, Battery Service Pack, Cabin Air Filter,
+--   Ignition Coil Pack, Wiper Blade 5-Pack, Wiper Blade Pair.
+-- * Groups: AutoParts Montreal, Garage Wholesale Direct, NorthStar Automotive,
+--   Quebec Motor Parts, then "No vendor" (Brake Line Fitting, Wiper Blade
+--   5-Pack, Wiper Blade Pair). Clip Set to Quebec Motor Parts: line cost 5.90.
+-- * Caliper Service Kit is below zero, but its part (grease, 20) is in stock:
+--   no row. Kits never get a row.
+-- QA steps:
+-- 1. Service orders: Banner "2 items have stock below zero."; "See reorder
+--    list" opens view above.
+-- 2. Order 13: "Reorder" on Brake Hardware Clip Set (short only by kit need),
+--    Brake Line Fitting and Rear Brake Kit (part Clip Set short); none on
+--    Caliper Service Kit.
+-- 3. Order 13: Brake Line Fitting [2] -> "Unbuild 2 Brake Line Kit". After
+--    it, line has no "Reorder" (1 in stock); Save -> 0; Banner "1 item has
+--    stock below zero.".
+-- 4. List: order 13 back to "En attente" gives stock back -> no Banner; to
+--    "En cours" again -> Banner again.
+-- 5. "Create PO" on AutoParts Montreal: Pending PO with Clip Set x 5 at
+--    6.50. "Create PO" on "No vendor" asks for a vendor first.
+INSERT INTO item (id, sku, name, cost, price, quantity, discount_id, tax_class_id, low_stock_at) VALUES
+(14, 'ITM-BRK-004', 'Brake Hardware Clip Set', 6.50, 14.99, 1, NULL, 2, 2),
+(15, 'ITM-BRK-005', 'Brake Line Fitting', 3.00, 8.99, -1, NULL, 2, NULL);
+INSERT INTO junc_item_vendor (item_id, vendor_id, cost, vendor_sku, preferred) VALUES
+(14, 1, 6.50, NULL, 1),
+(14, 3, 5.90, 'QMP-CLP2', 0);
+INSERT INTO assembly (id, sku, name, cost, price, discount_id, tax_class_id, quantity) VALUES
+(11, 'ASM-BRK-003', 'Rear Brake Kit', 22.00, 59.99, NULL, 1, -2),
+(12, 'ASM-BRK-004', 'Brake Line Kit', 7.00, 24.99, NULL, 1, 2),
+(13, 'ASM-BRK-005', 'Caliper Service Kit', 4.00, 12.99, NULL, 1, -1);
+INSERT INTO junc_assembly_item (assembly_id, item_id, quantity) VALUES
+(11, 14, 2), (11, 7, 1),
+(12, 15, 1), (12, 13, 1),
+(13, 13, 1);
+INSERT INTO service_order (id, date_created, date_due, employee_id, customer_id, notes_receipt, notes_internal, status_id) VALUES
+(13, '2026-12-13', '2026-12-17', 2, 1, NULL, 'Rear brakes: parts on order.', 2);
+INSERT INTO junc_service_order_item (service_order_id, item_id, quantity) VALUES
+(13, 14, 1), (13, 15, 1);
+INSERT INTO junc_service_order_assembly (service_order_id, assembly_id, quantity) VALUES
+(13, 11, 2), (13, 13, 1);

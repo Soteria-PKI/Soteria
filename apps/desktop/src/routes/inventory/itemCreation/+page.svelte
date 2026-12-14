@@ -202,6 +202,7 @@
           discountId: toNumberOrNull(discountId),
           taxClassId: toNumberOrNull(taxClassId),
           vendorId: toNumberOrNull(vendorId),
+          lowStockAt: null,
         };
         await invoke("create_item", { item });
       } else {
@@ -217,6 +218,7 @@
           discountId: toNumberOrNull(discountId),
           taxClassId: toNumberOrNull(taxClassId),
           vendorId: toNumberOrNull(vendorId),
+          lowStockAt: null,
         };
         await invoke("create_item_box", { itembox });
       }

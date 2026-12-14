@@ -30,13 +30,15 @@ impl VendorLinkOwner {
 }
 
 /// One vendor link to write. `cost` is cost of one unit (or one box) from
-/// this vendor. An empty or blank `vendor_sku` is stored as empty.
+/// this vendor; empty only keeps a link that migration made without a cost
+/// (frontend asks a cost for a new link). An empty or blank `vendor_sku` is
+/// stored as empty.
 #[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct VendorLinkInput {
   vendor_id: i64,
-  cost: f64,
+  cost: Option<f64>,
   vendor_sku: Option<String>,
   preferred: bool,
 }
@@ -63,7 +65,7 @@ fn validate(links: &[VendorLinkInput]) -> Result<(), String> {
         link.vendor_id
       ));
     }
-    if link.cost.is_nan() || link.cost < 0.0 {
+    if link.cost.is_some_and(|cost| cost.is_nan() || cost < 0.0) {
       return Err(format!(
         "The cost of vendor {} must be 0 or more",
         link.vendor_id
@@ -158,7 +160,7 @@ mod tests {
   fn link(vendor_id: i64, cost: f64, preferred: bool) -> VendorLinkInput {
     VendorLinkInput {
       vendor_id,
-      cost,
+      cost: Some(cost),
       vendor_sku: None,
       preferred,
     }
@@ -203,6 +205,23 @@ mod tests {
         (2, Some(3.75), None, true),
         (3, Some(2.5), Some("C-77".into()), false),
       ]
+    );
+  }
+
+  #[test]
+  fn keeps_empty_cost() {
+    let connection = database();
+    let mut old = link(1, 0.0, false);
+    old.cost = None;
+    set(
+      &connection,
+      VendorLinkOwner::Item(1),
+      &[old, link(2, 1.0, true)],
+    )
+    .unwrap();
+    assert_eq!(
+      links(&connection, "junc_item_vendor", "item")[0],
+      (1, None, None, false)
     );
   }
 

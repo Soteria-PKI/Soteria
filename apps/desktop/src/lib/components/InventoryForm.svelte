@@ -43,7 +43,6 @@
     duration: number | null;
     discountId: number | null;
     taxClassId: number | null;
-    vendorId: number | null;
     lines: AssemblyLine[];
   };
 
@@ -59,7 +58,6 @@
     taxClassId: number | null;
     quantity?: number | null;
     lowStockAt?: number | null;
-    vendorId?: number | null;
     containedItemId?: number | null;
     containedQuantity?: number | null;
     duration?: number | null;
@@ -77,7 +75,6 @@
     duration: null,
     discountId: null,
     taxClassId: null,
-    vendorId: null,
     lines: [],
   });
 
@@ -96,7 +93,6 @@
     duration: record.duration ?? null,
     discountId: record.discountId,
     taxClassId: record.taxClassId,
-    vendorId: record.vendorId ?? null,
     lines,
   });
 
@@ -125,7 +121,6 @@
       kept,
       discountId: v.discountId,
       taxClassId: v.taxClassId,
-      vendorId: type === "item" || type === "box" ? v.vendorId : null,
       lines,
     });
   }
@@ -284,6 +279,7 @@
   import Combobox, { type ComboOption } from "./Combobox.svelte";
   import Icon from "./Icon.svelte";
   import Select, { type SelectOption } from "./Select.svelte";
+  import VendorLinks from "./VendorLinks.svelte";
 
   let {
     type,
@@ -295,7 +291,8 @@
     selfItemId = null,
     linesLocked = false,
     items,
-    vendors,
+    vendors = [],
+    vendorLinks = null,
     taxClasses,
     discounts,
     skuError = $bindable(null),
@@ -318,7 +315,10 @@
     /** Assembly Contents read-only (see LINES_HELD, KITS_IN_STOCK). */
     linesLocked?: boolean;
     items: Item[];
-    vendors: Vendor[];
+    /** Vendors of Vendors card. */
+    vendors?: Vendor[];
+    /** Saved item or box whose vendor links show; null hides Vendors card. */
+    vendorLinks?: { kind: "item" | "box"; id: number } | null;
     taxClasses: TaxClass[];
     discounts: Discount[];
     /** Duplicate SKU error; typing in SKU clears it. */
@@ -406,10 +406,6 @@
       label: t.class,
       hint: `${t.amount}%`,
     })),
-  ]);
-  const vendorOptions = $derived<SelectOption[]>([
-    { value: null, label: "No vendor" },
-    ...vendors.map((v) => ({ value: v.id, label: v.name })),
   ]);
   const otherItems = $derived(items.filter((i) => i.id !== selfItemId));
   const boxItemOptions = $derived<SelectOption[]>(
@@ -658,21 +654,12 @@
               {/if}
             </div>
           {/if}
-          {#if hasVendor}
-            <div class="field">
-              <label class="input-label" for="inv-vendor"
-                >Vendor (optional)</label
-              >
-              <Select
-                id="inv-vendor"
-                options={vendorOptions}
-                value={values.vendorId}
-                onchange={(v) => (values.vendorId = toId(v))}
-              />
-            </div>
-          {/if}
         </div>
       </section>
+    {/if}
+
+    {#if hasVendor && vendorLinks}
+      <VendorLinks kind={vendorLinks.kind} id={vendorLinks.id} {vendors} />
     {/if}
 
     {#if type === "labour"}

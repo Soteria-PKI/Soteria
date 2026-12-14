@@ -2,6 +2,8 @@
 
 /**
  * One vendor link to write. `cost` is cost of one unit (or one box) from
- * this vendor. An empty or blank `vendor_sku` is stored as empty.
+ * this vendor; empty only keeps a link that migration made without a cost
+ * (frontend asks a cost for a new link). An empty or blank `vendor_sku` is
+ * stored as empty.
  */
-export type VendorLinkInput = { vendorId: number, cost: number, vendorSku: string | null, preferred: boolean, };
+export type VendorLinkInput = { vendorId: number, cost: number | null, vendorSku: string | null, preferred: boolean, };

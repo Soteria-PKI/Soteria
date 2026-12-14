@@ -214,7 +214,7 @@ export const emptyForm = (): InventoryForm => ({
   duration: null,
 });
 
-/** Validated fields of each type. Discount, tax class and vendor are optional Selects. */
+/** Validated fields of each type. Discount and tax class are optional Selects. */
 export const FORM_FIELDS: Record<
   InventoryType,
   { required: FormField[]; optional: FormField[] }

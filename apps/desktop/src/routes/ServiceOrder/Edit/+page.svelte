@@ -13,6 +13,11 @@
     takesStock,
   } from "$lib/serviceOrderStatus";
   import { orderBackLink } from "$lib/appointments";
+  import {
+    kitPartsOf,
+    lineNeedsReorder,
+    neededForOrdersKeys,
+  } from "$lib/reorderList";
   import Banner from "$lib/components/Banner.svelte";
   import Dialog from "$lib/components/Dialog.svelte";
   import Icon from "$lib/components/Icon.svelte";
@@ -30,13 +35,14 @@
   import type { Customer } from "$lib/types/Customer";
   import type { StockCheck } from "$lib/types/StockCheck";
   import type { StockKind } from "$lib/types/StockKind";
+  import type { ReorderRow } from "$lib/types/ReorderRow";
+  import type { JuncAssemblyItem } from "$lib/types/JuncAssemblyItem";
 
   // /ServiceOrder/Edit?id=<id> edits an existing order;
   // /ServiceOrder/Edit (no id) creates a new one.
 
-  // One item, labour or assembly on the order. `name`, `sku` and `stock` are
-  // only for display. `stock`: item or kit stock when page read it (empty =
-  // 0), null for labour; below zero shows "Reorder" (SS-260).
+  // One item, labour or assembly on the order. `name` and `sku` are only
+  // for display.
   type LineKind = "item" | "labour" | "assembly";
   type Line = {
     kind: LineKind;
@@ -44,7 +50,6 @@
     name: string;
     sku: string | null;
     quantity: number | null; // also null while the quantity input is empty
-    stock: number | null;
   };
 
   const KIND_LABEL: Record<LineKind, string> = {
@@ -99,7 +104,6 @@
       name: item.name,
       sku: item.sku,
       quantity,
-      stock: item.quantity ?? 0,
     })),
     ...c.labours.map(({ labour, quantity }) => ({
       kind: "labour" as const,
@@ -107,7 +111,6 @@
       name: labour.name,
       sku: labour.sku,
       quantity,
-      stock: null,
     })),
     ...c.assemblies.map(({ assembly, quantity }) => ({
       kind: "assembly" as const,
@@ -115,7 +118,6 @@
       name: assembly.name,
       sku: assembly.sku,
       quantity,
-      stock: assembly.quantity ?? 0,
     })),
   ];
 
@@ -218,12 +220,36 @@
     loading = false;
   }
 
+  // "Reorder" on a line follows "Needed for SO's" rows of reorder list
+  // (SS-260), so it matches that list and banner of service order list.
+  let reorderRows = $state<ReorderRow[]>([]);
+  let kitLinks = $state<JuncAssemblyItem[]>([]);
+  const neededKeys = $derived(neededForOrdersKeys(reorderRows));
+  const kitParts = $derived(kitPartsOf(kitLinks));
+  let reorderToken = 0;
+
+  async function loadReorder() {
+    const token = ++reorderToken;
+    try {
+      const [rows, links] = await Promise.all([
+        invoke<ReorderRow[]>("read_reorder_list"),
+        invoke<JuncAssemblyItem[]>("read_junc_assembly_item"),
+      ]);
+      if (token !== reorderToken) return;
+      reorderRows = rows;
+      kitLinks = links;
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
   // Re-runs only when the ?id changes. The body is untracked so the state it
   // writes can't re-trigger it and reset the form while the user is typing.
   $effect(() => {
     const id = idParam;
     untrack(() => {
       saveError = null;
+      loadReorder();
       if (id === null) initNew();
       else load(Number(id));
     });
@@ -354,7 +380,6 @@
       name: source.name,
       sku: source.sku,
       quantity: newLineQuantity,
-      stock: "quantity" in source ? (source.quantity ?? 0) : null,
     };
     enqueue([{ line, cause: { kind: "add" } }]);
   }
@@ -888,7 +913,7 @@
                     <td>
                       <span class="line-name">
                         <span class="cell-primary-text">{line.name}</span>
-                        {#if line.stock !== null && line.stock < 0}
+                        {#if lineNeedsReorder(line, neededKeys, kitParts)}
                           <span class="status-text status-text-awaiting"
                             >Reorder</span
                           >

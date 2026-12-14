@@ -1,6 +1,7 @@
 // Logic of "To reorder" view (SS-260): vendor groups, input of "Create PO",
 // and banner text of service order list.
 import type { CompletePurchaseOrderInput } from "./types/CompletePurchaseOrderInput";
+import type { JuncAssemblyItem } from "./types/JuncAssemblyItem";
 import type { PurchaseOrderLineInput } from "./types/PurchaseOrderLineInput";
 import type { ReorderKind } from "./types/ReorderKind";
 import type { ReorderReason } from "./types/ReorderReason";
@@ -139,3 +140,27 @@ export const neededForOrdersKeys = (rows: ReorderRow[]) =>
   new Set(
     rows.filter((r) => r.reason === "neededForOrders").map((r) => rowKey(r)),
   );
+
+// Part item ids of each kit, from junc_assembly_item rows.
+export function kitPartsOf(links: JuncAssemblyItem[]): Map<number, number[]> {
+  const parts = new Map<number, number[]>();
+  for (const { assemblyId, itemId } of links) {
+    if (assemblyId === null || itemId === null) continue;
+    parts.set(assemblyId, [...(parts.get(assemblyId) ?? []), itemId]);
+  }
+  return parts;
+}
+
+// "Reorder" on a service order line: its item is a "Needed for SO's" row,
+// or for a kit, one of its parts is. A kit has no row of its own.
+export function lineNeedsReorder(
+  line: { kind: "item" | "labour" | "assembly"; id: number },
+  needed: Set<string>,
+  kitParts: Map<number, number[]>,
+): boolean {
+  const itemNeeded = (id: number) => needed.has(rowKey({ kind: "item", id }));
+  if (line.kind === "item") return itemNeeded(line.id);
+  if (line.kind === "assembly")
+    return (kitParts.get(line.id) ?? []).some(itemNeeded);
+  return false;
+}

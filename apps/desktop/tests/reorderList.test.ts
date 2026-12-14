@@ -7,6 +7,8 @@ import {
   canCreatePurchaseOrder,
   groupByVendor,
   initialRowState,
+  kitPartsOf,
+  lineNeedsReorder,
   neededForOrdersKeys,
   reasonText,
   reorderPurchaseOrder,
@@ -182,4 +184,28 @@ test("needed for orders keys skip low stock rows", () => {
     [...neededForOrdersKeys([pad, padBox, low])],
     ["item:1", "itemBox:1"],
   );
+});
+
+test("kit parts skip links with no kit or no item", () => {
+  const parts = kitPartsOf([
+    { id: 1, assemblyId: 7, itemId: 1, quantity: 2 },
+    { id: 2, assemblyId: 7, itemId: 3, quantity: null },
+    { id: 3, assemblyId: 8, itemId: null, quantity: 1 },
+    { id: 4, assemblyId: null, itemId: 2, quantity: 1 },
+  ]);
+  assert.deepEqual([...parts], [[7, [1, 3]]]);
+});
+
+test("reorder on item line, on kit with a needed part, never on labour", () => {
+  // item:1 is needed; box 2 shares id 2 with item 2, which is not
+  const needed = new Set(["item:1", "itemBox:2"]);
+  const parts = new Map([[7, [2, 1]], [8, [2]]]);
+  const needs = (kind: "item" | "labour" | "assembly", id: number) =>
+    lineNeedsReorder({ kind, id }, needed, parts);
+  assert.equal(needs("item", 1), true);
+  assert.equal(needs("item", 2), false);
+  assert.equal(needs("assembly", 7), true);
+  assert.equal(needs("assembly", 8), false);
+  assert.equal(needs("assembly", 9), false);
+  assert.equal(needs("labour", 1), false);
 });

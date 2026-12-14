@@ -29,6 +29,7 @@ pub(crate) fn prepare(conn: &Connection) -> rusqlite::Result<()> {
 
   // SS-259: vendors and receiving.
   super::po_migration::rename_received_status(conn)?;
+  super::po_migration::add_line_columns(conn)?;
   Ok(())
 }
 

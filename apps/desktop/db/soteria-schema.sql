@@ -243,6 +243,8 @@ CREATE TABLE IF NOT EXISTS  junc_purchase_order_item (
 	purchase_order_id    INTEGER NOT NULL   ,
 	item_id              INTEGER NOT NULL   ,
 	quantity             INTEGER NOT NULL DEFAULT 1   ,
+	cost                 REAL     ,
+	received_quantity    INTEGER     ,
 	CONSTRAINT pk_junc_purchase_order_item UNIQUE ( purchase_order_id, item_id ),
 	FOREIGN KEY ( purchase_order_id ) REFERENCES purchase_order( id ) ON DELETE CASCADE  ,
 	FOREIGN KEY ( item_id ) REFERENCES item( id )
@@ -256,6 +258,8 @@ CREATE TABLE IF NOT EXISTS  junc_purchase_order_item_box (
 	purchase_order_id    INTEGER NOT NULL   ,
 	item_box_id          INTEGER NOT NULL   ,
 	quantity             INTEGER NOT NULL DEFAULT 1   ,
+	cost                 REAL     ,
+	received_quantity    INTEGER     ,
 	CONSTRAINT pk_junc_purchase_order_item_box UNIQUE ( purchase_order_id, item_box_id ),
 	FOREIGN KEY ( purchase_order_id ) REFERENCES purchase_order( id ) ON DELETE CASCADE  ,
 	FOREIGN KEY ( item_box_id ) REFERENCES item_box( id )

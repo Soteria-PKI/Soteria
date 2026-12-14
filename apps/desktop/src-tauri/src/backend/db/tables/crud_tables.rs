@@ -198,12 +198,18 @@ define_table_crud! {
     purchase_order_id: i64,
     item_id: i64,
     quantity: i64,
+    cost: Option<f64>,
+    /// Counted at receipt; empty before receipt and on orders finished before SS-259.
+    received_quantity: Option<i64>,
   }
 
   pub struct JuncPurchaseOrderItemBox {
     purchase_order_id: i64,
     item_box_id: i64,
     quantity: i64,
+    cost: Option<f64>,
+    /// Counted at receipt; empty before receipt and on orders finished before SS-259.
+    received_quantity: Option<i64>,
   }
 }
 

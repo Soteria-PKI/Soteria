@@ -80,6 +80,23 @@ pub(crate) fn rename_received_status(conn: &Connection) -> Result<()> {
   Ok(())
 }
 
+/// Columns that PO lines got in SS-259, as `(column, type)`, in schema order.
+const NEW_LINE_COLUMNS: [(&str, &str); 2] = [("cost", "REAL"), ("received_quantity", "INTEGER")];
+
+/// Adds each column of [`NEW_LINE_COLUMNS`] that a PO line table does not have
+/// yet, with empty values. `ADD COLUMN` puts a column last, as in
+/// soteria-schema.sql. Does nothing on a new or an already migrated database.
+pub(crate) fn add_line_columns(conn: &Connection) -> Result<()> {
+  for table in ["junc_purchase_order_item", "junc_purchase_order_item_box"] {
+    for (column, kind) in NEW_LINE_COLUMNS {
+      if !has_column(conn, table, column)? {
+        conn.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {column} {kind};"))?;
+      }
+    }
+  }
+  Ok(())
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -303,5 +320,51 @@ mod status_tests {
       (name(&conn, 1), name(&conn, 2), name(&conn, 3)),
       ("Pending".into(), "In Transit".into(), "Finished".into())
     );
+  }
+
+  fn line_columns(conn: &Connection, table: &str) -> Vec<String> {
+    let mut statement = conn
+      .prepare("SELECT name FROM pragma_table_info(?1) ORDER BY cid")
+      .unwrap();
+    statement
+      .query_map((table,), |row| row.get(0))
+      .unwrap()
+      .collect::<Result<_>>()
+      .unwrap()
+  }
+
+  /// Line tables of SS-253 (with `id`, without `cost`): lines stay, with
+  /// empty cost and received quantity.
+  #[test]
+  fn old_lines_get_empty_cost_and_received_quantity() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn
+      .execute_batch(
+        "CREATE TABLE junc_purchase_order_item (
+           id INTEGER PRIMARY KEY, purchase_order_id INTEGER NOT NULL,
+           item_id INTEGER NOT NULL, quantity INTEGER NOT NULL DEFAULT 1);
+         CREATE TABLE junc_purchase_order_item_box (
+           id INTEGER PRIMARY KEY, purchase_order_id INTEGER NOT NULL,
+           item_box_id INTEGER NOT NULL, quantity INTEGER NOT NULL DEFAULT 1);
+         INSERT INTO junc_purchase_order_item VALUES (1, 1, 1, 5);
+         INSERT INTO junc_purchase_order_item_box VALUES (1, 1, 1, 2);",
+      )
+      .unwrap();
+    prepare(&conn).unwrap();
+    prepare(&conn).unwrap();
+
+    let line: (i64, Option<f64>, Option<i64>) = conn
+      .query_row(
+        "SELECT quantity, cost, received_quantity FROM junc_purchase_order_item",
+        (),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+      )
+      .unwrap();
+    assert_eq!(line, (5, None, None));
+    let new = Connection::open_in_memory().unwrap();
+    prepare(&new).unwrap();
+    for table in ["junc_purchase_order_item", "junc_purchase_order_item_box"] {
+      assert_eq!(line_columns(&conn, table), line_columns(&new, table));
+    }
   }
 }

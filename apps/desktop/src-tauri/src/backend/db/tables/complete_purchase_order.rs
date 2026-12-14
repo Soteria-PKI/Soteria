@@ -8,22 +8,28 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use ts_rs::TS;
 
-/// One item on a purchase order and the ordered quantity.
+/// One item on a purchase order: ordered quantity, cost of one unit, and
+/// quantity counted at receipt (empty until receipt).
 #[derive(Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct PurchaseOrderItemLine {
   item: Item,
   quantity: i64,
+  cost: Option<f64>,
+  received_quantity: Option<i64>,
 }
 
-/// One item box on a purchase order and the ordered quantity.
+/// One item box on a purchase order: ordered quantity, cost of one box, and
+/// quantity counted at receipt (empty until receipt).
 #[derive(Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct PurchaseOrderItemBoxLine {
   item_box: ItemBox,
   quantity: i64,
+  cost: Option<f64>,
+  received_quantity: Option<i64>,
 }
 
 /// A purchase order with all of its item and item box lines.
@@ -44,6 +50,8 @@ pub struct CompletePurchaseOrder {
 pub struct PurchaseOrderLineInput {
   id: i64,
   quantity: i64,
+  /// Cost of one unit; empty is valid.
+  cost: Option<f64>,
 }
 
 /// A purchase order and its complete list of lines, sent by the frontend to
@@ -148,10 +156,11 @@ fn with_lines(
   connection: &Connection,
   order: PurchaseOrder,
 ) -> Result<CompletePurchaseOrder, Error> {
-  // `line_quantity` is aliased because `item` and `item_box` also have a
-  // `quantity` column (the quantity in stock).
+  // Line columns are aliased because `item` and `item_box` also have a
+  // `quantity` column (stock) and a `cost` column.
   let mut statement = connection.prepare(
-    "SELECT item.*, line.quantity AS line_quantity
+    "SELECT item.*, line.quantity AS line_quantity, line.cost AS line_cost,
+            line.received_quantity AS line_received
      FROM junc_purchase_order_item AS line
      JOIN item ON item.id = line.item_id
      WHERE line.purchase_order_id = ?1
@@ -162,12 +171,15 @@ fn with_lines(
       Ok(PurchaseOrderItemLine {
         item: Item::from_row(row)?,
         quantity: row.get("line_quantity")?,
+        cost: row.get("line_cost")?,
+        received_quantity: row.get("line_received")?,
       })
     })?
     .collect::<Result<Vec<_>, _>>()?;
 
   let mut statement = connection.prepare(
-    "SELECT item_box.*, line.quantity AS line_quantity
+    "SELECT item_box.*, line.quantity AS line_quantity, line.cost AS line_cost,
+            line.received_quantity AS line_received
      FROM junc_purchase_order_item_box AS line
      JOIN item_box ON item_box.id = line.item_box_id
      WHERE line.purchase_order_id = ?1
@@ -178,6 +190,8 @@ fn with_lines(
       Ok(PurchaseOrderItemBoxLine {
         item_box: ItemBox::from_row(row)?,
         quantity: row.get("line_quantity")?,
+        cost: row.get("line_cost")?,
+        received_quantity: row.get("line_received")?,
       })
     })?
     .collect::<Result<Vec<_>, _>>()?;
@@ -196,22 +210,23 @@ fn insert_lines(
   order: &CompletePurchaseOrderInput,
 ) -> Result<(), Error> {
   let mut statement = connection.prepare(
-    "INSERT INTO junc_purchase_order_item (purchase_order_id, item_id, quantity) VALUES (?1, ?2, ?3)",
+    "INSERT INTO junc_purchase_order_item (purchase_order_id, item_id, quantity, cost) VALUES (?1, ?2, ?3, ?4)",
   )?;
   for line in &order.items {
-    statement.execute((id, line.id, line.quantity))?;
+    statement.execute((id, line.id, line.quantity, line.cost))?;
   }
 
   let mut statement = connection.prepare(
-    "INSERT INTO junc_purchase_order_item_box (purchase_order_id, item_box_id, quantity) VALUES (?1, ?2, ?3)",
+    "INSERT INTO junc_purchase_order_item_box (purchase_order_id, item_box_id, quantity, cost) VALUES (?1, ?2, ?3, ?4)",
   )?;
   for line in &order.item_boxes {
-    statement.execute((id, line.id, line.quantity))?;
+    statement.execute((id, line.id, line.quantity, line.cost))?;
   }
   Ok(())
 }
 
-/// Rejects quantities below 1 and an item or item box that occurs twice.
+/// Rejects quantities below 1, costs below 0, and an item or item box that
+/// occurs twice.
 fn validate_lines(order: &CompletePurchaseOrderInput) -> Result<(), String> {
   for (kind, lines) in [("item", &order.items), ("item box", &order.item_boxes)] {
     let mut seen = HashSet::new();
@@ -221,6 +236,9 @@ fn validate_lines(order: &CompletePurchaseOrderInput) -> Result<(), String> {
           "The quantity of {kind} {} must be 1 or more",
           line.id
         ));
+      }
+      if line.cost.is_some_and(|cost| cost < 0.0) {
+        return Err(format!("The cost of {kind} {} must be 0 or more", line.id));
       }
       if !seen.insert(line.id) {
         return Err(format!(
@@ -317,6 +335,7 @@ mod tests {
       items: vec![PurchaseOrderLineInput {
         id: 10,
         quantity: 7,
+        cost: Some(3.5),
       }],
       item_boxes: vec![],
     };
@@ -341,12 +360,20 @@ mod tests {
     let order = read(&connection, 5);
     assert_eq!(order.items.len(), 1);
     assert_eq!((order.items[0].item.id, order.items[0].quantity), (10, 7));
+    assert_eq!(
+      (order.items[0].cost, order.items[0].received_quantity),
+      (Some(3.5), None)
+    );
     assert!(order.item_boxes.is_empty());
   }
 
   #[test]
   fn rejects_bad_lines() {
-    let line = |id, quantity| PurchaseOrderLineInput { id, quantity };
+    let line = |id, quantity| PurchaseOrderLineInput {
+      id,
+      quantity,
+      cost: None,
+    };
     let input = |items| CompletePurchaseOrderInput {
       purchase_order: PurchaseOrder::default(),
       items,
@@ -355,5 +382,12 @@ mod tests {
     assert!(validate_lines(&input(vec![line(1, 0)])).is_err());
     assert!(validate_lines(&input(vec![line(1, 1), line(1, 2)])).is_err());
     assert!(validate_lines(&input(vec![line(1, 1), line(2, 2)])).is_ok());
+    let costed = |cost| PurchaseOrderLineInput {
+      id: 1,
+      quantity: 1,
+      cost: Some(cost),
+    };
+    assert!(validate_lines(&input(vec![costed(-0.01)])).is_err());
+    assert!(validate_lines(&input(vec![costed(0.0)])).is_ok());
   }
 }

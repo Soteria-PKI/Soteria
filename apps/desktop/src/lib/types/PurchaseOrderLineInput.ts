@@ -4,4 +4,8 @@
  * A line to write to a purchase order. `id` is the id of the item or of the
  * item box, depending on the list that contains the line.
  */
-export type PurchaseOrderLineInput = { id: number, quantity: number, };
+export type PurchaseOrderLineInput = { id: number, quantity: number, 
+/**
+ * Cost of one unit; empty is valid.
+ */
+cost: number | null, };

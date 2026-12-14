@@ -5,8 +5,11 @@
 //! quantity); a value = manual price. `assembly.cost` = sum of item cost ×
 //! quantity, written at each save.
 //!
-//! Lines cannot change while an "En cours" service order uses an assembly:
-//! stock that order holds is calculated from current lines.
+//! Lines cannot change while kits are in stock (SS-258) or while an "En cours"
+//! service order holds kits of an assembly: kits were built from current
+//! lines, and an unbuild gives back current lines.
+//!
+//! Build and unbuild move stock between items and kits (`assembly.quantity`).
 
 use super::complete_service::{in_transaction, open, sql};
 use super::complete_service_order::orders_holding_assembly;
@@ -212,10 +215,13 @@ fn update(connection: &Connection, input: CompleteAssemblyInput) -> Result<(), S
     &input.assembly.sku,
     Some((InventoryType::Assembly, id)),
   )?;
-  if lines_change(connection, id, &input.items)?
-    && sql(orders_holding_assembly(connection, id))? > 0
-  {
-    return Err(LINES_HELD.into());
+  if lines_change(connection, id, &input.items)? {
+    if kit_stock(connection, id)?.1 > 0 {
+      return Err(KITS_IN_STOCK.into());
+    }
+    if sql(orders_holding_assembly(connection, id))? > 0 {
+      return Err(LINES_HELD.into());
+    }
   }
   let mut assembly = input.assembly;
   assembly.sku = assembly.sku.map(|sku| sku.trim().to_string());
@@ -231,6 +237,9 @@ fn update(connection: &Connection, input: CompleteAssemblyInput) -> Result<(), S
 /// Error of a line change while a service order holds stock of an assembly.
 pub(crate) const LINES_HELD: &str =
   "Finish or return the service orders that use this assembly to change its items.";
+
+/// Error of a line change while kits are in stock (SS-258).
+pub(crate) const KITS_IN_STOCK: &str = "Unbuild all kits to change the items.";
 
 /// Whether `lines` differ from stored lines of assembly `id`. Order of lines
 /// does not count; a stored line without quantity counts once.
@@ -486,7 +495,6 @@ mod tests {
       assembly: Assembly {
         sku: Some(" ASM-1 ".into()),
         name: "Brake kit".into(),
-        quantity: Some(3),
         low_stock_at: Some(1),
         ..Default::default()
       },
@@ -505,7 +513,9 @@ mod tests {
   #[test]
   fn creates_with_lines_and_cost() {
     let connection = database();
-    let id = create(&connection, input(vec![line(1, 2), line(2, 4)]), None).unwrap();
+    let mut kit = input(vec![line(1, 2), line(2, 4)]);
+    kit.assembly.quantity = Some(3);
+    let id = create(&connection, kit, None).unwrap();
 
     let kit = one(&connection, id);
     assert_eq!(kit.assembly.sku.as_deref(), Some("ASM-1"));
@@ -611,6 +621,33 @@ mod tests {
       .unwrap();
     edit(vec![line(1, 1)]).unwrap();
     assert_eq!(lines(id), vec![(1, 1)]);
+  }
+
+  #[test]
+  fn refuses_line_change_while_kits_are_in_stock() {
+    let connection = database();
+    let mut kit = input(vec![line(1, 2)]);
+    kit.assembly.quantity = Some(2);
+    let id = create(&connection, kit, None).unwrap();
+    let edit = |items: Vec<AssemblyLineInput>, kits: Option<i64>| {
+      let mut changed = input(items);
+      changed.assembly.id = id;
+      changed.assembly.name = "Renamed kit".into();
+      changed.assembly.quantity = kits;
+      update(&connection, changed)
+    };
+
+    // Stored stock counts, not stock of same save.
+    assert_eq!(edit(vec![line(1, 3)], Some(2)).unwrap_err(), KITS_IN_STOCK);
+    assert_eq!(edit(vec![line(1, 3)], Some(0)).unwrap_err(), KITS_IN_STOCK);
+    assert_eq!(one(&connection, id).items[0].quantity, 2);
+    // Same lines: other fields save.
+    edit(vec![line(1, 2)], Some(2)).unwrap();
+    assert_eq!(one(&connection, id).assembly.name, "Renamed kit");
+
+    unbuild(&connection, id, 2).unwrap();
+    edit(vec![line(1, 3)], Some(0)).unwrap();
+    assert_eq!(one(&connection, id).items[0].quantity, 3);
   }
 
   #[test]

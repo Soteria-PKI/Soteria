@@ -23,7 +23,6 @@ export type ProductData = {
   name: string;
   sku: string | null;
   quantity: Id;
-  vendorId: Id;
 };
 
 /** The fields that a purchase order has in both versions. */
@@ -199,9 +198,7 @@ export function findIncomingItems(
   } of lines) {
     if (isFinished(status)) continue;
 
-    // The vendor comes from the purchase order, or else from the product.
-    const vendorId = order.vendorId ?? product?.vendorId;
-    const vendor = vendors.find((v) => sameId(v.id, vendorId));
+    const vendor = vendors.find((v) => sameId(v.id, order.vendorId));
 
     const daysUntilArrival =
       order.arrivalDate === null

@@ -25,7 +25,6 @@ const brakePads: ProductData = {
   name: "Ceramic Brake Pad Set",
   sku: "ITM-BRK-001",
   quantity: 24,
-  vendorId: 1,
 };
 
 const oilBundle: ProductData = {
@@ -33,7 +32,6 @@ const oilBundle: ProductData = {
   name: "Oil Change Bundle",
   sku: "BOX-OIL-001",
   quantity: 12,
-  vendorId: 2,
 };
 
 const order = (
@@ -56,8 +54,9 @@ const simple = (
   arrivalDate: string | null,
   itemId: number | null,
   itemBoxId: number | null,
+  vendorId: number | null = null,
 ): SimpleOrderData => ({
-  ...order(id, arrivalDate),
+  ...order(id, arrivalDate, vendorId),
   status,
   itemId,
   itemBoxId,
@@ -105,8 +104,8 @@ test("finished purchase orders are not incoming", () => {
 
 test("simple orders are linked to their item, item box and vendor", () => {
   const result = fromSimple([
-    simple(1, "In Transit", "2026-11-20", 1, null),
-    simple(2, "Pending", "2026-11-25", null, 2),
+    simple(1, "In Transit", "2026-11-20", 1, null, 1),
+    simple(2, "Pending", "2026-11-25", null, 2, 2),
   ]);
 
   assert.equal(result.length, 2);

@@ -8,6 +8,7 @@
   import Icon from "$lib/components/Icon.svelte";
   import PageHeader from "$lib/components/PageHeader.svelte";
   import PublishDialog from "$lib/components/PublishDialog.svelte";
+  import VersionHistory from "$lib/components/VersionHistory.svelte";
   import {
     type EditLine,
     finalPrice,
@@ -66,6 +67,8 @@
   let newLine = $state<string | null>(null);
   let newQuantity = $state<number | null>(1);
   let typingPrice = $state(false);
+  // Version restored into working copy since last load (version history).
+  let restoredFrom = $state<number | null>(null);
 
   const isNew = $derived(page.params.id === "new");
   const status = $derived(complete?.service.statusId ?? SERVICE_STATUS.draft);
@@ -89,9 +92,28 @@
     lines: toEditLines(c),
   });
 
+  /** Reads one working copy; error when it does not exist. */
+  async function readService(id: number): Promise<CompleteService> {
+    const found = await invoke<CompleteService | null>(
+      "read_one_complete_service",
+      { id },
+    );
+    if (!found) throw new Error(`Service ${id} not found`);
+    return found;
+  }
+
+  /** Shows a working copy read from Rust. Mode does not change. */
+  function show(found: CompleteService) {
+    complete = found;
+    draft = toDraft(found);
+    notes = found.service.notesInternal ?? "";
+    notesState = "idle";
+  }
+
   async function load(id: string) {
     loading = true;
     error = null;
+    restoredFrom = null;
     try {
       [categories, employees, labours, items, assemblies] = await Promise.all([
         invoke<Category[]>("read_category"),
@@ -106,14 +128,8 @@
         notes = "";
         mode = "edit";
       } else {
-        const found = await invoke<CompleteService | null>(
-          "read_one_complete_service",
-          { id: Number(id) },
-        );
-        if (!found) throw new Error(`Service ${id} not found`);
-        complete = found;
-        draft = toDraft(found);
-        notes = found.service.notesInternal ?? "";
+        const found = await readService(Number(id));
+        show(found);
         // A draft opens in edit mode; published and archived in view mode.
         mode =
           found.service.statusId === SERVICE_STATUS.draft ? "edit" : "view";
@@ -341,6 +357,28 @@
       await load(String(complete!.service.id));
     });
 
+  // Copies a version into working copy, then reads it again. Page stays
+  // mounted (no load), so version history stays open and shows result.
+  const onRestoreVersion = (versionNumber: number) =>
+    run(async () => {
+      const id = complete!.service.id;
+      await invoke("restore_service_version", { id, versionNumber });
+      show(await readService(id));
+      restoredFrom = versionNumber;
+    });
+
+  // Working copy row shows for a draft or a service with changes.
+  const workingCopy = $derived(
+    status === SERVICE_STATUS.draft || !!complete?.hasUnpublishedChanges,
+  );
+  const restoreBlocked = $derived(
+    status === SERVICE_STATUS.archived
+      ? "Restore the service before you restore a version of it"
+      : dirty
+        ? "Save your changes before you restore a version"
+        : undefined,
+  );
+
   const onDelete = () =>
     run(async () => {
       await invoke("delete_draft_service", { id: complete!.service.id });
@@ -367,6 +405,21 @@
     <span class="status-text status-text-awaiting">Unpublished changes</span>
   {:else}
     <span class="status-pill status-pill-completed">Published</span>
+  {/if}
+{/snippet}
+
+<!-- A versioned service shows its subtitle as version history trigger (Q4) -->
+{#snippet versionTrigger()}
+  {#if complete}
+    <VersionHistory
+      serviceId={complete.service.id}
+      {subtitle}
+      {workingCopy}
+      {restoredFrom}
+      {restoreBlocked}
+      onrestore={onRestoreVersion}
+      onerror={(message) => (error = message)}
+    />
   {/if}
 {/snippet}
 
@@ -458,7 +511,8 @@
           backHref="/services"
           backLabel="Back to services"
           title={draft.name.trim() || "New service"}
-          {subtitle}
+          subtitle={hasHistory ? undefined : subtitle}
+          subtitleTrigger={hasHistory ? versionTrigger : undefined}
           status={statusPill}
           actions={headerActions}
         />

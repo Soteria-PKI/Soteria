@@ -50,6 +50,12 @@ function csvField(value: string): string {
   return value;
 }
 
+// Excel runs a cell that starts with = + - @ (or tab, CR) as a formula; an
+// apostrophe in front keeps an item name or SKU as text.
+function textCell(value: string): string {
+  return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+}
+
 /**
  * CSV text: comma separator, CRLF line ends, UTF-8 byte order mark so that
  * Excel shows accents. Difference has an ASCII sign ("+1", "-2"), so that
@@ -62,8 +68,8 @@ export function toCsv(rows: DifferenceRow[]): string {
       ? `+${row.difference}`
       : `${row.difference}`;
     const fields = [
-      row.name,
-      row.sku,
+      textCell(row.name),
+      textCell(row.sku),
       `${row.ordered}`,
       `${row.received}`,
       signed,

@@ -113,6 +113,42 @@ test("toCsv keeps accents as they are", () => {
   assert.ok(csv.includes("Pièce détachée,É-1,1,0,-1\r\n"));
 });
 
+test("toCsv puts an apostrophe before formula starts in text cells", () => {
+  const row = (name: string, sku: string) => ({
+    name,
+    sku,
+    ordered: 2,
+    received: 3,
+    difference: 1,
+  });
+  const csv = toCsv([
+    row("=SUM(A1)", "+1"),
+    row("-Bolt", "@ref"),
+    row("\tTab", "\rCR"),
+    row("Plain = name", "A-1"),
+  ]);
+  const body = csv.split("\r\n").slice(1, -1);
+  assert.deepEqual(body, [
+    "'=SUM(A1),'+1,2,3,+1",
+    "'-Bolt,'@ref,2,3,+1",
+    "'\tTab,\"'\rCR\",2,3,+1",
+    "Plain = name,A-1,2,3,+1",
+  ]);
+});
+
+test("toCsv guards text before quoting it", () => {
+  const csv = toCsv([
+    {
+      name: '=HYPERLINK("x","y")',
+      sku: "",
+      ordered: 1,
+      received: 0,
+      difference: -1,
+    },
+  ]);
+  assert.ok(csv.endsWith('"\'=HYPERLINK(""x"",""y"")",,1,0,-1\r\n'));
+});
+
 test("differencesFileName uses PO number", () => {
   assert.equal(differencesFileName("PO-0042"), "differences-PO-0042.csv");
   assert.equal(differencesFileName(" PO/12:3 "), "differences-PO-12-3.csv");

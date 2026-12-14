@@ -87,6 +87,8 @@
 
   /** Saves `next` as all links of owner, then reads them again. */
   async function save(next: Link[]): Promise<boolean> {
+    // Links read last may be old after a failed read: no save from them.
+    if (busy || loadError) return false;
     busy = true;
     saveError = null;
     const owner: VendorLinkOwner =
@@ -174,7 +176,8 @@
         <Banner tone="error" actionLabel="Reload" onaction={load}
           ><p>Could not read the vendors: {loadError}</p></Banner
         >
-      {:else}
+      {/if}
+      {#if saveError}
         <Banner tone="error" ondismiss={() => (saveError = null)}
           ><p>{saveError}</p></Banner
         >
@@ -261,7 +264,7 @@
                 <button
                   type="button"
                   class="btn btn-secondary btn-sm"
-                  disabled={busy}
+                  disabled={busy || !!loadError}
                   onclick={() => setPreferred(link.vendorId)}
                   >Set preferred</button
                 >
@@ -272,7 +275,7 @@
                 type="button"
                 class="icon-btn icon-btn-ghost icon-btn-xs"
                 aria-label="Remove {vendorName(link.vendorId)}"
-                disabled={busy}
+                disabled={busy || !!loadError}
                 onclick={() => remove(link)}
               >
                 <Icon name="close" size="sm" />
@@ -291,6 +294,9 @@
 
 <style>
   .vendor-banner {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-8);
     padding: 0 var(--space-16) var(--space-12);
   }
   .col-preferred {

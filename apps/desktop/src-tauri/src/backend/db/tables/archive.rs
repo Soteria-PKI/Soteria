@@ -28,6 +28,10 @@ pub enum KitChoice {
 pub(crate) const KIT_CHOICE_NEEDED: &str =
   "This assembly has kits in stock. Choose to unbuild or discard them before you archive it.";
 
+/// Error of a delete of an assembly with kits in stock and no [`KitChoice`].
+pub(crate) const KIT_CHOICE_NEEDED_DELETE: &str =
+  "This assembly has kits in stock. Choose to unbuild or discard them before you delete it.";
+
 /// Error of a delete of a record that something uses.
 pub(crate) const IN_USE: &str =
   "This record is in use, so it cannot be deleted. Archive it instead.";
@@ -56,10 +60,14 @@ pub(crate) fn restore_inventory(kind: InventoryType, id: i64) -> Result<(), Stri
 
 /// Deletes record `id` of type `kind` with its tag links, vendor links and
 /// assembly lines, in one transaction. Refused while anything uses it (see
-/// `inventory::usage`).
+/// `inventory::usage`). An assembly with kits in stock needs `kit_choice`.
 #[tauri::command]
-pub(crate) fn delete_inventory(kind: InventoryType, id: i64) -> Result<(), String> {
-  in_transaction(|connection| delete(connection, kind, id))
+pub(crate) fn delete_inventory(
+  kind: InventoryType,
+  id: i64,
+  kit_choice: Option<KitChoice>,
+) -> Result<(), String> {
+  in_transaction(|connection| delete(connection, kind, id, kit_choice))
 }
 
 pub(crate) fn archive(
@@ -77,20 +85,7 @@ pub(crate) fn archive(
         return Err(format!("Remove this item from {assembly} first."));
       }
     }
-    InventoryType::Assembly => {
-      let (_, kits) = kit_stock(connection, id)?;
-      if kits > 0 {
-        match kit_choice {
-          None => return Err(KIT_CHOICE_NEEDED.into()),
-          Some(KitChoice::Unbuild) => {
-            unbuild(connection, id, kits)?;
-          }
-          Some(KitChoice::Discard) => {
-            sql(connection.execute("UPDATE assembly SET quantity = 0 WHERE id = ?1", (id,)))?;
-          }
-        }
-      }
-    }
+    InventoryType::Assembly => remove_kits(connection, id, kit_choice, KIT_CHOICE_NEEDED)?,
     InventoryType::ItemBox | InventoryType::Labour => {}
   }
   set_archived(connection, kind, id, true)
@@ -103,11 +98,19 @@ pub(crate) fn restore(connection: &Connection, kind: InventoryType, id: i64) -> 
   set_archived(connection, kind, id, false)
 }
 
-pub(crate) fn delete(connection: &Connection, kind: InventoryType, id: i64) -> Result<(), String> {
+pub(crate) fn delete(
+  connection: &Connection,
+  kind: InventoryType,
+  id: i64,
+  kit_choice: Option<KitChoice>,
+) -> Result<(), String> {
   // Also refuses an unknown record.
   is_archived(connection, kind, id)?;
   if sql(usage(connection, kind, id))?.total() > 0 {
     return Err(IN_USE.into());
+  }
+  if kind == InventoryType::Assembly {
+    remove_kits(connection, id, kit_choice, KIT_CHOICE_NEEDED_DELETE)?;
   }
   let table = kind.table();
   sql(connection.execute(
@@ -126,6 +129,28 @@ pub(crate) fn delete(connection: &Connection, kind: InventoryType, id: i64) -> R
   sql(connection.execute(&format!("DELETE FROM {table} WHERE id = ?1"), (id,)))?;
   sql(delete_unused(connection))?;
   Ok(())
+}
+
+/// Sets kit stock of assembly `id` to 0 as `kit_choice` says, when it is
+/// above 0. Without a choice, `needed` is the error.
+fn remove_kits(
+  connection: &Connection,
+  id: i64,
+  kit_choice: Option<KitChoice>,
+  needed: &str,
+) -> Result<(), String> {
+  let (_, kits) = kit_stock(connection, id)?;
+  if kits <= 0 {
+    return Ok(());
+  }
+  match kit_choice {
+    None => Err(needed.into()),
+    Some(KitChoice::Unbuild) => unbuild(connection, id, kits).map(|_| ()),
+    Some(KitChoice::Discard) => {
+      sql(connection.execute("UPDATE assembly SET quantity = 0 WHERE id = ?1", (id,)))?;
+      Ok(())
+    }
+  }
 }
 
 /// Archived flag of record `id` of type `kind`; an error for an unknown one.
@@ -360,7 +385,7 @@ mod tests {
       "item 9 not found"
     );
     assert!(run(&connection, |c| restore(c, BoxType, 9)).is_err());
-    assert!(run(&connection, |c| delete(c, LabourType, 9)).is_err());
+    assert!(run(&connection, |c| delete(c, LabourType, 9, None)).is_err());
   }
 
   #[test]
@@ -444,14 +469,14 @@ mod tests {
     // labour 1 on a service. Archived records still count.
     for (kind, id) in [(ItemType, 1), (ItemType, 2), (BoxType, 1), (LabourType, 1)] {
       assert_eq!(
-        run(&connection, |c| delete(c, kind, id)).unwrap_err(),
+        run(&connection, |c| delete(c, kind, id, None)).unwrap_err(),
         IN_USE,
         "{kind:?}"
       );
     }
     run(&connection, |c| archive(c, ItemType, 2, None)).unwrap();
     assert_eq!(
-      run(&connection, |c| delete(c, ItemType, 2)).unwrap_err(),
+      run(&connection, |c| delete(c, ItemType, 2, None)).unwrap_err(),
       IN_USE
     );
     assert_eq!(links(&connection), before);
@@ -461,7 +486,7 @@ mod tests {
   fn delete_removes_links_then_record() {
     let connection = database();
     // Item 3 is on assembly 2, which nothing uses: delete assembly 2 first.
-    run(&connection, |c| delete(c, AssemblyType, 2)).unwrap();
+    run(&connection, |c| delete(c, AssemblyType, 2, None)).unwrap();
     assert_eq!(
       count(
         &connection,
@@ -469,7 +494,7 @@ mod tests {
       ),
       0
     );
-    run(&connection, |c| delete(c, ItemType, 3)).unwrap();
+    run(&connection, |c| delete(c, ItemType, 3, None)).unwrap();
     assert_eq!(
       count(&connection, "SELECT COUNT(*) FROM item WHERE id = 3"),
       0
@@ -497,6 +522,47 @@ mod tests {
   }
 
   #[test]
+  fn delete_of_assembly_with_kits_needs_a_choice() {
+    let connection = database();
+    // Assemblies with kits in stock that nothing uses.
+    run(&connection, |c| -> Result<(), String> {
+      sql(c.execute_batch(
+        "INSERT INTO assembly (id, sku, name, quantity) VALUES
+             (3, 'A3', 'Axle kit', 3), (4, 'A4', 'Hub kit', 2);
+           INSERT INTO junc_assembly_item (assembly_id, item_id, quantity) VALUES
+             (3, 1, 2), (4, 4, 1);",
+      ))
+    })
+    .unwrap();
+    assert_eq!(
+      run(&connection, |c| delete(c, AssemblyType, 3, None)).unwrap_err(),
+      KIT_CHOICE_NEEDED_DELETE
+    );
+    assert_eq!(stock(&connection, "assembly", 3), 3);
+
+    run(&connection, |c| {
+      delete(c, AssemblyType, 3, Some(KitChoice::Unbuild))
+    })
+    .unwrap();
+    assert_eq!(
+      count(&connection, "SELECT COUNT(*) FROM assembly WHERE id = 3"),
+      0
+    );
+    // 3 kits × 2 Pad back in stock.
+    assert_eq!(stock(&connection, "item", 1), 16);
+
+    run(&connection, |c| {
+      delete(c, AssemblyType, 4, Some(KitChoice::Discard))
+    })
+    .unwrap();
+    assert_eq!(
+      count(&connection, "SELECT COUNT(*) FROM assembly WHERE id = 4"),
+      0
+    );
+    assert_eq!(stock(&connection, "item", 4), 5);
+  }
+
+  #[test]
   fn delete_drops_tags_that_no_record_has() {
     let connection = database();
     run(&connection, |c| -> Result<(), String> {
@@ -507,7 +573,7 @@ mod tests {
       ))
     })
     .unwrap();
-    run(&connection, |c| delete(c, LabourType, 2)).unwrap();
+    run(&connection, |c| delete(c, LabourType, 2, None)).unwrap();
     assert_eq!(
       count(&connection, "SELECT COUNT(*) FROM tag WHERE id = 3"),
       0

@@ -3,7 +3,7 @@ pub use backend::db::{
   database_connection::connect_database,
   tables::{
     complete_appointment, complete_purchase_order, complete_service, complete_service_order,
-    crud_tables,
+    crud_tables, inventory,
   },
 };
 use std::fs;
@@ -67,6 +67,7 @@ pub fn run() {
       complete_service::delete_draft_service,
       complete_service::update_service_notes,
       complete_appointment::read_appointments,
+      inventory::read_inventory_usage,
       backend::account::read_password_requirements,
       backend::account::create_account,
       backend::account::login,

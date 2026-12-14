@@ -40,6 +40,10 @@ pub mod db {
 
     /// Approved appointments and their automatic service orders.
     pub mod complete_appointment;
+
+    /// Rules shared by items, boxes, labour and assemblies: usage, type
+    /// change, and SKU check.
+    pub mod inventory;
   }
 }
 

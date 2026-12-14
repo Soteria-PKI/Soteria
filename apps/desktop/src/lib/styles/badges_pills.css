@@ -9,8 +9,8 @@
   align-items: center;
   gap: 5px;
   padding: 2px 7px;
-  border-radius: var(--radius-sm, 3px);
-  font-family: var(--font-sans, "DM Sans", sans-serif);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-sans);
   font-size: 12px;
   font-weight: 600;
   line-height: 1.2;
@@ -19,44 +19,44 @@
 
 .status-pill-progress {
   background-color: #eff6ff;
-  color: var(--status-in-progress, #2563eb);
-  border: 1px solid #bfdbfe;
+  color: var(--status-in-progress);
+  border: var(--border-width) solid #bfdbfe;
 }
 
 .status-pill-critical {
   background-color: #fef2f2;
-  color: var(--status-critical, #dc2626);
-  border: 1px solid #fecaca;
+  color: var(--status-critical);
+  border: var(--border-width) solid #fecaca;
 }
 
 .status-pill-scheduled {
   background-color: #f5f3ff;
-  color: var(--status-scheduled, #7c3aed);
-  border: 1px solid #ddd6fe;
+  color: var(--status-scheduled);
+  border: var(--border-width) solid #ddd6fe;
 }
 
 .status-pill-completed {
   background-color: #f0fdf4;
-  color: var(--status-completed, #16a34a);
-  border: 1px solid #bbf7d0;
+  color: var(--status-completed);
+  border: var(--border-width) solid #bbf7d0;
 }
 
 .status-pill-awaiting {
   background-color: #fffbeb;
-  color: var(--status-awaiting, #d97706);
-  border: 1px solid #fde68a;
+  color: var(--status-awaiting);
+  border: var(--border-width) solid #fde68a;
 }
 
 /* Light gray, for example a draft */
 .status-pill-neutral {
-  background-color: var(--surface-sidebar, #f8fafc);
-  color: var(--text-muted, #64748b);
-  border: 1px solid var(--border-color, #e2e8f0);
+  background-color: var(--surface-sidebar);
+  color: var(--text-muted);
+  border: var(--border-width) solid var(--border-color);
 }
 
 /* Dark gray, for example an archived item */
 .status-pill-dark {
   background-color: #475569;
-  color: var(--text-on-accent, #ffffff);
-  border: 1px solid #475569;
+  color: var(--text-on-accent);
+  border: var(--border-width) solid #475569;
 }

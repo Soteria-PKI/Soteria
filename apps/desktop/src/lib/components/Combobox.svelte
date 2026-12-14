@@ -190,9 +190,9 @@
     display: flex;
     height: 36px;
     box-sizing: border-box;
-    background: var(--surface-main, #ffffff);
-    border: 1px solid var(--border-color, #e2e8f0);
-    border-radius: var(--radius-md, 4px);
+    background: var(--surface-main);
+    border: var(--border-width) solid var(--border-color);
+    border-radius: var(--radius-md);
     overflow: hidden;
     transition:
       border-color 0.15s ease,
@@ -200,7 +200,7 @@
   }
   .combo-field:focus-within,
   .combo-field.focused {
-    border-color: var(--accent-primary, #2563eb);
+    border-color: var(--accent-primary);
     box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
   }
 
@@ -211,9 +211,9 @@
     border: none;
     outline: none;
     background: transparent;
-    font-family: var(--font-sans, "DM Sans", sans-serif);
-    font-size: var(--text-sm, 13px);
-    color: var(--text-title, #0f172a);
+    font-family: var(--font-sans);
+    font-size: var(--text-sm);
+    color: var(--text-title);
   }
   .combo-input::placeholder {
     color: #94a3b8;
@@ -225,13 +225,13 @@
     align-items: center;
     justify-content: center;
     border: none;
-    border-left: 1px solid var(--border-color, #e2e8f0);
-    background: var(--surface-sidebar, #f8fafc);
-    color: var(--text-muted, #64748b);
+    border-left: var(--border-width) solid var(--border-color);
+    background: var(--surface-sidebar);
+    color: var(--text-muted);
     cursor: pointer;
   }
   .combo-field:focus-within .combo-arrow {
-    background: var(--accent-subtle, #eff6ff);
+    background: var(--accent-subtle);
   }
 
   .combo-list {
@@ -245,9 +245,9 @@
     margin: 0;
     padding: 4px 0;
     list-style: none;
-    background: var(--surface-main, #ffffff);
-    border: 1px solid var(--border-color, #e2e8f0);
-    border-radius: var(--radius-md, 4px);
+    background: var(--surface-main);
+    border: var(--border-width) solid var(--border-color);
+    border-radius: var(--radius-md);
     box-shadow: var(--shadow-md);
   }
 
@@ -257,7 +257,7 @@
     font-weight: 600;
     letter-spacing: 0.04em;
     text-transform: uppercase;
-    color: var(--text-muted, #64748b);
+    color: var(--text-muted);
   }
 
   .combo-option {
@@ -265,13 +265,13 @@
     justify-content: space-between;
     gap: 8px;
     padding: 6px 12px;
-    font-size: var(--text-sm, 13px);
-    color: var(--text-title, #0f172a);
+    font-size: var(--text-sm);
+    color: var(--text-title);
     cursor: pointer;
   }
   .combo-option.active {
-    background: var(--accent-subtle, #eff6ff);
-    color: var(--accent-active, #1e40af);
+    background: var(--accent-subtle);
+    color: var(--accent-active);
     font-weight: 600;
   }
   .combo-option.disabled {
@@ -290,7 +290,7 @@
 
   .combo-empty {
     padding: 6px 12px;
-    font-size: var(--text-sm, 13px);
-    color: var(--text-muted, #64748b);
+    font-size: var(--text-sm);
+    color: var(--text-muted);
   }
 </style>

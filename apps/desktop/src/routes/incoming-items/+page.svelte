@@ -190,8 +190,8 @@
     overflow-x: hidden;
     overflow-y: auto;
     box-sizing: border-box;
-    background: var(--surface-subtle, #f1f5f9);
-    font-family: var(--font-sans, "DM Sans", sans-serif);
+    background: var(--surface-subtle);
+    font-family: var(--font-sans);
   }
 
   /* Toolbar stays pinned to the top of the screen */

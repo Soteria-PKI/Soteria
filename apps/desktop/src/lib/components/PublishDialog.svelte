@@ -97,23 +97,23 @@
     flex-direction: column;
     gap: 16px;
     padding: 24px;
-    background: var(--surface-main, #ffffff);
-    border: 1px solid var(--border-color, #e2e8f0);
-    border-radius: var(--radius-lg, 6px);
+    background: var(--surface-main);
+    border: var(--border-width) solid var(--border-color);
+    border-radius: var(--radius-lg);
     box-shadow: var(--shadow-lg);
-    font-family: var(--font-sans, "DM Sans", sans-serif);
+    font-family: var(--font-sans);
   }
 
   h2 {
     margin: 0;
-    font-size: var(--text-lg, 18px);
-    color: var(--text-title, #0f172a);
+    font-size: var(--text-lg);
+    color: var(--text-title);
   }
 
   p {
     margin: 0;
-    font-size: var(--text-sm, 13px);
-    color: var(--text-body, #334155);
+    font-size: var(--text-sm);
+    color: var(--text-body);
   }
 
   .publish-prices {
@@ -122,10 +122,10 @@
     flex-direction: column;
     gap: 8px;
     padding: 10px 12px;
-    background: var(--surface-sidebar, #f8fafc);
-    border: 1px solid var(--border-color, #e2e8f0);
-    border-radius: var(--radius-md, 4px);
-    font-size: var(--text-sm, 13px);
+    background: var(--surface-sidebar);
+    border: var(--border-width) solid var(--border-color);
+    border-radius: var(--radius-md);
+    font-size: var(--text-sm);
   }
 
   .publish-prices div {
@@ -134,23 +134,23 @@
   }
 
   .publish-prices dt {
-    color: var(--text-body, #334155);
+    color: var(--text-body);
   }
 
   .publish-prices dd {
     margin: 0;
     font-weight: 600;
-    color: var(--text-title, #0f172a);
+    color: var(--text-title);
   }
 
   .publish-prices .publish-new {
     font-weight: 700;
-    color: var(--status-awaiting, #d97706);
+    color: var(--status-awaiting);
   }
 
   .publish-note {
-    font-size: var(--text-xs, 12px);
-    color: var(--text-muted, #64748b);
+    font-size: var(--text-xs);
+    color: var(--text-muted);
   }
 
   .publish-actions {

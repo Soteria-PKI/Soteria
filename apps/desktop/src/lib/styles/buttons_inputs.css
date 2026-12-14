@@ -11,11 +11,11 @@
   gap: 8px;
   height: 36px;
   padding: 0 14px;
-  font-family: var(--font-sans, "DM Sans", sans-serif);
-  font-size: var(--text-sm, 13px);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
   font-weight: 600;
-  border-radius: var(--radius-md, 4px);
-  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  border: var(--border-width) solid transparent;
   cursor: pointer;
   text-decoration: none;
   box-sizing: border-box;
@@ -24,18 +24,18 @@
 }
 
 .btn-primary {
-  background-color: var(--accent-primary, #2563eb);
+  background-color: var(--accent-primary);
   color: #ffffff;
 }
 
 .btn-primary:hover {
-  background-color: var(--accent-hover, #1d4ed8);
+  background-color: var(--accent-hover);
 }
 
 .btn-secondary {
-  background-color: var(--surface-subtle, #f1f5f9);
-  color: var(--text-title, #0f172a);
-  border-color: var(--border-color, #e2e8f0);
+  background-color: var(--surface-subtle);
+  color: var(--text-title);
+  border-color: var(--border-color);
 }
 
 .btn-secondary:hover {
@@ -44,18 +44,18 @@
 
 .btn-outline {
   background-color: transparent;
-  color: var(--text-title, #0f172a);
-  border-color: var(--border-color, #e2e8f0);
+  color: var(--text-title);
+  border-color: var(--border-color);
 }
 
 .btn-outline:hover {
   background-color: #f8fafc;
-  border-color: var(--border-subtle, #cbd5e1);
+  border-color: var(--border-subtle);
 }
 
 /* Action that cannot be undone, for example delete */
 .btn-danger {
-  background-color: var(--status-critical, #dc2626);
+  background-color: var(--status-critical);
   color: #ffffff;
 }
 
@@ -65,7 +65,7 @@
 
 /* Action that keeps work, for example save */
 .btn-success {
-  background-color: var(--status-completed, #16a34a);
+  background-color: var(--status-completed);
   color: #ffffff;
 }
 
@@ -75,7 +75,7 @@
 
 /* Muted red text (SS-248): 4.67:1 on white, 4.76:1 on hover background */
 .btn-danger-outline {
-  background-color: var(--surface-main, #ffffff);
+  background-color: var(--surface-main);
   color: #c0504d;
   border-color: #fecaca;
 }
@@ -90,8 +90,8 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: var(--text-sm, 13px);
-  color: var(--text-body, #334155);
+  font-size: var(--text-sm);
+  color: var(--text-body);
   cursor: pointer;
 }
 
@@ -122,7 +122,7 @@
 }
 
 .switch:checked {
-  background-color: var(--accent-primary, #2563eb);
+  background-color: var(--accent-primary);
 }
 
 .switch:checked::before {
@@ -130,7 +130,7 @@
 }
 
 .switch:focus-visible {
-  outline: 2px solid var(--accent-primary, #2563eb);
+  outline: 2px solid var(--accent-primary);
   outline-offset: 2px;
 }
 
@@ -167,7 +167,7 @@
 .input-label {
   font-size: 11px;
   font-weight: 600;
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
@@ -175,12 +175,12 @@
 .form-input {
   height: 36px;
   padding: 0 12px;
-  font-family: var(--font-sans, "DM Sans", sans-serif);
-  font-size: var(--text-sm, 13px);
-  color: var(--text-title, #0f172a);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  color: var(--text-title);
   background-color: #ffffff;
-  border: 1px solid var(--border-color, #e2e8f0);
-  border-radius: var(--radius-md, 4px);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-md);
   box-sizing: border-box;
   /* Only colors: "all" also animates width and height, so resizing a
      textarea lags behind mouse pointer. */
@@ -191,6 +191,6 @@
 
 .form-input:focus {
   outline: none;
-  border-color: var(--accent-primary, #2563eb);
-  box-shadow: 0 0 0 2px var(--accent-subtle, #eff6ff);
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 0 2px var(--accent-subtle);
 }

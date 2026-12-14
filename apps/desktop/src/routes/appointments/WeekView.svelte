@@ -97,7 +97,7 @@
     display: flex;
     flex-direction: column;
     min-height: 600px;
-    border-top: 1px solid var(--border-color, #e2e8f0);
+    border-top: var(--border-width) solid var(--border-color);
   }
 
   .week-head,
@@ -107,15 +107,15 @@
   }
 
   .week-head {
-    background: var(--surface-sidebar, #f8fafc);
-    border-bottom: 1px solid var(--border-color, #e2e8f0);
+    background: var(--surface-sidebar);
+    border-bottom: var(--border-width) solid var(--border-color);
   }
   .week-day-name {
     padding: 8px 6px;
     font-size: 10px;
     text-transform: uppercase;
     letter-spacing: 0.04em;
-    color: var(--text-muted, #64748b);
+    color: var(--text-muted);
   }
 
   .week-body {
@@ -125,25 +125,25 @@
   .week-hours {
     display: grid;
     grid-template-rows: repeat(24, 1fr);
-    background: var(--surface-sidebar, #f8fafc);
+    background: var(--surface-sidebar);
   }
   .week-hours span {
     padding: 4px 6px 0;
     font-size: 9px;
-    color: var(--text-muted, #64748b);
+    color: var(--text-muted);
   }
 
   /* One line for each hour, drawn as background. */
   .week-day {
     position: relative;
     min-width: 0;
-    border-left: 1px solid var(--border-color, #e2e8f0);
+    border-left: var(--border-width) solid var(--border-color);
     background: repeating-linear-gradient(
       to bottom,
       transparent 0,
       transparent calc(100% / 24 - 1px),
-      var(--border-color, #e2e8f0) calc(100% / 24 - 1px),
-      var(--border-color, #e2e8f0) calc(100% / 24)
+      var(--border-color) calc(100% / 24 - 1px),
+      var(--border-color) calc(100% / 24)
     );
   }
 
@@ -159,18 +159,18 @@
     cursor: pointer;
     font-size: 10px;
     font-weight: 500;
-    color: var(--accent-primary, #2563eb);
-    background: var(--accent-subtle, #eff6ff);
-    border-left: 3px solid var(--accent-primary, #2563eb);
-    border-right: 2px solid var(--surface-main, #ffffff);
+    color: var(--accent-primary);
+    background: var(--accent-subtle);
+    border-left: 3px solid var(--accent-primary);
+    border-right: 2px solid var(--surface-main);
   }
   .entry.selected {
     z-index: 1;
-    color: var(--text-on-accent, #ffffff);
-    background: var(--accent-primary, #2563eb);
+    color: var(--text-on-accent);
+    background: var(--accent-primary);
   }
   .entry:focus-visible {
-    outline: 2px solid var(--accent-primary, #2563eb);
+    outline: 2px solid var(--accent-primary);
     outline-offset: 1px;
   }
 </style>

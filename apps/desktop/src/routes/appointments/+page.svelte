@@ -383,14 +383,14 @@
     display: flex;
     flex-direction: column;
     gap: 16px;
-    background: var(--bg-page, #eef2f6);
-    font-family: var(--font-sans, "DM Sans", sans-serif);
+    background: var(--bg-page);
+    font-family: var(--font-sans);
   }
 
   .appointments-header h1 {
     margin: 0;
-    font-size: var(--text-xl, 22px);
-    color: var(--text-title, #0f172a);
+    font-size: var(--text-xl);
+    color: var(--text-title);
   }
 
   .appointments-toolbar {
@@ -411,7 +411,7 @@
     margin: 0 8px 0 0;
     font-size: 20px;
     font-weight: 600;
-    color: var(--text-title, #0f172a);
+    color: var(--text-title);
   }
   .period-nav {
     display: flex;
@@ -420,8 +420,8 @@
   .calendar-error {
     margin: 0;
     padding: 8px 16px;
-    font-size: var(--text-sm, 13px);
-    color: var(--status-critical, #dc2626);
+    font-size: var(--text-sm);
+    color: var(--status-critical);
   }
 
   .appointments-card :global(.data-table) {
@@ -472,11 +472,11 @@
     gap: 4px;
   }
   .sort-btn:focus-visible {
-    outline: 2px solid var(--accent-primary, #2563eb);
+    outline: 2px solid var(--accent-primary);
     outline-offset: 2px;
   }
   .sort-btn.active {
-    color: var(--accent-primary, #2563eb);
+    color: var(--accent-primary);
   }
   .sort-arrow {
     font-size: 9px;
@@ -484,7 +484,7 @@
 
   .order-link {
     font-weight: 600;
-    color: var(--accent-primary, #2563eb);
+    color: var(--accent-primary);
     text-decoration: none;
   }
   .order-link:hover {

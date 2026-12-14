@@ -33,7 +33,7 @@
   .details-when {
     margin: 0;
     padding-bottom: 10px;
-    border-bottom: 1px solid var(--border-color, #e2e8f0);
+    border-bottom: var(--border-width) solid var(--border-color);
   }
 
   .details-list {
@@ -45,7 +45,7 @@
     font-size: 10px;
     text-transform: uppercase;
     letter-spacing: 0.04em;
-    color: var(--text-muted, #64748b);
+    color: var(--text-muted);
   }
 
   dt:first-child {

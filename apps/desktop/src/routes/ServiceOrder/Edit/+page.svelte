@@ -645,8 +645,8 @@
     width: 100%;
     min-height: 100vh;
     box-sizing: border-box;
-    background: var(--surface-subtle, #f1f5f9);
-    font-family: var(--font-sans, "DM Sans", sans-serif);
+    background: var(--surface-subtle);
+    font-family: var(--font-sans);
   }
   .so-detail {
     box-sizing: border-box;

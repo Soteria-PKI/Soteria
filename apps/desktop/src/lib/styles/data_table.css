@@ -50,6 +50,19 @@
   position: relative;
 }
 
+/* Holds <Icon name="search" size="sm" />, placed before .table-search-input
+   inside .search-input-wrapper. */
+.table-search-icon {
+  position: absolute;
+  top: 50%;
+  left: var(--space-10);
+  z-index: var(--z-raised);
+  display: flex;
+  color: var(--text-muted);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
 .table-search-input {
   width: 100%;
   height: var(--control-height-md);
@@ -58,9 +71,7 @@
   border-radius: var(--radius-md);
   font-size: var(--text-sm);
   color: var(--text-title);
-  background: var(--surface-muted)
-    url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="%2364748b" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>')
-    no-repeat 10px center;
+  background: var(--surface-muted);
   box-sizing: border-box;
   transition:
     background-color var(--duration-fast) var(--ease-default),

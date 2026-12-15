@@ -325,8 +325,11 @@ mod tests {
            (900, 'GST item', 10.0, 900), (901, 'QST item', 1.0, 901),
            (902, 'Untaxed item', 1.0, NULL), (903, 'Zero item', 1.0, 902);
          INSERT INTO labour (id, name, price, tax_class_id) VALUES (900, 'QST labour', 30.0, 901);
-         INSERT INTO service (id, name, status_id, price) VALUES
-           (900, 'Priced', 4, 200.0), (901, 'Unpriced', 4, 50.0), (902, 'Empty', 4, 10.0);
+         INSERT INTO service (id, name, status_id) VALUES
+           (910, 'Priced', 2), (911, 'Unpriced', 2), (912, 'Empty', 2);
+         INSERT INTO service (id, name, status_id, price, version_of, version_number) VALUES
+           (900, 'Priced', 4, 200.0, 910, 1), (901, 'Unpriced', 4, 50.0, 911, 1),
+           (902, 'Empty', 4, 10.0, 912, 1);
          INSERT INTO junc_service_item (service_id, item_id, quantity, unit_price) VALUES
            (900, 900, 2, 10.0), (900, 902, 1, 20.0), (901, 900, 1, NULL);
          INSERT INTO junc_service_labour (service_id, labour_id, quantity, unit_price) VALUES

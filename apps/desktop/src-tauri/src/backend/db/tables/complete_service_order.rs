@@ -932,6 +932,17 @@ fn ensure_version(connection: &Connection, id: i64) -> Result<(), Error> {
   Ok(())
 }
 
+/// Fails unless version `id` is newest published version of its service: a
+/// new service line never starts on an old version (Q41).
+fn ensure_newest_version(connection: &Connection, id: i64) -> Result<(), Error> {
+  if newest_published_version(connection, id)? != Some(id) {
+    return Err(Error::ToSqlConversionFailure(
+      format!("Service version {id} is not the newest published version of its service").into(),
+    ));
+  }
+  Ok(())
+}
+
 // ---- Frozen prices (SS-266) -------------------------------------------------
 
 /// Line tables of an order: `junc_service_order_<table>`, target column
@@ -974,7 +985,7 @@ pub(crate) fn stored_lines(connection: &Connection, id: i64) -> Result<StoredLin
 
 /// Lines of `order` with their frozen values: a line already in `stored`
 /// keeps its values, a new line gets current values (record) or price of its
-/// version (service). A unit price in input that differs from frozen price
+/// version (service, which must be newest published version). A unit price in input that differs from frozen price
 /// replaces it and sets "changed". Services left out of input: lines in
 /// `stored` stay as they are.
 pub(crate) fn resolve_lines(
@@ -1010,6 +1021,7 @@ pub(crate) fn resolve_lines(
         Some((_, price)) => *price,
         None if table == "service" => {
           ensure_version(connection, line.id)?;
+          ensure_newest_version(connection, line.id)?;
           version_price(connection, line.id)?
         }
         None => current_price(connection, table, line.id)?,
@@ -1979,11 +1991,8 @@ mod tests {
     assert_eq!(read(&connection, 1).items[0].quantity, 4);
   }
 
-  /// Line on version 2 moves to newest version 3, where a line already is:
-  /// one line remains, with both quantities.
-  #[test]
-  fn reset_moves_service_line_to_newest_version() {
-    let connection = with_service();
+  /// Publishes version 3 of service 1: 2 × labour 1, price 200.
+  fn add_version_3(connection: &Connection) {
     connection
       .execute_batch(
         "INSERT INTO service (id, name, status_id, price, version_of, version_number)
@@ -1992,6 +2001,49 @@ mod tests {
            VALUES (3, 1, 2, 80.0);",
       )
       .unwrap();
+  }
+
+  /// A saved line keeps its old version; a new line must be newest version.
+  #[test]
+  fn new_service_line_must_be_newest_version() {
+    let connection = with_service();
+    save_services(&connection, Some(vec![line(2, 1)]));
+    add_version_3(&connection);
+    let input = |services| CompleteServiceOrderInput {
+      service_order: read(&connection, 1).service_order,
+      items: vec![],
+      labours: vec![],
+      assemblies: vec![],
+      services: Some(services),
+    };
+
+    // Saved line on version 2 stays.
+    update(&connection, &input(vec![line(2, 3)])).unwrap();
+    assert_eq!(read(&connection, 1).services.unwrap()[0].service.id, 2);
+
+    // Removed, then added again: refused.
+    update(&connection, &input(vec![])).unwrap();
+    let error = update(&connection, &input(vec![line(2, 1)]))
+      .unwrap_err()
+      .to_string();
+    assert!(error.contains("newest published version"), "{error}");
+    update(&connection, &input(vec![line(3, 1)])).unwrap();
+
+    // Service no longer published: no newest version, refused.
+    update(&connection, &input(vec![])).unwrap();
+    connection
+      .execute("UPDATE service SET status_id = 3 WHERE id = 1", ())
+      .unwrap();
+    assert!(update(&connection, &input(vec![line(3, 1)])).is_err());
+  }
+
+  /// Line on version 2 moves to newest version 3, where a line already is:
+  /// one line remains, with both quantities.
+  #[test]
+  fn reset_moves_service_line_to_newest_version() {
+    let connection = with_service();
+    save_services(&connection, Some(vec![line(2, 2)]));
+    add_version_3(&connection);
     save_services(&connection, Some(vec![line(2, 2), line(3, 1)]));
     connection
       .execute(

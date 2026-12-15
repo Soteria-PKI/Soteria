@@ -28,6 +28,7 @@
   import OrderTotalsCard from "$lib/components/OrderTotalsCard.svelte";
   import PageHeader from "$lib/components/PageHeader.svelte";
   import Select, { type SelectOption } from "$lib/components/Select.svelte";
+  import ShopDetailsDialog from "$lib/components/ShopDetailsDialog.svelte";
   import { formatMoney } from "$lib/services";
   import {
     discountText,
@@ -528,6 +529,7 @@
       .then((s) => (shop = s))
       .catch((e) => console.error(e));
   });
+  let shopDetailsOpen = $state(false);
 
   const printCustomer = $derived(
     customers.find((c) => c.id === draft?.customerId) ?? null,
@@ -1130,6 +1132,13 @@
                   Print quote
                 </button>
               {/if}
+              <button
+                type="button"
+                class="btn btn-secondary"
+                onclick={() => (shopDetailsOpen = true)}
+              >
+                Shop details…
+              </button>
             </div>
           </div>
         </div>
@@ -1526,6 +1535,16 @@
     types={["item", "labour"]}
     oncreated={addCreated}
     oncancel={() => (newItemOpen = false)}
+  />
+{/if}
+
+{#if shopDetailsOpen}
+  <ShopDetailsDialog
+    onsaved={(settings) => {
+      shop = settings;
+      shopDetailsOpen = false;
+    }}
+    oncancel={() => (shopDetailsOpen = false)}
   />
 {/if}
 

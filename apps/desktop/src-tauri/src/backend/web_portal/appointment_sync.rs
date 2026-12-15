@@ -1,13 +1,14 @@
 //! Sync with web portal (Q43, Q48, Q55): sends unsent services, then copies
 //! approved, rejected and cancelled web appointments and their customers.
-//! Appointments page runs it at app start, when it opens, and with Refresh,
-//! then reads appointments as before (service orders are made there).
+//! Appointments page runs it when it opens, with Refresh and Try again, and
+//! after Save in Web connection dialog (Q60), then reads appointments as
+//! before (service orders are made there).
 //!
 //! `shop_settings.web_cursor` is `now` of last feed that was saved; next pull
 //! asks for changes since one minute before it, and an update by
 //! `web_appointment_id` makes repeats harmless.
 
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -95,29 +96,39 @@ pub async fn sync(connection: &mut Connection) -> Result<WebSyncStatus, String> 
   let Some(client) = WebPortalClient::from_database(connection)? else {
     return read_status(connection);
   };
-  if let Err(error) = pull(&client, connection).await {
-    sql(connection.execute(
-      "UPDATE shop_settings SET web_last_error = ?1 WHERE id = 1",
-      (error,),
-    ))?;
+  match pull(&client, connection).await {
+    Ok(None) => {}
+    Ok(Some(error)) | Err(error) => {
+      sql(connection.execute(
+        "UPDATE shop_settings SET web_last_error = ?1 WHERE id = 1",
+        (error,),
+      ))?;
+    }
   }
   read_status(connection)
 }
 
 /// Sends unsent services, then saves feed since cursor in one transaction.
+/// Returns error of first service that web portal refused, or `None`; such a
+/// service stays unsent and pull still runs.
 ///
 /// # Errors
 ///
 /// Fails as [`push_unsent`] or [`WebPortalClient::appointments`], or when
 /// database cannot be written; transaction is then rolled back.
-async fn pull(client: &WebPortalClient, connection: &mut Connection) -> Result<(), String> {
-  push_unsent(client, connection).await?;
+async fn pull(
+  client: &WebPortalClient,
+  connection: &mut Connection,
+) -> Result<Option<String>, String> {
+  let refused = push_unsent(client, connection).await?;
   let since = since(connection)?;
   let feed = client.appointments(since.as_deref()).await?;
 
-  let transaction = sql(connection.transaction())?;
+  // Write lock from start: a local change in between can't make commit fail.
+  let transaction = sql(connection.transaction_with_behavior(TransactionBehavior::Immediate))?;
   apply_feed(&transaction, &feed)?;
-  sql(transaction.commit())
+  sql(transaction.commit())?;
+  Ok(refused)
 }
 
 /// Cursor minus one minute, in UTC with `Z` (a `+` would break query), or
@@ -330,16 +341,6 @@ mod tests {
     connection.query_row(sql, (), |row| row.get(0)).unwrap()
   }
 
-  /// A client for a port that was free a moment ago: each call fails.
-  fn closed_port_address() -> String {
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-      .unwrap()
-      .local_addr()
-      .unwrap()
-      .port();
-    format!("http://127.0.0.1:{port}")
-  }
-
   #[test]
   fn reads_numeric_part_of_web_number() {
     assert_eq!(appointment_number("RDV-000001"), Some(1));
@@ -531,7 +532,7 @@ mod tests {
       .execute(
         "UPDATE shop_settings SET web_address = ?1, web_key = 'key',
            web_cursor = '2026-12-15T03:10:23Z', web_last_sync = '2026-12-15 10:00'",
-        (closed_port_address(),),
+        (super::super::closed_port_address(),),
       )
       .unwrap();
 

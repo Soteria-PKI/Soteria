@@ -152,16 +152,14 @@ pub(crate) fn update_complete_service(service: CompleteServiceInput) -> Result<(
 /// `None` when nothing changed since newest version. Then sends it to web
 /// portal (Q55: a failed send does not fail publish).
 #[tauri::command]
-pub(crate) async fn publish_service(id: i64) -> Result<Option<i64>, String> {
-  let version = with_web_push(id, |connection| publish(connection, id))?;
-  push_after_change(id).await;
-  Ok(version)
+pub(crate) fn publish_service(id: i64) -> Result<Option<i64>, String> {
+  with_web_push(id, |connection| publish(connection, id))
 }
 
 /// Archives a working copy. Its versions stay for old appointments. Web
 /// portal hides it.
 #[tauri::command]
-pub(crate) async fn archive_service(id: i64) -> Result<(), String> {
+pub(crate) fn archive_service(id: i64) -> Result<(), String> {
   with_web_push(id, |connection| {
     set_status(
       connection,
@@ -169,19 +167,15 @@ pub(crate) async fn archive_service(id: i64) -> Result<(), String> {
       &[STATUS_DRAFT, STATUS_PUBLISHED],
       STATUS_ARCHIVED,
     )
-  })?;
-  push_after_change(id).await;
-  Ok(())
+  })
 }
 
 /// Sets an archived service back to draft. It stays hidden on web portal.
 #[tauri::command]
-pub(crate) async fn restore_service(id: i64) -> Result<(), String> {
+pub(crate) fn restore_service(id: i64) -> Result<(), String> {
   with_web_push(id, |connection| {
     set_status(connection, id, &[STATUS_ARCHIVED], STATUS_DRAFT)
-  })?;
-  push_after_change(id).await;
-  Ok(())
+  })
 }
 
 /// Deletes a draft that was never published (no version), with its lines.
@@ -208,25 +202,26 @@ pub(crate) fn read_service_versions(id: i64) -> Result<Vec<ServiceVersion>, Stri
 /// description, category, employee, manual price, and lines. Status and
 /// internal notes do not change. Refused on an archived service.
 #[tauri::command]
-pub(crate) async fn restore_service_version(id: i64, version_number: i64) -> Result<(), String> {
+pub(crate) fn restore_service_version(id: i64, version_number: i64) -> Result<(), String> {
   with_web_push(id, |connection| {
     restore_version(connection, id, version_number)
-  })?;
-  push_after_change(id).await;
-  Ok(())
+  })
 }
 
 /// Runs `change` of working copy `id` in a transaction that also marks it
-/// unsent to web portal (see `web_portal::service_push`).
+/// unsent to web portal (see `web_portal::service_push`), then starts its
+/// send in background and returns at once.
 fn with_web_push<T>(
   id: i64,
   change: impl FnOnce(&Connection) -> Result<T, String>,
 ) -> Result<T, String> {
-  in_transaction(|connection| {
+  let value = in_transaction(|connection| {
     let value = change(connection)?;
     mark_unsent(connection, id)?;
     Ok(value)
-  })
+  })?;
+  tauri::async_runtime::spawn(push_after_change(id));
+  Ok(value)
 }
 
 fn versions(connection: &Connection, id: i64) -> Result<Vec<ServiceVersion>, String> {
@@ -355,9 +350,7 @@ fn read(connection: &Connection, id: i64) -> Result<Option<CompleteService>, Str
     .map(|(_, _, quantity, price)| price * *quantity as f64)
     .sum();
   let duration: i64 = sql(connection.query_row(
-    "SELECT COALESCE(SUM(COALESCE(labour.duration, 0) * line.quantity), 0)
-     FROM junc_service_labour AS line JOIN labour ON labour.id = line.labour_id
-     WHERE line.service_id = ?1",
+    &format!("SELECT {}", labour_minutes_sql("?1")),
     (id,),
     |row| row.get(0),
   ))?;
@@ -680,6 +673,16 @@ fn differs(
       .iter()
       .zip(version_lines)
       .any(|(a, b)| a.0 != b.0 || a.1 != b.1 || a.2 != b.2 || !same_price(a.3, b.3))
+}
+
+/// SQL value: sum of labour duration × quantity of service `service` (an SQL
+/// value too), in minutes.
+pub(crate) fn labour_minutes_sql(service: &str) -> String {
+  format!(
+    "(SELECT COALESCE(SUM(COALESCE(labour.duration, 0) * line.quantity), 0)
+      FROM junc_service_labour AS line JOIN labour ON labour.id = line.labour_id
+      WHERE line.service_id = {service})"
+  )
 }
 
 /// Opens database with foreign keys enforced (SQLite turns them off for each

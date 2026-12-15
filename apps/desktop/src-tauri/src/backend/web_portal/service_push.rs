@@ -9,9 +9,9 @@
 use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 
-use super::WebPortalClient;
+use super::{UNREACHABLE, WebPortalClient};
 use crate::backend::db::service_migration::{STATUS_PUBLISHED, STATUS_VERSION};
-use crate::backend::db::tables::complete_service::{open, sql};
+use crate::backend::db::tables::complete_service::{labour_minutes_sql, open, sql};
 
 /// Web default for a service without labour time (Q56).
 const DEFAULT_DURATION: i64 = 60;
@@ -49,17 +49,15 @@ pub(crate) fn service_push(
     connection
       .query_row(
         &format!(
-          "SELECT version.name, version.description, category.name,
-             (SELECT COALESCE(SUM(COALESCE(labour.duration, 0) * line.quantity), 0)
-              FROM junc_service_labour AS line JOIN labour ON labour.id = line.labour_id
-              WHERE line.service_id = version.id),
+          "SELECT version.name, version.description, category.name, {minutes},
              COALESCE(version.price, 0), version.id, version.version_number, working.status_id
            FROM service AS working
            JOIN service AS version
              ON version.version_of = working.id AND version.status_id = {STATUS_VERSION}
            LEFT JOIN category ON category.id = version.category_id
            WHERE working.id = ?1 AND working.version_of IS NULL
-           ORDER BY version.version_number DESC LIMIT 1"
+           ORDER BY version.version_number DESC LIMIT 1",
+          minutes = labour_minutes_sql("version.id")
         ),
         (id,),
         |row| {
@@ -138,27 +136,54 @@ pub(crate) async fn push_one(
     return Ok(());
   };
   client.push_service(id, &body).await?;
+  mark_sent(connection, id, &body)
+}
+
+/// Sets "sent" mark of working copy `id` to version of `body`, only when
+/// service still is what `body` sent: same newest version and same published
+/// state. A change during send keeps mark empty.
+///
+/// # Errors
+///
+/// Fails when database cannot be written.
+fn mark_sent(connection: &Connection, id: i64, body: &ServicePush) -> Result<(), String> {
   sql(connection.execute(
-    "UPDATE service SET web_sent_version_id = ?1 WHERE id = ?2",
-    (body.desktop_version_id, id),
+    &format!(
+      "UPDATE service SET web_sent_version_id = ?1
+       WHERE id = ?2 AND (status_id = {STATUS_PUBLISHED}) = ?3
+         AND ?1 = (SELECT version.id FROM service AS version
+                   WHERE version.version_of = ?2 AND version.status_id = {STATUS_VERSION}
+                   ORDER BY version.version_number DESC LIMIT 1)"
+    ),
+    (body.desktop_version_id, id, body.published),
   ))?;
   Ok(())
 }
 
-/// Sends each service of [`unsent_services`] (each sync, Q55). Stops at first
-/// failure: web portal is most likely down.
+/// Sends each service of [`unsent_services`] (each sync, Q55). A service that
+/// web portal refuses stays unsent and next one is sent; sending stops when
+/// web portal cannot be reached.
+///
+/// Returns error of first refused service, or `None`.
 ///
 /// # Errors
 ///
-/// Fails as [`push_one`].
+/// Fails with [`UNREACHABLE`], or when database cannot be read.
 pub async fn push_unsent(
   client: &WebPortalClient,
   connection: &mut Connection,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
+  let mut refused = None;
   for id in unsent_services(connection)? {
-    push_one(client, connection, id).await?;
+    match push_one(client, connection, id).await {
+      Ok(()) => {}
+      Err(error) if error == UNREACHABLE => return Err(error),
+      Err(error) => {
+        refused.get_or_insert(error);
+      }
+    }
   }
-  Ok(())
+  Ok(refused)
 }
 
 /// Sends working copy `id` after a local change, when web portal is set up.
@@ -177,6 +202,7 @@ pub(crate) async fn push_after_change(id: i64) {
 #[cfg(test)]
 mod tests {
   use super::*;
+  use crate::backend::db::tables::complete_service::STATUS_ARCHIVED;
 
   /// Real schema and test data: services 1 to 5 published with v1 (rows 6 to
   /// 10), 11 a draft, 12 archived, 14 with v1 and v2 (16), 19 restored.
@@ -195,14 +221,45 @@ mod tests {
     service_push(connection, id).unwrap().unwrap()
   }
 
-  /// A client for a port that was free a moment ago: each call fails.
   fn closed_port_client() -> WebPortalClient {
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
+    WebPortalClient::new(&super::super::closed_port_address(), "key")
+  }
+
+  fn mark(connection: &Connection, id: i64) -> Option<i64> {
+    connection
+      .query_row(
+        "SELECT web_sent_version_id FROM service WHERE id = ?1",
+        (id,),
+        |row| row.get(0),
+      )
       .unwrap()
-      .local_addr()
-      .unwrap()
-      .port();
-    WebPortalClient::new(&format!("http://127.0.0.1:{port}"), "key")
+  }
+
+  #[test]
+  fn mark_is_set_only_when_service_is_still_what_was_sent() {
+    let connection = seeded();
+    let body = push(&connection, 1);
+    mark_sent(&connection, 1, &body).unwrap();
+    assert_eq!(mark(&connection, 1), Some(6));
+
+    // Archived during send.
+    mark_unsent(&connection, 1).unwrap();
+    connection
+      .execute(
+        "UPDATE service SET status_id = ?1 WHERE id = 1",
+        (STATUS_ARCHIVED,),
+      )
+      .unwrap();
+    mark_sent(&connection, 1, &body).unwrap();
+    assert_eq!(mark(&connection, 1), None);
+
+    // Published again during send: v1 (row 15) becomes newest.
+    let body = push(&connection, 14);
+    connection
+      .execute("UPDATE service SET version_number = 3 WHERE id = 15", ())
+      .unwrap();
+    mark_sent(&connection, 14, &body).unwrap();
+    assert_eq!(mark(&connection, 14), None);
   }
 
   #[test]
@@ -317,9 +374,9 @@ mod tests {
     let client = closed_port_client();
 
     let one = tauri::async_runtime::block_on(push_one(&client, &mut connection, 1));
-    assert_eq!(one.unwrap_err(), "The web portal can't be reached.");
+    assert_eq!(one.unwrap_err(), UNREACHABLE);
     let all = tauri::async_runtime::block_on(push_unsent(&client, &mut connection));
-    assert!(all.is_err());
+    assert_eq!(all.unwrap_err(), UNREACHABLE, "unreachable stops sync");
 
     assert!(unsent_services(&connection).unwrap().contains(&1));
   }

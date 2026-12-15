@@ -12,3 +12,14 @@ pub mod web_portal_commands;
 pub use appointment_sync::*;
 pub use service_push::*;
 pub use web_portal_client::*;
+
+/// Address of a port that was free a moment ago: each call to it fails.
+#[cfg(test)]
+fn closed_port_address() -> String {
+  let port = std::net::TcpListener::bind("127.0.0.1:0")
+    .unwrap()
+    .local_addr()
+    .unwrap()
+    .port();
+  format!("http://127.0.0.1:{port}")
+}

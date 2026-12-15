@@ -153,7 +153,6 @@ pub fn run() {
       backend::account::login,
       web_portal_commands::test_web_connection,
       web_portal_commands::sync_web,
-      web_portal_commands::read_web_sync_status,
     })
     .run(tauri::generate_context!())
     .expect("error while running tauri application");

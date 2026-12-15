@@ -95,10 +95,26 @@ fn update(connection: &Connection, settings: ShopSettings) -> Result<(), String>
   Ok(())
 }
 
+/// Saves address and key. When one of them changes, it may be another web
+/// portal: "sent" marks of services, cursor and links to web appointments
+/// are cleared, so next sync sends and pulls everything again. Call it in a
+/// transaction.
 fn update_web(connection: &Connection, settings: WebSettings) -> Result<(), String> {
+  let settings = WebSettings {
+    web_address: clean(settings.web_address),
+    web_key: clean(settings.web_key),
+  };
+  if read_web(connection)? == settings {
+    return Ok(());
+  }
+
   sql(connection.execute(
-    "UPDATE shop_settings SET web_address = ?1, web_key = ?2 WHERE id = 1",
-    (clean(settings.web_address), clean(settings.web_key)),
+    "UPDATE shop_settings SET web_address = ?1, web_key = ?2, web_cursor = NULL WHERE id = 1",
+    (&settings.web_address, &settings.web_key),
+  ))?;
+  sql(connection.execute_batch(
+    "UPDATE service SET web_sent_version_id = NULL;
+     UPDATE appointment SET web_appointment_id = NULL;",
   ))?;
   Ok(())
 }
@@ -184,5 +200,54 @@ mod tests {
       read(&connection).unwrap().shop_name.as_deref(),
       Some("Garage")
     );
+  }
+
+  #[test]
+  fn changed_address_or_key_clears_sent_marks_cursor_and_web_links() {
+    let connection = Connection::open_in_memory().unwrap();
+    connection
+      .execute_batch(include_str!("../../../../../db/soteria-schema.sql"))
+      .unwrap();
+    connection
+      .execute_batch(include_str!("../../../../../db/data_test.sql"))
+      .unwrap();
+    let saved = |address: &str, key: &str| WebSettings {
+      web_address: Some(address.into()),
+      web_key: Some(key.into()),
+    };
+    let synced = || {
+      connection
+        .execute_batch(
+          "UPDATE service SET web_sent_version_id = 6 WHERE id = 1;
+           UPDATE appointment SET web_appointment_id = 40 WHERE id = 1;
+           UPDATE shop_settings SET web_cursor = '2026-12-15T03:10:23Z';",
+        )
+        .unwrap();
+    };
+    let links = || -> i64 {
+      connection
+        .query_row(
+          "SELECT (SELECT COUNT(*) FROM service WHERE web_sent_version_id IS NOT NULL)
+             + (SELECT COUNT(*) FROM appointment WHERE web_appointment_id IS NOT NULL)
+             + (SELECT COUNT(*) FROM shop_settings WHERE web_cursor IS NOT NULL)",
+          (),
+          |row| row.get(0),
+        )
+        .unwrap()
+    };
+    update_web(&connection, saved("http://a", "k")).unwrap();
+    synced();
+
+    // Same values, trimmed: nothing changes.
+    update_web(&connection, saved(" http://a ", "k ")).unwrap();
+    assert_eq!(links(), 3);
+
+    update_web(&connection, saved("http://b", "k")).unwrap();
+    assert_eq!(links(), 0);
+    assert_eq!(read_web(&connection).unwrap(), saved("http://b", "k"));
+
+    synced();
+    update_web(&connection, saved("http://b", "other")).unwrap();
+    assert_eq!(links(), 0);
   }
 }

@@ -2,7 +2,7 @@
 //! first gives a service order to each approved appointment that has none,
 //! with one service line of newest published version of its booked service.
 
-use super::complete_service::{in_transaction, newest_published_version, sql};
+use super::complete_service::{in_transaction, labour_minutes_sql, newest_published_version, sql};
 use super::complete_service_order::STATUS_WAITING;
 use super::crud_tables::Appointment;
 use super::service_order_prices::version_price;
@@ -106,20 +106,19 @@ pub(crate) fn create_service_orders(connection: &Connection) -> Result<(), Strin
 
 fn read_rows(connection: &Connection) -> Result<Vec<AppointmentRow>, String> {
   // `appointment.*` comes first: `Appointment::from_row` reads by position.
-  let mut statement = sql(connection.prepare(
+  let mut statement = sql(connection.prepare(&format!(
     "SELECT appointment.*,
        customer.name AS customer_name, customer.email AS customer_email,
        customer.phone_number AS customer_phone,
        service.name AS service_name, service.version_number AS version_number,
-       (SELECT COALESCE(SUM(COALESCE(labour.duration, 0) * line.quantity), 0)
-        FROM junc_service_labour AS line JOIN labour ON labour.id = line.labour_id
-        WHERE line.service_id = appointment.service_id) AS duration
+       {} AS duration
      FROM appointment
      LEFT JOIN customer ON customer.id = appointment.customer_id
      LEFT JOIN service ON service.id = appointment.service_id
      WHERE appointment.approved = 1
      ORDER BY appointment.date_occurring, appointment.time_occurring",
-  ))?;
+    labour_minutes_sql("appointment.service_id")
+  )))?;
   sql(
     statement
       .query_map((), |row| {

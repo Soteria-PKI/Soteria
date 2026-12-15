@@ -14,6 +14,10 @@ const API_KEY_HEADER: &str = "X-Api-Key";
 /// waiting.
 const TIMEOUT: Duration = Duration::from_secs(10);
 
+/// Error of a call that got no answer (no connection, timeout). Any other
+/// error is an answer of web portal.
+pub const UNREACHABLE: &str = "The web portal can't be reached.";
+
 /// The part of the web portal's error responses shown to the user.
 #[derive(Deserialize)]
 struct PortalErrorBody {
@@ -74,7 +78,7 @@ impl WebPortalClient {
       .http
       .execute(request)
       .await
-      .map_err(|_| String::from("The web portal can't be reached."))?;
+      .map_err(|_| String::from(UNREACHABLE))?;
 
     match response.status() {
       StatusCode::NO_CONTENT => Ok(()),
@@ -159,7 +163,7 @@ impl WebPortalClient {
       .header(API_KEY_HEADER, &self.api_key)
       .send()
       .await
-      .map_err(|_| String::from("The web portal can't be reached."))?;
+      .map_err(|_| String::from(UNREACHABLE))?;
     if !response.status().is_success() {
       return Err(Self::error_message(response).await);
     }
@@ -258,15 +262,10 @@ mod tests {
   /// No local server: a port that was free a moment ago refuses a call.
   #[test]
   fn ping_fails_when_nothing_answers() {
-    let port = std::net::TcpListener::bind("127.0.0.1:0")
-      .unwrap()
-      .local_addr()
-      .unwrap()
-      .port();
-    let client = WebPortalClient::new(&format!("http://127.0.0.1:{port}"), "key");
+    let client = WebPortalClient::new(&super::super::closed_port_address(), "key");
 
     let result = tauri::async_runtime::block_on(client.ping());
 
-    assert_eq!(result.unwrap_err(), "The web portal can't be reached.");
+    assert_eq!(result.unwrap_err(), UNREACHABLE);
   }
 }

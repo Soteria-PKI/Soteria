@@ -26,11 +26,11 @@
 //! A "Fini" order is locked: it can't be edited or moved to another status.
 
 use super::complete_assembly::{
-  MAX_QUANTITY, TOO_LARGE, check_quantity, effective_cost_sql, kit_stock, parts, short_parts,
+  MAX_QUANTITY, TOO_LARGE, check_quantity, kit_stock, parts, short_parts,
 };
 use super::complete_service::{PRICE_EPSILON, newest_published_version};
 use super::crud_tables::{Assembly, Item, Labour, Service, ServiceOrder};
-use super::service_order_prices::{LinePrice, cents, current_price, version_price};
+use super::service_order_prices::{LinePrice, cents, cost_sql, current_price, version_price};
 use crate::backend::db::service_migration::STATUS_VERSION;
 use rusqlite::{Connection, Error, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
@@ -878,11 +878,7 @@ pub(crate) fn read_parts(
     (PartKind::Item, "item"),
     (PartKind::Assembly, "assembly"),
   ] {
-    let cost = if kind == PartKind::Assembly {
-      effective_cost_sql("target")
-    } else {
-      "target.cost".to_string()
-    };
+    let cost = cost_sql(table, "target");
     let mut statement = connection.prepare(&format!(
       "SELECT target.id, target.name, target.sku, part.quantity, COALESCE({cost}, 0)
        FROM junc_service_{table} AS part JOIN {table} AS target ON target.id = part.{table}_id
@@ -1947,7 +1943,11 @@ mod tests {
     save(&connection, vec![priced(7.0)], vec![]);
     let changed = item_price(&connection, 1);
     assert_eq!(
-      (changed.unit_price, changed.price_changed, changed.price_estimated),
+      (
+        changed.unit_price,
+        changed.price_changed,
+        changed.price_estimated
+      ),
       (7.0, true, false)
     );
   }

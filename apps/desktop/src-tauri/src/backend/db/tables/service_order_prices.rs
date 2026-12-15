@@ -37,16 +37,22 @@ pub struct LinePrice {
   pub(crate) price_estimated: bool,
 }
 
+/// SQL expression of unit cost of row `alias` in table `kind` (item, labour or
+/// assembly): effective cost of an assembly, else its `cost` column.
+pub(crate) fn cost_sql(kind: &str, alias: &str) -> String {
+  if kind == "assembly" {
+    effective_cost_sql(alias)
+  } else {
+    format!("{alias}.cost")
+  }
+}
+
 /// Current values of record `id` in table `kind` (item, labour or assembly)
 /// for a new line: price (effective price of an assembly), cost and discount.
 /// An empty price or cost counts as 0; an unknown record gives all 0.
 pub(crate) fn current_price(connection: &Connection, kind: &str, id: i64) -> Result<LinePrice> {
   let price = price_sql(kind, "target");
-  let cost = if kind == "assembly" {
-    effective_cost_sql("target")
-  } else {
-    "target.cost".to_string()
-  };
+  let cost = cost_sql(kind, "target");
   let found = connection
     .query_row(
       &format!(
@@ -85,11 +91,7 @@ pub(crate) fn version_price(connection: &Connection, id: i64) -> Result<LinePric
     .flatten();
   let mut unit_cost = 0.0;
   for kind in RECORD_KINDS {
-    let cost = if kind == "assembly" {
-      effective_cost_sql("target")
-    } else {
-      "target.cost".to_string()
-    };
+    let cost = cost_sql(kind, "target");
     let sum: f64 = connection.query_row(
       &format!(
         "SELECT COALESCE(SUM(COALESCE({cost}, 0) * line.quantity), 0)

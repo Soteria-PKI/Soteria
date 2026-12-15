@@ -534,6 +534,8 @@
     } catch (e) {
       if (confirming) actionError = message(e);
       else saveError = message(e);
+      // Refused: kit stock can have changed, so dialog reads it again.
+      if (type === "assembly") await reloadStock();
       acting = false;
       return;
     }
@@ -574,10 +576,12 @@
       await invoke("delete_inventory", { kind: type, id, kitChoice });
     } catch (e) {
       actionError = message(e);
+      if (type === "assembly") await reloadStock();
       acting = false;
       return;
     }
-    await goto(`/inventory?deleted=${type}`);
+    // Back must not open deleted record.
+    await goto(`/inventory?deleted=${type}`, { replaceState: true });
   }
 
   // Dialog runs this action with a kit choice.

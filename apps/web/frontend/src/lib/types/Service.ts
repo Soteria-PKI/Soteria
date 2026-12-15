@@ -17,4 +17,19 @@ durationMinutes: number,
 /**
  * Whether it can still be requested from the desktop app.
  */
-isActive: boolean, };
+isActive: boolean, 
+/**
+ * The final price of the version sent by the desktop app
+ * ([`ServiceCatalogue::save_from_desktop`](super::ServiceCatalogue::save_from_desktop)).
+ * `None` for a service made on the web.
+ */
+price: number | null, 
+/**
+ * `None` when the desktop app gave none, or for a service made on the web.
+ */
+categoryName: string | null, 
+/**
+ * The desktop app's number of the version sent. `None` for a service made
+ * on the web.
+ */
+versionNumber: number | null, };

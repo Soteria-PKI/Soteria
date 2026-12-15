@@ -2,7 +2,7 @@ use axum::{
   Json, Router,
   extract::{Path, State},
   http::StatusCode,
-  routing::{get, post},
+  routing::{get, post, put},
 };
 
 use crate::{
@@ -10,19 +10,51 @@ use crate::{
   appointments::{AppointmentRequest, AppointmentRequestResult},
   auth::DesktopClient,
   error::ApiError,
-  services::Service,
+  services::{DesktopService, Service},
 };
 
-/// `/api/desktop`: what the desktop app calls, with its API key, to request
-/// appointments and follow up on them.
+/// `/api/desktop`: what the desktop app calls, with its API key, to send its
+/// services, request appointments and follow up on them.
 pub struct DesktopRoutes;
 
 impl DesktopRoutes {
   pub fn router() -> Router<AppState> {
     Router::new()
+      .route("/ping", get(Self::ping))
       .route("/services", get(Self::services))
+      .route("/services/{desktop_service_id}", put(Self::save_service))
       .route("/appointments", post(Self::request_appointment))
       .route("/appointments/{appointment_number}", get(Self::appointment))
+  }
+
+  /// `GET /ping`: lets the desktop app test its address and key.
+  ///
+  /// # Errors
+  ///
+  /// [`ApiError::InvalidApiKey`] when the API key is missing or wrong.
+  async fn ping(_desktop_client: DesktopClient) -> StatusCode {
+    StatusCode::NO_CONTENT
+  }
+
+  /// `PUT /services/{desktop_service_id}` with a [`DesktopService`].
+  ///
+  /// # Errors
+  ///
+  /// - [`ApiError::InvalidApiKey`] when the API key is missing or wrong.
+  /// - The same as
+  ///   [`ServiceCatalogue::save_from_desktop`](crate::services::ServiceCatalogue::save_from_desktop).
+  async fn save_service(
+    State(state): State<AppState>,
+    _desktop_client: DesktopClient,
+    Path(desktop_service_id): Path<i64>,
+    Json(desktop_service): Json<DesktopService>,
+  ) -> Result<StatusCode, ApiError> {
+    state
+      .services()
+      .save_from_desktop(desktop_service_id, &desktop_service)
+      .await?;
+
+    Ok(StatusCode::NO_CONTENT)
   }
 
   /// `GET /services`: the services that can be requested.
@@ -85,7 +117,38 @@ mod tests {
   use sqlx::PgPool;
   use tower::ServiceExt;
 
-  use crate::{auth::API_KEY_HEADER, routes::ApiRouter, test_support::TestData};
+  use crate::{
+    auth::API_KEY_HEADER,
+    routes::ApiRouter,
+    services::{Service, ServiceCatalogue, ServiceUpdate},
+    test_support::TestData,
+  };
+
+  /// Sends a published "Oil change" to `PUT /api/desktop/services/7`, with
+  /// `api_key`, returning the response's status.
+  async fn put_service(pool: PgPool, api_key: &str, price: f64, is_published: bool) -> u16 {
+    let body = format!(
+      r#"{{"name":"Oil change","description":"Drains the oil","categoryName":"Engine",
+          "durationMinutes":45,"price":{price},"desktopVersionId":12,"versionNumber":3,
+          "published":{is_published}}}"#
+    );
+    let request = Request::put("/api/desktop/services/7")
+      .header("content-type", "application/json")
+      .header(API_KEY_HEADER, api_key)
+      .body(Body::from(body))
+      .unwrap();
+
+    let response = ApiRouter::build(TestData::app_state(pool))
+      .oneshot(request)
+      .await
+      .unwrap();
+    response.status().as_u16()
+  }
+
+  /// Every service, hidden ones included.
+  async fn all_services(pool: PgPool) -> Vec<Service> {
+    ServiceCatalogue::new(pool).list(true).await.unwrap()
+  }
 
   #[sqlx::test]
   async fn requires_the_api_key(pool: PgPool) {
@@ -114,5 +177,93 @@ mod tests {
     assert_eq!(without_key_status, 401);
     assert_eq!(with_wrong_key_status, 401);
     assert_eq!(with_key_status, 200);
+  }
+
+  #[sqlx::test]
+  async fn adds_a_new_published_service(pool: PgPool) {
+    let status = put_service(pool.clone(), TestData::DESKTOP_API_KEY, 89.99, true).await;
+
+    let services = all_services(pool).await;
+    assert_eq!(status, 204);
+    assert_eq!(services.len(), 1);
+    assert_eq!(services[0].name, "Oil change");
+    assert_eq!(services[0].description.as_deref(), Some("Drains the oil"));
+    assert_eq!(services[0].category_name.as_deref(), Some("Engine"));
+    assert_eq!(services[0].duration_minutes, 45);
+    assert_eq!(services[0].price, Some(89.99));
+    assert_eq!(services[0].version_number, Some(3));
+    assert!(services[0].is_active);
+  }
+
+  #[sqlx::test]
+  async fn updates_a_known_service_and_keeps_the_staff_switch(pool: PgPool) {
+    put_service(pool.clone(), TestData::DESKTOP_API_KEY, 89.99, true).await;
+    let service_id = all_services(pool.clone()).await[0].id;
+    let staff_switch_off = ServiceUpdate {
+      is_active: Some(false),
+      ..Default::default()
+    };
+    ServiceCatalogue::new(pool.clone())
+      .update(service_id, &staff_switch_off)
+      .await
+      .unwrap();
+
+    let status = put_service(pool.clone(), TestData::DESKTOP_API_KEY, 95.5, true).await;
+
+    let services = all_services(pool).await;
+    assert_eq!(status, 204);
+    assert_eq!(services.len(), 1);
+    assert_eq!(services[0].id, service_id);
+    assert_eq!(services[0].price, Some(95.5));
+    assert!(!services[0].is_active);
+  }
+
+  #[sqlx::test]
+  async fn hides_an_unpublished_service_from_booking(pool: PgPool) {
+    put_service(pool.clone(), TestData::DESKTOP_API_KEY, 89.99, true).await;
+
+    let status = put_service(pool.clone(), TestData::DESKTOP_API_KEY, 89.99, false).await;
+
+    let bookable_services = ServiceCatalogue::new(pool.clone())
+      .list(false)
+      .await
+      .unwrap();
+    assert_eq!(status, 204);
+    assert!(bookable_services.is_empty());
+    assert_eq!(all_services(pool).await.len(), 1);
+  }
+
+  #[sqlx::test]
+  async fn refuses_a_service_without_the_right_key(pool: PgPool) {
+    let status = put_service(pool.clone(), "wrong key", 89.99, true).await;
+
+    assert_eq!(status, 401);
+    assert!(all_services(pool).await.is_empty());
+  }
+
+  #[sqlx::test]
+  async fn refuses_a_negative_price(pool: PgPool) {
+    let status = put_service(pool.clone(), TestData::DESKTOP_API_KEY, -1.0, true).await;
+
+    assert_eq!(status, 400);
+    assert!(all_services(pool).await.is_empty());
+  }
+
+  #[sqlx::test]
+  async fn answers_a_ping_only_with_the_key(pool: PgPool) {
+    let router = ApiRouter::build(TestData::app_state(pool));
+    let with_key = Request::get("/api/desktop/ping")
+      .header(API_KEY_HEADER, TestData::DESKTOP_API_KEY)
+      .body(Body::empty())
+      .unwrap();
+    let without_key = Request::get("/api/desktop/ping")
+      .body(Body::empty())
+      .unwrap();
+
+    let with_key_status = router.clone().oneshot(with_key).await.unwrap().status();
+    let without_key_status = router.oneshot(without_key).await.unwrap().status();
+
+    assert_eq!(with_key_status, 204);
+    assert_eq!(without_key_status, 401);
   }
 }

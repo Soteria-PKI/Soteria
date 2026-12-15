@@ -1,6 +1,6 @@
 use sqlx::PgPool;
 
-use super::{NewService, Service, ServiceUpdate};
+use super::{DesktopService, NewService, Service, ServiceUpdate};
 use crate::error::ApiError;
 
 /// The longest a service can last: one day.
@@ -25,8 +25,12 @@ impl ServiceCatalogue {
   ///
   /// [`ApiError::Database`] when the query fails.
   pub async fn list(&self, are_inactive_included: bool) -> Result<Vec<Service>, ApiError> {
+    // price::float8: sqlx reads NUMERIC only with a decimal crate; f64 is enough for
+    // a price shown on a page.
     let services = sqlx::query_as(
-      "SELECT id, name, description, duration_minutes, is_active FROM service \
+      "SELECT id, name, description, duration_minutes, is_active, \
+         price::float8 AS price, category_name, version_number \
+       FROM service \
        WHERE is_active OR $1 ORDER BY name",
     )
     .bind(are_inactive_included)
@@ -49,7 +53,8 @@ impl ServiceCatalogue {
     let description = Self::cleaned_description(new_service.description.as_deref());
     let service = sqlx::query_as(
       "INSERT INTO service (name, description, duration_minutes) VALUES ($1, $2, $3) \
-       RETURNING id, name, description, duration_minutes, is_active",
+       RETURNING id, name, description, duration_minutes, is_active, \
+         price::float8 AS price, category_name, version_number",
     )
     .bind(name)
     .bind(description)
@@ -84,7 +89,8 @@ impl ServiceCatalogue {
          duration_minutes = COALESCE($5, duration_minutes), \
          is_active = COALESCE($6, is_active) \
        WHERE id = $1 \
-       RETURNING id, name, description, duration_minutes, is_active",
+       RETURNING id, name, description, duration_minutes, is_active, \
+         price::float8 AS price, category_name, version_number",
     )
     .bind(service_id)
     .bind(name)
@@ -95,6 +101,73 @@ impl ServiceCatalogue {
     .fetch_optional(&self.pool)
     .await?
     .ok_or(ApiError::NotFound("service"))
+  }
+
+  /// Adds or changes the service the desktop app knows as
+  /// `desktop_service_id`. An unpublished service is hidden from booking. A
+  /// new service is shown at once; a known one stays hidden when it was
+  /// hidden, by staff or by an earlier unpublish.
+  ///
+  /// # Errors
+  ///
+  /// [`ApiError::Validation`] when the name is empty, the duration isn't
+  /// between 1 and [`MAX_DURATION_MINUTES`] or the price is negative.
+  pub async fn save_from_desktop(
+    &self,
+    desktop_service_id: i64,
+    desktop_service: &DesktopService,
+  ) -> Result<(), ApiError> {
+    let name = Self::checked_name(&desktop_service.name)?;
+    Self::check_duration(desktop_service.duration_minutes)?;
+    if desktop_service.price < 0.0 {
+      return Err(ApiError::Validation(
+        "The price can't be negative.".to_string(),
+      ));
+    }
+
+    let description = Self::cleaned_description(desktop_service.description.as_deref());
+    let category_name = Self::cleaned_description(desktop_service.category_name.as_deref());
+    let update_result = sqlx::query(
+      "UPDATE service SET \
+         name = $2, description = $3, category_name = $4, duration_minutes = $5, \
+         price = $6, desktop_version_id = $7, version_number = $8, \
+         is_active = is_active AND $9 \
+       WHERE desktop_service_id = $1",
+    )
+    .bind(desktop_service_id)
+    .bind(name)
+    .bind(&description)
+    .bind(&category_name)
+    .bind(desktop_service.duration_minutes)
+    .bind(desktop_service.price)
+    .bind(desktop_service.desktop_version_id)
+    .bind(desktop_service.version_number)
+    .bind(desktop_service.published)
+    .execute(&self.pool)
+    .await?;
+    if update_result.rows_affected() > 0 {
+      return Ok(());
+    }
+
+    sqlx::query(
+      "INSERT INTO service \
+         (desktop_service_id, name, description, category_name, duration_minutes, \
+          price, desktop_version_id, version_number, is_active) \
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+    )
+    .bind(desktop_service_id)
+    .bind(name)
+    .bind(description)
+    .bind(category_name)
+    .bind(desktop_service.duration_minutes)
+    .bind(desktop_service.price)
+    .bind(desktop_service.desktop_version_id)
+    .bind(desktop_service.version_number)
+    .bind(desktop_service.published)
+    .execute(&self.pool)
+    .await?;
+
+    Ok(())
   }
 
   /// Returns the name trimmed.

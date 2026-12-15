@@ -26,7 +26,7 @@
 //! A "Fini" order is locked: it can't be edited or moved to another status.
 
 use super::complete_assembly::{
-  MAX_QUANTITY, TOO_LARGE, check_quantity, kit_stock, parts, short_parts,
+  MAX_QUANTITY, TOO_LARGE, check_quantity, effective_cost_sql, kit_stock, parts, short_parts,
 };
 use super::complete_service::{PRICE_EPSILON, newest_published_version};
 use super::crud_tables::{Assembly, Item, Labour, Service, ServiceOrder};
@@ -136,6 +136,9 @@ pub struct ServicePart {
   quantity: i64,
   /// `quantity` × quantity of service line.
   total_quantity: i64,
+  /// Current cost of 1 unit of record (effective cost of an assembly);
+  /// empty cost counts as 0.
+  unit_cost: f64,
 }
 
 /// One service on a service order (SS-266): a frozen service version, its
@@ -875,16 +878,28 @@ pub(crate) fn read_parts(
     (PartKind::Item, "item"),
     (PartKind::Assembly, "assembly"),
   ] {
+    let cost = if kind == PartKind::Assembly {
+      effective_cost_sql("target")
+    } else {
+      "target.cost".to_string()
+    };
     let mut statement = connection.prepare(&format!(
-      "SELECT target.id, target.name, target.sku, part.quantity
+      "SELECT target.id, target.name, target.sku, part.quantity, COALESCE({cost}, 0)
        FROM junc_service_{table} AS part JOIN {table} AS target ON target.id = part.{table}_id
        WHERE part.service_id = ?1 ORDER BY target.name"
     ))?;
     let rows = statement.query_map((id,), |row| {
-      Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+      Ok((
+        row.get(0)?,
+        row.get(1)?,
+        row.get(2)?,
+        row.get(3)?,
+        row.get(4)?,
+      ))
     })?;
     for row in rows {
-      let (part_id, name, sku, per_service): (i64, String, Option<String>, i64) = row?;
+      let (part_id, name, sku, per_service, unit_cost): (i64, String, Option<String>, i64, f64) =
+        row?;
       parts.push(ServicePart {
         kind,
         id: part_id,
@@ -892,6 +907,7 @@ pub(crate) fn read_parts(
         sku,
         quantity: per_service,
         total_quantity: per_service.checked_mul(quantity).ok_or_else(too_large)?,
+        unit_cost,
       });
     }
   }
@@ -1644,6 +1660,13 @@ mod tests {
   #[test]
   fn reads_service_line_with_parts() {
     let connection = with_service();
+    // Assembly 1 has no cost: 2 × item 1 at 4.0.
+    connection
+      .execute_batch(
+        "UPDATE item SET cost = 4.0 WHERE id = 1;
+         UPDATE labour SET cost = 30.0 WHERE id = 1;",
+      )
+      .unwrap();
     save_services(&connection, Some(vec![line(2, 2)]));
     let services = read(&connection, 1).services.unwrap();
     assert_eq!(services.len(), 1);
@@ -1656,17 +1679,25 @@ mod tests {
       ),
       (2, 2, Some(2))
     );
-    let parts: Vec<(PartKind, i64, i64, i64)> = service
+    let parts: Vec<(PartKind, i64, i64, i64, f64)> = service
       .parts
       .iter()
-      .map(|part| (part.kind, part.id, part.quantity, part.total_quantity))
+      .map(|part| {
+        (
+          part.kind,
+          part.id,
+          part.quantity,
+          part.total_quantity,
+          part.unit_cost,
+        )
+      })
       .collect();
     assert_eq!(
       parts,
       vec![
-        (PartKind::Labour, 1, 1, 2),
-        (PartKind::Item, 1, 3, 6),
-        (PartKind::Assembly, 1, 1, 2),
+        (PartKind::Labour, 1, 1, 2, 30.0),
+        (PartKind::Item, 1, 3, 6, 4.0),
+        (PartKind::Assembly, 1, 1, 2, 8.0),
       ]
     );
   }

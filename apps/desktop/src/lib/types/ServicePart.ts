@@ -16,4 +16,9 @@ quantity: number,
 /**
  * `quantity` × quantity of service line.
  */
-totalQuantity: number, };
+totalQuantity: number, 
+/**
+ * Current cost of 1 unit of record (effective cost of an assembly);
+ * empty cost counts as 0.
+ */
+unitCost: number, };

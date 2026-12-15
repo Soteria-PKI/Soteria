@@ -1385,7 +1385,14 @@
                         <td class="col-qty">
                           {part.quantity * (service.quantity ?? 0)}
                         </td>
-                        <td colspan={columnCount - 3}></td>
+                        {#if showCost}
+                          <!-- Unit price, Discount, Unit cost, rest -->
+                          <td colspan="2"></td>
+                          <td class="cell-money">{formatMoney(part.unitCost)}</td>
+                          <td colspan={columnCount - 6}></td>
+                        {:else}
+                          <td colspan={columnCount - 3}></td>
+                        {/if}
                       </tr>
                     {/each}
                   {/each}

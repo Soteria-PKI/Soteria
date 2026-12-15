@@ -3,11 +3,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  appointmentNumber,
   byDateTime,
   contactLines,
   dayLabel,
   entryLabel,
   lanes,
+  lastSyncLabel,
   monthLabel,
   monthWeeks,
   orderBackLink,
@@ -15,6 +17,7 @@ import {
   timeRange,
   viewFromQuery,
   weekDays,
+  webErrorText,
   weekLabel,
 } from "../src/lib/appointments";
 import type { AppointmentRow } from "../src/lib/types/AppointmentRow";
@@ -69,12 +72,48 @@ test("date text matches Figma", () => {
 });
 
 test("entry label and contact lines", () => {
-  assert.equal(entryLabel(row("2026-12-14", "09:00")), "1001 · Jean T.");
-  assert.equal(entryLabel(row("2026-12-14", "09:00", "Emma")), "1001 · Emma");
-  assert.equal(entryLabel(row("2026-12-14", "09:00", null)), "1001");
+  assert.equal(entryLabel(row("2026-12-14", "09:00")), "RDV-001001 · Jean T.");
+  assert.equal(
+    entryLabel(row("2026-12-14", "09:00", "Emma")),
+    "RDV-001001 · Emma",
+  );
+  assert.equal(entryLabel(row("2026-12-14", "09:00", null)), "RDV-001001");
   assert.deepEqual(contactLines(row("2026-12-14", "09:00")), [
     "jean.tremblay@example.com",
   ]);
+});
+
+test("appointment number is RDV- and 6 digits (Q53)", () => {
+  const web = row("2026-12-14", "09:00");
+  assert.equal(appointmentNumber(web), "RDV-001001");
+  const local = {
+    ...web,
+    appointment: { ...web.appointment, id: 42, appointmentNumber: null },
+  };
+  assert.equal(appointmentNumber(local), "RDV-000042");
+});
+
+test("last sync text shows time today, date and time before", () => {
+  assert.equal(lastSyncLabel(null, "2026-12-14"), "Not synced yet");
+  assert.equal(
+    lastSyncLabel("2026-12-14 14:32", "2026-12-14"),
+    "Last sync 14:32",
+  );
+  assert.equal(
+    lastSyncLabel("2026-12-13 09:05", "2026-12-14"),
+    "Last sync 2026-12-13 09:05",
+  );
+});
+
+test("sync error text has one end period", () => {
+  assert.equal(
+    webErrorText("The web portal refused the key."),
+    "Could not reach the web portal: The web portal refused the key.",
+  );
+  assert.equal(
+    webErrorText("connection refused"),
+    "Could not reach the web portal: connection refused.",
+  );
 });
 
 test("sort by date, then time", () => {

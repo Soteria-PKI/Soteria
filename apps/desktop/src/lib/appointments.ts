@@ -78,10 +78,25 @@ export const timeText = (minutes: number) =>
 export const timeRange = (time: string, duration: number) =>
   `${time}–${timeText(minutesOf(time) + duration)}`;
 
+/** "RDV-001006": web number, or id when desktop made it (Q53). */
 export const appointmentNumber = (row: AppointmentRow) =>
-  row.appointment.appointmentNumber ?? row.appointment.id;
+  `RDV-${String(row.appointment.appointmentNumber ?? row.appointment.id).padStart(6, "0")}`;
 
-/** "1001 · Jean T.": first name and initial of last name. */
+/**
+ * "Last sync 14:32" today, "Last sync 2026-12-13 14:32" on an older day.
+ * `lastSync` is local "YYYY-MM-DD HH:MM", `today` local "YYYY-MM-DD".
+ */
+export function lastSyncLabel(lastSync: string | null, today: string): string {
+  if (!lastSync) return "Not synced yet";
+  const [date, time] = lastSync.split(" ");
+  return `Last sync ${date === today ? time : lastSync}`;
+}
+
+/** Text of sync error Banner; reasons from desktop end with a period. */
+export const webErrorText = (reason: string) =>
+  `Could not reach the web portal: ${reason.trim().replace(/\.$/, "")}.`;
+
+/** "RDV-001001 · Jean T.": first name and initial of last name. */
 export function entryLabel(row: AppointmentRow): string {
   const names = (row.customerName ?? "").trim().split(/\s+/).filter(Boolean);
   const short =

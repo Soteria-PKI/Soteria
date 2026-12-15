@@ -2,7 +2,7 @@
 //! first gives a service order to each approved appointment that has none,
 //! with one service line of newest published version of its booked service.
 
-use super::complete_service::{in_transaction, newest_published_version, sql};
+use super::complete_service::{in_transaction, labour_minutes_sql, newest_published_version, sql};
 use super::complete_service_order::STATUS_WAITING;
 use super::crud_tables::Appointment;
 use super::service_order_prices::version_price;
@@ -44,7 +44,7 @@ fn read_all(connection: &Connection) -> Result<Vec<AppointmentRow>, String> {
 /// of newest published version of its service, at that version's price. No
 /// published version: order has no line. Status "En attente" holds no stock,
 /// so no stock moves.
-fn create_service_orders(connection: &Connection) -> Result<(), String> {
+pub(crate) fn create_service_orders(connection: &Connection) -> Result<(), String> {
   let missing: Vec<i64> = sql(
     sql(connection.prepare(
       "SELECT id FROM appointment
@@ -60,7 +60,7 @@ fn create_service_orders(connection: &Connection) -> Result<(), String> {
       "INSERT INTO service_order (date_created, date_due, employee_id, customer_id, notes_receipt, status_id)
        SELECT date('now', 'localtime'), appointment.date_occurring, service.employee_id,
          appointment.customer_id,
-         'Appointment ' || COALESCE(appointment.appointment_number, appointment.id) || ' · '
+         'Appointment ' || printf('RDV-%06d', COALESCE(appointment.appointment_number, appointment.id)) || ' · '
            || service.name || COALESCE(' (v' || service.version_number || ')', ''),
          ?2
        FROM appointment JOIN service ON service.id = appointment.service_id
@@ -89,7 +89,8 @@ fn create_service_orders(connection: &Connection) -> Result<(), String> {
       // Note names version on line, which can be newer than booked one.
       sql(connection.execute(
         "UPDATE service_order SET notes_receipt =
-           'Appointment ' || (SELECT COALESCE(appointment_number, id) FROM appointment WHERE id = ?2)
+           'Appointment '
+             || (SELECT printf('RDV-%06d', COALESCE(appointment_number, id)) FROM appointment WHERE id = ?2)
            || ' · ' || service.name || ' (v' || service.version_number || ')'
          FROM service WHERE service.id = ?3 AND service_order.id = ?1",
         (order_id, appointment_id, version_id),
@@ -105,20 +106,19 @@ fn create_service_orders(connection: &Connection) -> Result<(), String> {
 
 fn read_rows(connection: &Connection) -> Result<Vec<AppointmentRow>, String> {
   // `appointment.*` comes first: `Appointment::from_row` reads by position.
-  let mut statement = sql(connection.prepare(
+  let mut statement = sql(connection.prepare(&format!(
     "SELECT appointment.*,
        customer.name AS customer_name, customer.email AS customer_email,
        customer.phone_number AS customer_phone,
        service.name AS service_name, service.version_number AS version_number,
-       (SELECT COALESCE(SUM(COALESCE(labour.duration, 0) * line.quantity), 0)
-        FROM junc_service_labour AS line JOIN labour ON labour.id = line.labour_id
-        WHERE line.service_id = appointment.service_id) AS duration
+       {} AS duration
      FROM appointment
      LEFT JOIN customer ON customer.id = appointment.customer_id
      LEFT JOIN service ON service.id = appointment.service_id
      WHERE appointment.approved = 1
      ORDER BY appointment.date_occurring, appointment.time_occurring",
-  ))?;
+    labour_minutes_sql("appointment.service_id")
+  )))?;
   sql(
     statement
       .query_map((), |row| {
@@ -263,7 +263,7 @@ mod tests {
       .unwrap();
     assert_eq!(due, "2026-12-14");
     assert_eq!(status, STATUS_WAITING);
-    assert_eq!(notes, "Appointment 1006 · Brake Pad Replacement (v1)");
+    assert_eq!(notes, "Appointment RDV-001006 · Brake Pad Replacement (v1)");
     assert_eq!(employee, Some(2));
 
     // One service line of version 6 at its final price; no part lines.

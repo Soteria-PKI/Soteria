@@ -357,6 +357,7 @@ CREATE TABLE IF NOT EXISTS  service (
 	version_of           INTEGER   ,
 	version_number       INTEGER   ,
 	published_on         DATE     ,
+	web_sent_version_id  INTEGER   ,
 	FOREIGN KEY ( category_id ) REFERENCES category( id )  ,
 	FOREIGN KEY ( employee_id ) REFERENCES employee( id )  ,
 	FOREIGN KEY ( status_id ) REFERENCES service_status( id )  ,
@@ -420,6 +421,7 @@ CREATE TABLE IF NOT EXISTS  appointment (
 	customer_id          INTEGER   ,
 	time_occurring       TEXT NOT NULL    ,
 	service_order_id     INTEGER   ,
+	web_appointment_id   INTEGER   ,
 	FOREIGN KEY ( customer_id ) REFERENCES customer( id )  ,
 	FOREIGN KEY ( service_id ) REFERENCES service( id )  ,
 	FOREIGN KEY ( service_order_id ) REFERENCES service_order( id )
@@ -429,6 +431,8 @@ CREATE TABLE IF NOT EXISTS  appointment (
 -- order, made when Appointments page loads. A unique index on
 -- service_order_id keeps that rule; appointment_migration.rs creates it, so it
 -- also works on an old database where this column does not exist yet.
+-- web_appointment_id is id of a web portal appointment (plan 011), empty for
+-- one made on desktop; web_sync_migration.rs makes it unique same way.
 
 ---------------------------------------------------
 ---                  so_status                  ---
@@ -560,11 +564,18 @@ CREATE TABLE IF NOT EXISTS  junc_service_order_service (
 ---                shop_settings                ---
 ---------------------------------------------------
 -- Shop name and address for printed quotes and invoices (SS-266). One row
--- only (id 1).
+-- only (id 1). Web portal connection (plan 011): web_address and web_key;
+-- web_cursor is "now" of last pull, as web sent it (RFC 3339); web_last_sync
+-- and web_last_error are time and error of last sync.
 CREATE TABLE IF NOT EXISTS  shop_settings (
 	id                   INTEGER PRIMARY KEY CHECK (id = 1)  ,
 	shop_name            TEXT     ,
-	address              TEXT
+	address              TEXT     ,
+	web_address          TEXT     ,
+	web_key              TEXT     ,
+	web_cursor           TEXT     ,
+	web_last_sync        TEXT     ,
+	web_last_error       TEXT
  );
 
 INSERT INTO shop_settings (id) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM shop_settings);

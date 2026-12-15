@@ -1,0 +1,6 @@
+# Applies when cargo runs from this folder (as moon's tasks do), like the
+# desktop app's `src-tauri/.cargo/config.toml`.
+[env]
+# `cargo test` writes the ts-rs bindings of the API types for the web frontend.
+TS_RS_EXPORT_DIR = { value = "../frontend/src/lib/types/", relative = true }
+TS_RS_LARGE_INT = "number"

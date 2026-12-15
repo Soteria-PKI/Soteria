@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["apps/desktop/src-tauri"]
+members = ["apps/desktop/src-tauri", "apps/web/backend"]
 
 [profile.release]
 codegen-units = 1

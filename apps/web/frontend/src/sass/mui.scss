@@ -1,0 +1,70 @@
+@import "m3-svelte/etc/styles.css";
+@import "m3-svelte/etc/recommended-styles.css";
+
+@font-face {
+  font-family: "Golos";
+  src: url(/fonts/Golos.ttf) format("truetype");
+  /* Golos.ttf is a variable font covering these weights. */
+  font-weight: 400 900;
+  font-display: swap;
+}
+
+:root {
+  /* Fonts */
+  --m3-font: "Golos", system-ui, sans-serif;
+  color-scheme: light dark;
+
+  /* Gives text outside m3-svelte's components the same font and base type style. */
+  @apply --m3-body-large;
+  background-color: var(--m3c-surface);
+  color: var(--m3c-on-surface);
+}
+
+@layer tokens {
+  :root {
+    --m3c-surface: light-dark(#faf9ff, #080e1c);
+    --m3c-surface-container-lowest: light-dark(#fff, #000);
+    --m3c-surface-container-low: light-dark(#f1f3ff, #0a1326);
+    --m3c-surface-container: light-dark(#e9edff, #0e192f);
+    --m3c-surface-container-high: light-dark(#e1e8ff, #131f37);
+    --m3c-surface-container-highest: light-dark(#d9e2ff, #172542);
+    --m3c-on-surface: light-dark(#24324f, #dde5ff);
+    --m3c-on-surface-variant: light-dark(#515f7f, #9dabce);
+    --m3c-outline: light-dark(#6d7a9c, #687596);
+    --m3c-outline-variant: light-dark(#a4b2d6, #3a4866);
+    --m3c-inverse-surface: light-dark(#000d29, #faf9ff);
+    --m3c-inverse-on-surface: light-dark(#979daf, #4f5565);
+    --m3c-primary: light-dark(#005ac7, #6b9cff);
+    --m3c-on-primary: light-dark(#f9f8ff, #001e4c);
+    --m3c-primary-container: #006ef1;
+    --m3c-on-primary-container: #fff;
+    --m3c-inverse-primary: light-dark(#518dff, #005ac7);
+    --m3c-secondary: light-dark(#465e92, #859dd5);
+    --m3c-on-secondary: light-dark(#f9f8ff, #001e4c);
+    --m3c-secondary-container: light-dark(#abc3fe, #132f60);
+    --m3c-on-secondary-container: light-dark(#233d6f, #98b0e9);
+    --m3c-tertiary: light-dark(#79536e, #ffe4f3);
+    --m3c-on-tertiary: light-dark(#fff7f9, #704b65);
+    --m3c-tertiary-container: #ffcfee;
+    --m3c-on-tertiary-container: #66435c;
+    --m3c-error: light-dark(#b22c29, #ff7167);
+    --m3c-on-error: light-dark(#fff7f6, #4a0003);
+    --m3c-error-container: light-dark(#fd6259, #85040d);
+    --m3c-on-error-container: light-dark(#380002, #ffb3ab);
+    --m3c-shadow: #000;
+    --m3c-scrim: #000;
+    --m3c-on-on-primary: light-dark(#005ac6, #6c9cff);
+    --m3c-primary-container-subtle: light-dark(#ccdaff, #002963);
+    --m3c-on-primary-container-subtle: light-dark(#0048a3, #82aaff);
+    --m3c-secondary-container-subtle: light-dark(#ccdaff, #0d2a5b);
+    --m3c-on-secondary-container-subtle: light-dark(#334c7e, #92abe3);
+    --m3c-tertiary-container-subtle: light-dark(#fccceb, #412139);
+    --m3c-on-tertiary-container-subtle: light-dark(#65415b, #ca9ebb);
+    --m3c-error-container-subtle: light-dark(#ffcfca, #600006);
+    --m3c-on-error-container-subtle: light-dark(#981719, #ff897f);
+  }
+}
+
+@function --m3-density(--size) {
+  result: var(--size);
+}

@@ -131,6 +131,8 @@ pub fn run() {
       // SS-266: service order prices.
       shop_settings::read_shop_settings,
       shop_settings::update_shop_settings,
+      complete_service_order::reset_service_order_prices,
+      service_order_prices::read_service_order_totals,
       // SS-264: archive, restore, delete; reads without archived records.
       archive::archive_inventory,
       archive::restore_inventory,

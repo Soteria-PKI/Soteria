@@ -8,7 +8,7 @@ use super::complete_service_order::{
   CompleteServiceOrderInput, ResolvedLine, resolve_lines, stored_lines,
 };
 use rusqlite::{Connection, OptionalExtension, Result};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::collections::BTreeMap;
 use ts_rs::TS;
 
@@ -143,40 +143,19 @@ pub struct OrderTotals {
   pub(crate) margin_percent: Option<f64>,
 }
 
-/// An order draft for [`read_service_order_totals`]: same JSON as
-/// [`CompleteServiceOrderInput`], with its order id read from that JSON.
-#[derive(Debug, Deserialize)]
-#[serde(try_from = "serde_json::Value")]
-pub struct OrderDraft {
-  id: i64,
-  order: CompleteServiceOrderInput,
-}
-
-// `service_order` of `CompleteServiceOrderInput` is private to its module.
-impl TryFrom<serde_json::Value> for OrderDraft {
-  type Error = String;
-
-  fn try_from(value: serde_json::Value) -> Result<Self, String> {
-    let id = value["serviceOrder"]["id"].as_i64().unwrap_or(0);
-    let order = serde_json::from_value(value).map_err(|error| error.to_string())?;
-    Ok(OrderDraft { id, order })
-  }
-}
-
 /// Totals of an order draft (saved or not): saved lines keep their frozen
 /// values, new lines get current ones, and prices set by hand count.
 #[tauri::command]
-pub(crate) fn read_service_order_totals(order: OrderDraft) -> Result<OrderTotals, String> {
+pub(crate) fn read_service_order_totals(
+  order: CompleteServiceOrderInput,
+) -> Result<OrderTotals, String> {
   let connection = open()?;
   draft_totals(&connection, &order).map_err(|error| error.to_string())
 }
 
-fn draft_totals(connection: &Connection, draft: &OrderDraft) -> Result<OrderTotals> {
-  let stored = stored_lines(connection, draft.id)?;
-  order_totals(
-    connection,
-    &resolve_lines(connection, &draft.order, &stored)?,
-  )
+fn draft_totals(connection: &Connection, draft: &CompleteServiceOrderInput) -> Result<OrderTotals> {
+  let stored = stored_lines(connection, draft.service_order.id)?;
+  order_totals(connection, &resolve_lines(connection, draft, &stored)?)
 }
 
 /// Rounds dollars to cents.
@@ -420,7 +399,7 @@ mod tests {
   #[test]
   fn draft_totals_use_current_and_hand_prices() {
     let connection = taxed();
-    let draft: OrderDraft = serde_json::from_value(serde_json::json!({
+    let draft: CompleteServiceOrderInput = serde_json::from_value(serde_json::json!({
       "serviceOrder": { "id": 0, "dateCreated": "2026-12-14", "statusId": 1 },
       "items": [{ "id": 900, "quantity": 2 }, { "id": 901, "quantity": 1, "unitPrice": 40.0 }],
       "labours": [],

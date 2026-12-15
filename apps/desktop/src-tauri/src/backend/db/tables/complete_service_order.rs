@@ -193,7 +193,7 @@ pub struct ServiceOrderLineInput {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct CompleteServiceOrderInput {
-  service_order: ServiceOrder,
+  pub(crate) service_order: ServiceOrder,
   items: Vec<ServiceOrderLineInput>,
   labours: Vec<ServiceOrderLineInput>,
   assemblies: Vec<ServiceOrderLineInput>,

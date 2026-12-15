@@ -262,6 +262,28 @@ mod tests {
     assert_eq!(missing, 0);
   }
 
+  /// `connect_database` ignores an error of test data, and a failing
+  /// statement drops rest of file: rows from its end must exist.
+  #[test]
+  fn test_data_loads_to_last_statement() {
+    let path = std::env::temp_dir().join(format!("soteria-ss277-{}.db", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    crate::connect_database(&path).unwrap();
+    let conn = Connection::open(&path).unwrap();
+    let last_rows: (i64, i64, Option<String>) = conn
+      .query_row(
+        "SELECT (SELECT COUNT(*) FROM appointment WHERE id = 24),
+           (SELECT COUNT(*) FROM junc_purchase_order_item_box WHERE purchase_order_id = 15),
+           (SELECT shop_name FROM shop_settings WHERE id = 1)",
+        (),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+      )
+      .unwrap();
+    drop(conn);
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(last_rows, (1, 1, Some("Garage Soteria".into())));
+  }
+
   /// Upgrade of a copy of a real database: `SOTERIA_DB_COPY=<copy> cargo test
   /// real_copy_prices -- --ignored`. Each line gets a price, and a second
   /// start changes nothing.

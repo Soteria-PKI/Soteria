@@ -768,7 +768,7 @@ mod tests {
         |row| row.get(0),
       )
       .unwrap();
-    assert_eq!(count, 10);
+    assert_eq!(count, 17);
 
     let brake = one(&connection, 1);
     assert!((brake.calculated_price - 484.98).abs() < PRICE_EPSILON);

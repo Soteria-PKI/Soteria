@@ -140,9 +140,9 @@ fn read_rows(connection: &Connection) -> Result<Vec<AppointmentRow>, String> {
 mod tests {
   use super::*;
 
-  /// Real schema and test data: 17 appointments, 15 approved (4 and 13 are
-  /// not). Approved 1 to 3, 5 and 16 already have a service order (order of
-  /// 16 is archived); 18 has no service.
+  /// Real schema and test data: 23 appointments, 21 approved (4 and 13 are
+  /// not). Approved 1 to 3, 5, 16, 20 and 21 already have a service order
+  /// (order of 16 is archived); 18 has no service.
   fn seeded() -> Connection {
     let connection = Connection::open_in_memory().unwrap();
     connection
@@ -169,18 +169,18 @@ mod tests {
     let rows = read_all(&connection).unwrap();
     read_all(&connection).unwrap();
 
-    assert_eq!(rows.len(), 15);
+    assert_eq!(rows.len(), 21);
     assert!(
       rows
         .iter()
         .filter(|row| row.appointment.id != 18)
         .all(|row| row.appointment.service_order_id.is_some())
     );
-    // 15 approved, 5 linked already, 1 without service: 9 new orders over 2
+    // 21 approved, 7 linked already, 1 without service: 13 new orders over 2
     // reads. Archived order of 16 is not replaced.
     assert_eq!(
       count(&connection, "SELECT COUNT(*) FROM service_order") - orders_before,
-      9
+      13
     );
     assert_eq!(
       count(
@@ -385,13 +385,13 @@ mod tests {
     let missing = rows.iter().find(|row| row.appointment.id == 99).unwrap();
     assert_eq!(missing.appointment.service_order_id, None);
     // Other appointments still get their own order, each a different one
-    // (14: 99 and 18 have none).
+    // (20: 99 and 18 have none).
     assert_eq!(
       count(
         &connection,
         "SELECT COUNT(DISTINCT service_order_id) FROM appointment WHERE approved = 1"
       ),
-      14
+      20
     );
   }
 

@@ -421,25 +421,22 @@
     order && draft ? JSON.stringify(toInput(order.id, draft)) : null,
   );
 
-  // Waits for a short pause in typing; a later answer wins over an earlier one.
+  // Each draft change asks again; only answer to newest call counts.
   $effect(() => {
     const input = totalsInput;
     if (input === null) return;
     const token = ++totalsToken;
-    const timer = setTimeout(async () => {
-      try {
-        const next = await invoke<OrderTotals>("read_service_order_totals", {
-          order: JSON.parse(input),
-        });
-        if (token === totalsToken) {
-          totals = next;
-          fillNewLines(next);
-        }
-      } catch (e) {
+    invoke<OrderTotals>("read_service_order_totals", {
+      order: JSON.parse(input),
+    })
+      .then((next) => {
+        if (token !== totalsToken) return;
+        totals = next;
+        fillNewLines(next);
+      })
+      .catch((e) => {
         if (token === totalsToken) console.error(e);
-      }
-    }, 150);
-    return () => clearTimeout(timer);
+      });
   });
 
   /** Values of each line from Rust, by "<table>:<target id>". */

@@ -86,6 +86,14 @@ fn create_service_orders(connection: &Connection) -> Result<(), String> {
          VALUES (?1, ?2, 1, ?3, ?4)",
         (order_id, version_id, price.unit_price, price.unit_cost),
       ))?;
+      // Note names version on line, which can be newer than booked one.
+      sql(connection.execute(
+        "UPDATE service_order SET notes_receipt =
+           'Appointment ' || (SELECT COALESCE(appointment_number, id) FROM appointment WHERE id = ?2)
+           || ' · ' || service.name || ' (v' || service.version_number || ')'
+         FROM service WHERE service.id = ?3 AND service_order.id = ?1",
+        (order_id, appointment_id, version_id),
+      ))?;
     }
     sql(connection.execute(
       "UPDATE appointment SET service_order_id = ?1 WHERE id = ?2",
@@ -311,6 +319,15 @@ mod tests {
         service_line(&connection, order),
         (16, 1, 165.0, expected.unit_cost, false, false)
       );
+      let (note, version): (String, i64) = connection
+        .query_row(
+          "SELECT notes_receipt, version_number FROM service_order, service
+           WHERE service_order.id = ?1 AND service.id = 16",
+          (order,),
+          |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+      assert!(note.ends_with(&format!(" (v{version})")), "{note}");
     }
   }
 

@@ -150,10 +150,37 @@ mod tests {
   #[test]
   fn upgrade_gives_old_lines_current_values_marked_estimated() {
     let conn = old_database();
-    prepare(&conn).unwrap();
+    // A database from after SS-248 (order status) and before SS-266: order 2
+    // is "Fini" before upgrade.
     conn
-      .execute("UPDATE service_order SET status_id = 3 WHERE id = 2", ())
+      .execute_batch(
+        "PRAGMA foreign_keys = OFF;
+         CREATE TABLE so_status (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE);
+         INSERT INTO so_status (id, name) VALUES
+           (1, 'En attente'), (2, 'En cours'), (3, 'Fini'), (4, 'Archivé');
+         ALTER TABLE service_order ADD COLUMN status_id INTEGER NOT NULL DEFAULT 1
+           REFERENCES so_status( id );
+         UPDATE service_order SET status_id = 3 WHERE id = 2;
+         PRAGMA foreign_keys = ON;",
+      )
       .unwrap();
+    prepare(&conn).unwrap();
+
+    // Lines of "Fini" order 2 are filled too.
+    let finished: Vec<(i64, i64)> = conn
+      .prepare(
+        "SELECT service_order.status_id, COUNT(*) FROM junc_service_order_item AS line
+           JOIN service_order ON service_order.id = line.service_order_id
+         WHERE line.service_order_id = 2 AND line.unit_price IS NOT NULL
+           AND line.price_estimated = 1
+         GROUP BY service_order.status_id",
+      )
+      .unwrap()
+      .query_map((), |row| Ok((row.get(0)?, row.get(1)?)))
+      .unwrap()
+      .collect::<Result<_>>()
+      .unwrap();
+    assert_eq!(finished, vec![(3, 1)]);
 
     assert_eq!(
       lines(&conn, "junc_service_order_item"),

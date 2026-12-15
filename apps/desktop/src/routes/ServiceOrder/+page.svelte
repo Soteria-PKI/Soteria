@@ -31,6 +31,8 @@
     type Row = {
         id: number;
         status: number;
+        // "New" pill of a new web appointment, drawn by newCell (SS-279)
+        isNew: boolean;
         dateCreated: string;
         dateDue: string | null;
         employeeId: number | null;
@@ -43,9 +45,10 @@
     };
 
     // Items first, then labour, then assemblies (each sorted by name).
-    const toRow = ({ serviceOrder: so, items, labours, assemblies }: CompleteServiceOrder): Row => ({
+    const toRow = ({ serviceOrder: so, items, labours, assemblies, isNew }: CompleteServiceOrder): Row => ({
         id: so.id,
         status: so.statusId,
+        isNew,
         dateCreated: so.dateCreated,
         dateDue: so.dateDue,
         employeeId: so.employeeId,
@@ -264,12 +267,15 @@
         {search}
         {searchFields}
         href={(order) => `/ServiceOrder/Edit?id=${order.id}`}
-        cells={{ status: statusCell, contents: contentsCell, action: actionCell }}
+        cells={{ status: statusCell, isNew: newCell, contents: contentsCell, action: actionCell }}
         widths={{
             id: "var(--table-col-narrow-width)",
             status: "var(--table-col-md-width)",
+            isNew: "var(--table-col-narrow-width)",
             action: "var(--table-col-narrow-width)",
         }}
+        headers={{ isNew: "" }}
+        headerLabels={{ isNew: "New" }}
         {rowClass}
         error={loadError}
     ></List>
@@ -306,6 +312,13 @@
                 </button>
             {/if}
         </span>
+    {/snippet}
+
+    <!-- Pill only on an order of a new web appointment; empty cell keeps dates aligned -->
+    {#snippet newCell(row: Row)}
+        {#if row.isNew}
+            <span class="status-pill status-pill-awaiting">New</span>
+        {/if}
     {/snippet}
 
     <!-- Same as the purchase order list's Contents column -->

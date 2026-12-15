@@ -12,6 +12,11 @@ define_table_crud! {
     time_occurring: String,
     /// Id of linked service order (made from this appointment), if any.
     pub(crate) service_order_id: Option<i64>,
+    /// Id of appointment on web portal; `None` for one made on desktop.
+    web_appointment_id: Option<i64>,
+    /// Inserted by a web sync and not opened yet (SS-279); opening its
+    /// popover or its service order clears it.
+    pub(crate) is_new: bool,
   }
 
   pub struct Category {

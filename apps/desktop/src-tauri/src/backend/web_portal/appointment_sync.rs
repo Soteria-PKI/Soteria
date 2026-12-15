@@ -167,7 +167,9 @@ pub(crate) fn apply_feed(connection: &Connection, feed: &AppointmentFeed) -> Res
 
 /// Inserts or updates appointment with web id of `item`. Date and time are
 /// local to this computer. A rejected or cancelled one leaves calendar, and
-/// its order goes to "Archivé" while still "En attente" (Q49).
+/// its order goes to "Archivé" while still "En attente" (Q49). Only an insert
+/// marks it new (SS-279); an update keeps `is_new` as it is, except a
+/// rejected or cancelled one is no longer new.
 fn apply_appointment(connection: &Connection, item: &FeedAppointment) -> Result<(), String> {
   let customer_id = customer_for(connection, &item.customer)?;
   let approved = item.status == "approved";
@@ -189,7 +191,8 @@ fn apply_appointment(connection: &Connection, item: &FeedAppointment) -> Result<
       sql(connection.execute(
         "UPDATE appointment SET appointment_number = ?1,
            date_occurring = date(?2, 'localtime'), time_occurring = strftime('%H:%M', ?2, 'localtime'),
-           service_id = (SELECT id FROM service WHERE id = ?3), customer_id = ?4, approved = ?5
+           service_id = (SELECT id FROM service WHERE id = ?3), customer_id = ?4, approved = ?5,
+           is_new = is_new AND ?5
          WHERE id = ?6",
         (
           number,
@@ -205,9 +208,9 @@ fn apply_appointment(connection: &Connection, item: &FeedAppointment) -> Result<
     None => {
       sql(connection.execute(
         "INSERT INTO appointment (appointment_number, date_taken, date_occurring, time_occurring,
-           service_id, customer_id, approved, web_appointment_id)
+           service_id, customer_id, approved, web_appointment_id, is_new)
          VALUES (?1, date('now', 'localtime'), date(?2, 'localtime'), strftime('%H:%M', ?2, 'localtime'),
-           (SELECT id FROM service WHERE id = ?3), ?4, ?5, ?6)",
+           (SELECT id FROM service WHERE id = ?3), ?4, ?5, ?6, 1)",
         (
           number,
           &item.date_occurring,
@@ -439,6 +442,54 @@ mod tests {
       let row = web_row(&connection);
       assert!(row.approved, "{version}");
       assert_eq!((row.service, row.order), (None, None), "{version}");
+    }
+  }
+
+  fn is_new(connection: &Connection) -> bool {
+    count(
+      connection,
+      "SELECT is_new FROM appointment WHERE web_appointment_id = 1",
+    ) == 1
+  }
+
+  #[test]
+  fn only_insert_marks_appointment_new() {
+    let connection = seeded();
+
+    apply_feed(&connection, &one("approved", "ada@example.com", "6")).unwrap();
+    assert!(is_new(&connection));
+
+    // Repeated pull keeps flag as it is, set or cleared.
+    apply_feed(&connection, &one("approved", "ada@example.com", "6")).unwrap();
+    assert!(is_new(&connection));
+
+    connection
+      .execute(
+        "UPDATE appointment SET is_new = 0 WHERE web_appointment_id = 1",
+        (),
+      )
+      .unwrap();
+
+    apply_feed(&connection, &one("approved", "ada@example.com", "6")).unwrap();
+    apply_feed(&connection, &one("cancelled", "ada@example.com", "6")).unwrap();
+    assert!(!is_new(&connection));
+    assert_eq!(
+      count(
+        &connection,
+        "SELECT COUNT(*) FROM appointment WHERE is_new = 1"
+      ),
+      0
+    );
+  }
+
+  #[test]
+  fn cancel_or_reject_clears_new_flag() {
+    for status in ["cancelled", "rejected"] {
+      let connection = seeded();
+
+      apply_feed(&connection, &one("approved", "ada@example.com", "6")).unwrap();
+      apply_feed(&connection, &one(status, "ada@example.com", "6")).unwrap();
+      assert!(!is_new(&connection), "{status}");
     }
   }
 

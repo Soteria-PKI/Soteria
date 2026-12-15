@@ -140,6 +140,7 @@
     labours: [],
     assemblies: [],
     services: [],
+    isNew: false,
   });
 
   // Items, then labour, then assemblies, each sorted by name by the backend.
@@ -281,12 +282,26 @@
       complete = found;
       draft = toDraft(found);
       resetDates();
+
+      if (found.isNew) {
+        markSeen(id);
+      }
     } catch (e) {
       if (token !== loadToken) return;
       complete = draft = null;
       error = e instanceof Error ? e.message : String(e);
     } finally {
       if (token === loadToken) loading = false;
+    }
+  }
+
+  // Opening an order clears "New" of its appointment (SS-279). Not awaited: a
+  // failure only keeps "New" shown in lists.
+  async function markSeen(id: number) {
+    try {
+      await invoke("mark_service_order_seen", { id });
+    } catch (e) {
+      console.error(e);
     }
   }
 

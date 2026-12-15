@@ -170,6 +170,10 @@ pub struct CompleteServiceOrder {
   /// Service lines (SS-266). Always sent; optional in TypeScript only.
   #[ts(optional)]
   services: Option<Vec<ServiceOrderServiceLine>>,
+  /// Appointment of this order is new (SS-279): a web sync inserted it and
+  /// nobody opened it or this order since. `false` for an order without
+  /// appointment.
+  is_new: bool,
 }
 
 /// An item, labour, assembly or service line to write to a service order.
@@ -245,6 +249,31 @@ pub(crate) fn read_one_complete_service_order(
       .map(|order| with_lines(&connection, order))
       .transpose()
   })
+}
+
+/// Clears "New" of appointment of order `id` (SS-279), when its edit page
+/// opens. An order without appointment, or an unknown id, changes nothing.
+///
+/// # Errors
+///
+/// Fails when database cannot be opened or written.
+#[tauri::command]
+pub(crate) fn mark_service_order_seen(id: i64) -> Result<(), String> {
+  run(|transaction| mark_seen(transaction, id))
+}
+
+/// Clears `is_new` of appointment of order `service_order_id`; see
+/// [`mark_service_order_seen`].
+///
+/// # Errors
+///
+/// Fails when database cannot be written.
+fn mark_seen(connection: &Connection, service_order_id: i64) -> Result<(), Error> {
+  connection.execute(
+    "UPDATE appointment SET is_new = 0 WHERE service_order_id = ?1",
+    (service_order_id,),
+  )?;
+  Ok(())
 }
 
 /// Creates a service order and its lines in one transaction, taking stock if
@@ -793,8 +822,23 @@ fn with_lines(connection: &Connection, order: ServiceOrder) -> Result<CompleteSe
       })
     })?,
     services: Some(read_service_lines(connection, order.id)?),
+    is_new: is_new(connection, order.id)?,
     service_order: order,
   })
+}
+
+/// Whether appointment of order `service_order_id` is new (SS-279); `false`
+/// when order has no appointment.
+///
+/// # Errors
+///
+/// Fails when database cannot be read.
+fn is_new(connection: &Connection, service_order_id: i64) -> Result<bool, Error> {
+  connection.query_row(
+    "SELECT EXISTS (SELECT 1 FROM appointment WHERE service_order_id = ?1 AND is_new = 1)",
+    (service_order_id,),
+    |row| row.get(0),
+  )
 }
 
 /// Line columns that [`read_lines`] adds after `<table>.*`, with an alias:
@@ -1264,6 +1308,30 @@ mod tests {
     assert_eq!(order.labours.len(), 1);
     assert_eq!(order.labours[0].quantity, 3);
     assert_eq!(order.assemblies[0].quantity, 1);
+  }
+
+  #[test]
+  fn order_is_new_until_seen() {
+    let connection = seeded();
+
+    connection
+      .execute_batch(
+        "INSERT INTO service_order (id, date_created) VALUES (2, '2026-01-01');
+         INSERT INTO appointment (id, date_taken, date_occurring, time_occurring,
+           service_order_id, is_new)
+           VALUES (1, '2026-01-01', '2026-01-02', '09:00', 1, 1);",
+      )
+      .unwrap();
+
+    assert!(read(&connection, 1).is_new);
+    // Order 2 has no appointment.
+    assert!(!read(&connection, 2).is_new);
+
+    mark_seen(&connection, 2).unwrap();
+    assert!(read(&connection, 1).is_new);
+
+    mark_seen(&connection, 1).unwrap();
+    assert!(!read(&connection, 1).is_new);
   }
 
   #[test]

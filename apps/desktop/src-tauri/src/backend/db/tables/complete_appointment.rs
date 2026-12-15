@@ -38,6 +38,31 @@ fn read_all(connection: &Connection) -> Result<Vec<AppointmentRow>, String> {
   read_rows(connection)
 }
 
+/// Clears "New" of appointment `id` (SS-279), when its popover opens. An
+/// unknown id changes nothing.
+///
+/// # Errors
+///
+/// Fails when database cannot be opened or written.
+#[tauri::command]
+pub(crate) fn mark_appointment_seen(id: i64) -> Result<(), String> {
+  in_transaction(|connection| mark_seen(connection, id))
+}
+
+/// Clears `is_new` of appointment `id`; see [`mark_appointment_seen`].
+///
+/// # Errors
+///
+/// Fails when database cannot be written.
+fn mark_seen(connection: &Connection, id: i64) -> Result<(), String> {
+  sql(connection.execute(
+    "UPDATE appointment SET is_new = 0
+     WHERE id = ?1",
+    (id,),
+  ))?;
+  Ok(())
+}
+
 /// Makes one service order for each approved appointment with a service and
 /// no service order: created today, due on appointment date, customer of
 /// appointment, employee of booked version, and one service line (quantity 1)
@@ -393,6 +418,47 @@ mod tests {
       ),
       24
     );
+  }
+
+  #[test]
+  fn test_data_is_never_new() {
+    let connection = seeded();
+
+    let rows = read_all(&connection).unwrap();
+
+    assert!(rows.iter().all(|row| !row.appointment.is_new));
+    assert_eq!(
+      count(
+        &connection,
+        "SELECT COUNT(*) FROM appointment WHERE is_new = 1"
+      ),
+      0
+    );
+  }
+
+  #[test]
+  fn mark_seen_clears_only_its_appointment() {
+    let connection = seeded();
+
+    connection
+      .execute("UPDATE appointment SET is_new = 1 WHERE id IN (6, 7)", ())
+      .unwrap();
+
+    mark_seen(&connection, 6).unwrap();
+    mark_seen(&connection, 999).unwrap();
+
+    let rows = read_all(&connection).unwrap();
+
+    let is_new = |id: i64| {
+      rows
+        .iter()
+        .find(|row| row.appointment.id == id)
+        .unwrap()
+        .appointment
+        .is_new
+    };
+    assert!(!is_new(6));
+    assert!(is_new(7));
   }
 
   /// Test data has at least one service order in each state of SS-248 (seed

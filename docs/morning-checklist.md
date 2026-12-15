@@ -4,13 +4,13 @@ Do these steps on the morning of the demo, on the demo laptop (Linux, NixOS), at
 
 Before you start: the desktop app is already built (`target/release/soteria`), and `.env` is already in the repository root. If `git pull` brings new code, build the app again with step 8 of the guide.
 
-## 1. Move your real desktop database aside
+## 1. Desktop database (already done on 2026-12-15)
 
-```bash
-mv ~/.local/share/com.pki.soteria/soteria-db ~/.local/share/com.pki.soteria/soteria-db.real
-```
+The desktop database `soteria-db` already holds the full test data, made on 2026-12-15 by the built app. Your real data is in the backup `soteria-db.real-2026-12-15`. Do not move or delete any file in this step.
 
-**Check:** `ls ~/.local/share/com.pki.soteria/` shows `soteria-db.real` and no `soteria-db`.
+**Check:** `ls ~/.local/share/com.pki.soteria/` shows `soteria-db` and `soteria-db.real-2026-12-15`.
+
+If you open the app before the demo and change data, or if the demo is on another day, make the test data again: stop the app, delete `soteria-db` (never the backup), and start the app one time.
 
 ## 2. Start a clean web database
 
@@ -97,7 +97,7 @@ Follow [demo-script.md](demo-script.md) one time from start to end. After each p
 
 ```bash
 rm ~/.local/share/com.pki.soteria/soteria-db
-mv ~/.local/share/com.pki.soteria/soteria-db.real ~/.local/share/com.pki.soteria/soteria-db
+mv ~/.local/share/com.pki.soteria/soteria-db.real-2026-12-15 ~/.local/share/com.pki.soteria/soteria-db
 ```
 
 **Check:** the desktop app opens with your own data.

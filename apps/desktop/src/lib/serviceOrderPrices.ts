@@ -3,6 +3,7 @@
 // values of each line (`OrderTotals.lines`).
 import { formatMoney } from "./services";
 import type { LinePrice } from "./types/LinePrice";
+import type { OrderTotals } from "./types/OrderTotals";
 import type { TaxTotal } from "./types/TaxTotal";
 
 /** Two prices closer than this are equal (PRICE_EPSILON in Rust). */
@@ -66,13 +67,9 @@ const lineCost = (line: PricedLine) =>
 export const lineMargin = (line: PricedLine) =>
   cents(lineTotal(line) - lineCost(line));
 
-/** "−$14.99", or "—" when no discount. */
-export const discountText = (amount: number) =>
-  amount > 0 ? `−${formatMoney(amount)}` : "—";
-
-/** Totals row: "−$14.99", or "$0.00". */
-export const discountsText = (amount: number) =>
-  amount > 0 ? `−${formatMoney(amount)}` : formatMoney(0);
+/** "−$14.99", or `none` without a discount ("—" on a line). */
+export const discountText = (amount: number, none = "—") =>
+  amount > 0 ? `−${formatMoney(amount)}` : none;
 
 /** Negative money with a true minus sign: "−$5.00". */
 export const moneyText = (amount: number) =>
@@ -91,3 +88,22 @@ export const taxLabel = (tax: TaxTotal) =>
 /** "43.2 %", or "—" without a margin base. */
 export const percentText = (value: number | null) =>
   value === null ? "—" : `${percent.format(value)} %`;
+
+/** One row of totals block: label and money text. */
+export type TotalsRow = { key: string; label: string; value: string };
+
+/** Subtotal, Discounts, a row per tax, Total: for Totals card and print. */
+export const totalsRows = (totals: OrderTotals): TotalsRow[] => [
+  { key: "subtotal", label: "Subtotal", value: formatMoney(totals.subtotal) },
+  {
+    key: "discounts",
+    label: "Discounts",
+    value: discountText(totals.discounts, formatMoney(0)),
+  },
+  ...totals.taxes.map((tax) => ({
+    key: `tax:${tax.taxClassId}`,
+    label: taxLabel(tax),
+    value: formatMoney(tax.amount),
+  })),
+  { key: "total", label: "Total", value: formatMoney(totals.total) },
+];

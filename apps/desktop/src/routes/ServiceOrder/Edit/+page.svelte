@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { page } from "$app/state";
   import { goto } from "$app/navigation";
   import { invoke } from "@tauri-apps/api/core";
@@ -57,6 +57,7 @@
   import type { Employee } from "$lib/types/Employee";
   import type { Customer } from "$lib/types/Customer";
   import type { StockCheck } from "$lib/types/StockCheck";
+  import type { ServicePartStock } from "$lib/types/ServicePartStock";
   import type { StockKind } from "$lib/types/StockKind";
   import type { ReorderRow } from "$lib/types/ReorderRow";
   import type { JuncAssemblyItem } from "$lib/types/JuncAssemblyItem";
@@ -66,7 +67,7 @@
 
   // One item, labour or assembly on the order. `name` and `sku` are only
   // for display.
-  type LineKind = "item" | "labour" | "assembly";
+  type LineKind = PartKind;
   type Line = {
     kind: LineKind;
     id: number;
@@ -92,12 +93,7 @@
     parts: ServicePart[];
   };
 
-  const PART_LABEL: Record<PartKind, string> = {
-    item: "Item",
-    labour: "Labour",
-    assembly: "Assembly",
-  };
-
+  /** Kind of an order line or of a service part. */
   const KIND_LABEL: Record<LineKind, string> = {
     item: "Item",
     labour: "Labour",
@@ -335,7 +331,7 @@
   });
 
   // Dropdown options.
-  $effect(() => {
+  onMount(() => {
     Promise.all([
       invoke<Item[]>("read_active_item"),
       invoke<Labour[]>("read_active_labour"),
@@ -506,7 +502,7 @@
   // ---- Order from an appointment (SS-266, Q41) ------------------------------
 
   let appointments = $state<Appointment[]>([]);
-  $effect(() => {
+  onMount(() => {
     invoke<Appointment[]>("read_appointment")
       .then((a) => (appointments = a))
       .catch((e) => console.error(e));
@@ -532,7 +528,7 @@
 
   // Empty shop settings print no name and no address.
   let shop = $state<ShopSettings>({ shopName: null, address: null });
-  $effect(() => {
+  onMount(() => {
     invoke<ShopSettings>("read_shop_settings")
       .then((s) => (shop = s))
       .catch((e) => console.error(e));
@@ -1428,7 +1424,7 @@
                         <td>
                           <span class="cell-primary-text">↳ {part.name}</span>
                           <span class="cell-sub-text line-sub part-sub"
-                            >{`    ${PART_LABEL[part.kind]}${part.sku?.trim() ? ` · ${part.sku.trim()}` : ""}`}</span
+                            >{`    ${KIND_LABEL[part.kind]}${part.sku?.trim() ? ` · ${part.sku.trim()}` : ""}`}</span
                           >
                         </td>
                         <td></td>

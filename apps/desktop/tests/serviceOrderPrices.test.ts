@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   discountText,
-  discountsText,
   lineDiscount,
   lineMargin,
   lineTotal,
@@ -13,6 +12,7 @@ import {
   priceChanged,
   priceValid,
   taxLabel,
+  totalsRows,
   unitPriceInput,
   type EditedLine,
   type PricedLine,
@@ -89,7 +89,7 @@ test("empty quantity gives 0", () => {
 test("texts use true minus sign, em dash and spaced percent", () => {
   assert.equal(discountText(14.99), "−$14.99");
   assert.equal(discountText(0), "—");
-  assert.equal(discountsText(0), "$0.00");
+  assert.equal(discountText(0, "$0.00"), "$0.00");
   assert.equal(moneyText(-5), "−$5.00");
   assert.equal(percentText(43.2154), "43.2 %");
   assert.equal(percentText(null), "—");
@@ -100,5 +100,27 @@ test("texts use true minus sign, em dash and spaced percent", () => {
   assert.equal(
     taxLabel({ taxClassId: 2, name: "GST", rate: 5, amount: 0 }),
     "GST 5 %",
+  );
+});
+
+test("totals rows: subtotal, discounts, a row per tax, total", () => {
+  const rows = totalsRows({
+    subtotal: 100,
+    discounts: 0,
+    taxes: [{ taxClassId: 1, name: "GST", rate: 5, amount: 0 }],
+    total: 100,
+    totalCost: 0,
+    margin: 0,
+    marginPercent: null,
+    lines: [],
+  });
+  assert.deepEqual(
+    rows.map((row) => [row.label, row.value]),
+    [
+      ["Subtotal", "$100.00"],
+      ["Discounts", "$0.00"],
+      ["GST 5 %", "$0.00"],
+      ["Total", "$100.00"],
+    ],
   );
 });

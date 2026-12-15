@@ -16,7 +16,7 @@
   // white, US Letter. Never cost, margin or internal notes. Only print shows
   // it (`print.css` keeps `.print-area` alone on paper).
   import { formatMoney } from "$lib/services";
-  import { discountText, discountsText, taxLabel } from "$lib/serviceOrderPrices";
+  import { discountText, totalsRows } from "$lib/serviceOrderPrices";
   import type { Customer } from "$lib/types/Customer";
   import type { OrderTotals } from "$lib/types/OrderTotals";
 
@@ -123,24 +123,12 @@
 
   {#if totals}
     <dl class="print-kv print-totals">
-      <div>
-        <dt>Subtotal</dt>
-        <dd>{formatMoney(totals.subtotal)}</dd>
-      </div>
-      <div>
-        <dt>Discounts</dt>
-        <dd>{discountsText(totals.discounts)}</dd>
-      </div>
-      {#each totals.taxes as tax (tax.taxClassId)}
+      {#each totalsRows(totals) as row (row.key)}
         <div>
-          <dt>{taxLabel(tax)}</dt>
-          <dd>{formatMoney(tax.amount)}</dd>
+          <dt>{row.label}</dt>
+          <dd>{row.value}</dd>
         </div>
       {/each}
-      <div>
-        <dt>Total</dt>
-        <dd>{formatMoney(totals.total)}</dd>
-      </div>
     </dl>
   {/if}
 </div>

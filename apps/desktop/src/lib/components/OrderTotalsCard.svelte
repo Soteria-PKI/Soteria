@@ -3,10 +3,9 @@
   // Cost rows only with "Show cost" (Q39).
   import { formatMoney } from "$lib/services";
   import {
-    discountsText,
     moneyText,
     percentText,
-    taxLabel,
+    totalsRows,
   } from "$lib/serviceOrderPrices";
   import type { OrderTotals } from "$lib/types/OrderTotals";
 
@@ -24,24 +23,12 @@
   <h2 class="card-title">Totals</h2>
   {#if totals}
     <dl class="kv-rows">
-      <div>
-        <dt>Subtotal</dt>
-        <dd>{formatMoney(totals.subtotal)}</dd>
-      </div>
-      <div>
-        <dt>Discounts</dt>
-        <dd>{discountsText(totals.discounts)}</dd>
-      </div>
-      {#each totals.taxes as tax (tax.taxClassId)}
+      {#each totalsRows(totals) as row (row.key)}
         <div>
-          <dt>{taxLabel(tax)}</dt>
-          <dd>{formatMoney(tax.amount)}</dd>
+          <dt>{row.label}</dt>
+          <dd>{row.value}</dd>
         </div>
       {/each}
-      <div>
-        <dt>Total</dt>
-        <dd>{formatMoney(totals.total)}</dd>
-      </div>
     </dl>
     {#if showCost}
       <hr />

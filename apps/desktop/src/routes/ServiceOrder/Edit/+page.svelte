@@ -737,10 +737,21 @@
     | { kind: "add" }
     | { kind: "raise"; before: number | null }
     | { kind: "status"; before: number };
-  type CheckTask = { line: Line; cause: Cause };
+  /**
+   * A service line (Q29) gets a dialog per short item or assembly part, one
+   * at a time; `done` holds parts whose dialog ended ("Item:3").
+   */
+  type CheckTask = { line: Line | ServiceLine; cause: Cause; done?: string[] };
 
-  /** A line beyond stock: dialog shows it. */
-  type Shortage = CheckTask & { needed: number; check: StockCheck };
+  /** Item or assembly of a dialog: a line, or a part of a service line. */
+  type StockTarget = { kind: StockKind; id: number; name: string };
+
+  /** A target beyond stock: dialog shows it. */
+  type Shortage = CheckTask & {
+    target: StockTarget;
+    needed: number;
+    check: StockCheck;
+  };
 
   let shortage = $state<Shortage | null>(null);
   /** A check runs or waits for its turn. */
@@ -787,8 +798,10 @@
     task: CheckTask,
   ): Promise<Shortage | null | undefined> {
     const { line, cause } = task;
+    if (!draft || !takesStock(draft.statusId)) return null;
+    if ("versionId" in line) return serviceShortageOf(task, line);
     const kind = STOCK_KIND[line.kind];
-    if (!kind || !draft || !takesStock(draft.statusId)) return null;
+    if (!kind) return null;
     // A line removed while it waited needs no check.
     if (cause.kind !== "add" && !draft.lines.includes(line)) return null;
     const lines = cause.kind === "add" ? [...draft.lines, line] : draft.lines;
@@ -800,9 +813,44 @@
         id: line.id,
         quantity: needed,
       });
-      return check.missing > 0 ? { ...task, needed, check } : null;
+      const target = { kind, id: line.id, name: line.name };
+      return check.missing > 0 ? { ...task, target, needed, check } : null;
     } catch (e) {
-      saveError = e instanceof Error ? e.message : String(e);
+      saveError = errorText(e);
+      return undefined;
+    }
+  }
+
+  /** Quantity of service version `versionId` that saved order holds. */
+  const heldServices = (versionId: number) =>
+    (!isNew && complete && takesStock(complete.serviceOrder.statusId)
+      ? complete.services?.find((s) => s.service.id === versionId)?.quantity
+      : undefined) ?? 0;
+
+  /**
+   * First short part of `service` not in `task.done`, for services that a
+   * save takes more of. Same results as `shortageOf`.
+   */
+  async function serviceShortageOf(
+    task: CheckTask,
+    service: ServiceLine,
+  ): Promise<Shortage | null | undefined> {
+    if (!draft?.services.includes(service)) return null;
+    const needed = (service.quantity ?? 0) - heldServices(service.versionId);
+    if (needed < 1) return null;
+    try {
+      const parts = await invoke<ServicePartStock[]>(
+        "check_service_line_stock",
+        { id: service.versionId, quantity: needed },
+      );
+      const part = parts.find(
+        (p) => p.check.missing > 0 && !task.done?.includes(`${p.kind}:${p.id}`),
+      );
+      if (!part) return null;
+      const target = { kind: part.kind, id: part.id, name: part.name };
+      return { ...task, target, needed: part.quantity, check: part.check };
+    } catch (e) {
+      saveError = errorText(e);
       return undefined;
     }
   }
@@ -825,7 +873,7 @@
         shortError = null;
         shortage = found;
         break;
-      } else if (task.cause.kind === "add") {
+      } else if (task.cause.kind === "add" && !("versionId" in task.line)) {
         pushLine(task.line);
       }
     }
@@ -833,7 +881,7 @@
     checking = queue.length > 0;
   }
 
-  function checkRaise(line: Line) {
+  function checkRaise(line: Line | ServiceLine) {
     const before = quantityBefore;
     quantityBefore = line.quantity;
     const quantity = line.quantity;
@@ -844,7 +892,8 @@
 
   /**
    * New draft status. From a status without stock to one that takes stock,
-   * each item and assembly line gets a check (one per line in queue).
+   * each service, item and assembly line gets a check (one per line in
+   * queue), in table order.
    */
   function changeStatus(next: number) {
     if (!draft) return;
@@ -852,11 +901,13 @@
     draft.statusId = next;
     if (takesStock(before) || !takesStock(next)) return;
     queue = queue.filter((task) => task.cause.kind !== "status");
-    enqueue(
-      draft.lines
+    const cause: Cause = { kind: "status", before };
+    enqueue([
+      ...draft.services.map((line) => ({ line, cause })),
+      ...draft.lines
         .filter((line) => STOCK_KIND[line.kind])
-        .map((line) => ({ line, cause: { kind: "status", before } })),
-    );
+        .map((line) => ({ line, cause })),
+    ]);
   }
 
   const shortKits = $derived(shortage?.check.kits ?? []);
@@ -877,9 +928,20 @@
   );
 
   // "Add anyway", and end of Unbuild N or Build N: keep line, next check.
+  // A service line checks again first, for its next short part with stock
+  // as it is now.
   function keepLine() {
-    if (shortage?.cause.kind === "add") pushLine(shortage.line);
+    const open = shortage;
     shortage = null;
+    if (open) {
+      const { line, cause, target } = open;
+      if ("versionId" in line) {
+        const done = [...(open.done ?? []), `${target.kind}:${target.id}`];
+        queue.unshift({ line, cause, done });
+      } else if (cause.kind === "add") {
+        pushLine(line);
+      }
+    }
     runChecks();
   }
 
@@ -924,12 +986,11 @@
   /** Reads stock of open dialog again; its error stays in dialog. */
   async function refreshShortage(token: number) {
     const open = shortage;
-    const kind = open && STOCK_KIND[open.line.kind];
-    if (!open || !kind) return;
+    if (!open) return;
     try {
       const check = await invoke<StockCheck>("check_line_stock", {
-        kind,
-        id: open.line.id,
+        kind: open.target.kind,
+        id: open.target.id,
         quantity: open.needed,
       });
       if (token === checkToken && shortage === open) {
@@ -942,9 +1003,9 @@
 
   function confirmShortage() {
     if (!shortage) return;
-    if (shortage.line.kind === "assembly") {
+    if (shortage.target.kind === "Assembly") {
       if (canBuild)
-        moveKits("build_assembly", shortage.line.id, shortage.check.build);
+        moveKits("build_assembly", shortage.target.id, shortage.check.build);
     } else if (chosenKit) {
       moveKits("unbuild_assembly", chosenKit.assemblyId, chosenKit.unbuild);
     } else {
@@ -1461,6 +1522,8 @@
                             step="1"
                             aria-label="Quantity of {service.name}"
                             bind:value={draft.services[index].quantity}
+                            onfocus={() => (quantityBefore = service.quantity)}
+                            onchange={() => checkRaise(service)}
                           />
                         {/if}
                       </td>
@@ -1630,10 +1693,11 @@
   </Dialog>
 {/if}
 
-<!-- Shortage of a new or raised item or assembly line (SS-258) -->
+<!-- Shortage of a new or raised item or assembly line (SS-258), or of a
+     part of a service line (SS-266) -->
 {#if shortage}
   {@const check = shortage.check}
-  {@const kitLine = shortage.line.kind === "assembly"}
+  {@const kitLine = shortage.target.kind === "Assembly"}
   <Dialog
     title="Not enough stock"
     confirmLabel={kitLine
@@ -1650,9 +1714,12 @@
   >
     <div class="shortage">
       <p>
-        Not enough {shortage.line.name}: {check.stock} in stock, {shortage.needed}
+        Not enough {shortage.target.name}: {check.stock} in stock, {shortage.needed}
         needed.
       </p>
+      {#if "versionId" in shortage.line}
+        <p class="kv-note">Part of service {shortage.line.name}.</p>
+      {/if}
       {#if kitLine}
         {#each check.buildShort as item (item.itemId)}
           <p class="help-text help-text-error">

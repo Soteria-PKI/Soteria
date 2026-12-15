@@ -56,6 +56,7 @@
   import type { PartKind } from "$lib/types/PartKind";
   import type { OrderTotals } from "$lib/types/OrderTotals";
   import type { ShopSettings } from "$lib/types/ShopSettings";
+  import type { Appointment } from "$lib/types/Appointment";
   import type { Employee } from "$lib/types/Employee";
   import type { Customer } from "$lib/types/Customer";
   import type { StockCheck } from "$lib/types/StockCheck";
@@ -479,6 +480,31 @@
     }
   }
 
+  // ---- Order from an appointment (SS-266, Q41) ------------------------------
+
+  let appointments = $state<Appointment[]>([]);
+  $effect(() => {
+    invoke<Appointment[]>("read_appointment")
+      .then((a) => (appointments = a))
+      .catch((e) => console.error(e));
+  });
+
+  // Appointment with a service made this order, but no published version
+  // gave it a service line: order has no lines at all.
+  const noPublishedVersion = $derived(
+    !isNew &&
+      !!complete &&
+      appointments.some(
+        (a) =>
+          a.serviceOrderId === complete?.serviceOrder.id && a.serviceId !== null,
+      ) &&
+      complete.items.length +
+        complete.labours.length +
+        complete.assemblies.length +
+        (complete.services?.length ?? 0) ===
+        0,
+  );
+
   // ---- Print quote and invoice (SS-266, Q40) --------------------------------
 
   // Empty shop settings print no name and no address.
@@ -500,7 +526,10 @@
           ...draft.services.map((s) => ({
             key: `service:${s.versionId}`,
             name: s.name,
-            sub: `Service${s.versionNumber === null ? "" : ` v${s.versionNumber}`} · parts and labour included`,
+            sub:
+              s.versionNumber === null
+                ? "Service · parts and labour included"
+                : `Service v${s.versionNumber} · parts and labour included`,
             quantity: s.quantity ?? 0,
             unitPrice: s.unitPrice ?? s.price.unitPrice,
             discount: lineDiscount(s),
@@ -1029,6 +1058,9 @@
             <Banner tone="info">
               This service order is finished and can no longer be changed.
             </Banner>
+          {/if}
+          {#if noPublishedVersion}
+            <Banner tone="info">This service has no published version.</Banner>
           {/if}
           {#if saveError}
             <Banner tone="error">{saveError}</Banner>

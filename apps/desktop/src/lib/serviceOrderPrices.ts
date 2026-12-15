@@ -41,7 +41,7 @@ export function currentLinePrice(
   };
 }
 
-/** A line as the page edits it: frozen values and price in its input. */
+/** A line as page edits it: frozen values and price in its input. */
 export type PricedLine = {
   quantity: number | null;
   price: LinePrice;

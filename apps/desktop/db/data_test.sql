@@ -756,6 +756,19 @@ INSERT INTO junc_purchase_order_item (purchase_order_id, item_id, quantity, cost
 INSERT INTO junc_purchase_order_item_box (purchase_order_id, item_box_id, quantity, cost, received_quantity) VALUES
 (15, 2, 3, 45.00, NULL);
 
+-- state: appointments on demo day 2026-12-15 (with 1010 at 10:30): 1025
+--        (09:00–10:30) and 1026 (10:00–12:30) overlap; app makes their
+--        orders on first Appointments page load
+INSERT INTO appointment (id, appointment_number, date_taken, date_occurring, approved, service_id, customer_id, time_occurring, service_order_id) VALUES
+(25, 1025, '2026-12-11', '2026-12-15', 1, 6, 2, '09:00', NULL),
+(26, 1026, '2026-12-12', '2026-12-15', 1, 16, 3, '10:00', NULL),
+(27, 1027, '2026-12-12', '2026-12-15', 1, 9, 4, '13:00', NULL),
+(28, 1028, '2026-12-13', '2026-12-15', 1, 30, 5, '15:30', NULL);
+
+-- state: demo account (demo / Demo2026!)
+INSERT INTO account (id, username_hash, password_hash, date_created) VALUES
+(1, '2a97516c354b68848cdbd8f54a226a0a55b21ed138e207ad6c5cbb9c00aa5aea', '$argon2id$v=19$m=19456,t=2,p=1$pesvD3dxAtc3VRGEABkSNw$hmKl4IVdpJA5wSQr55d52dPeIwicJhlfPPTzmRTrq2g', '2026-12-14');
+
 -- state: shop name and address set (printed quotes and invoices). Last
 -- statement: load test checks it (a failing statement stops this file).
 UPDATE shop_settings SET shop_name = 'Garage Soteria',

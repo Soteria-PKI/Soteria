@@ -260,6 +260,18 @@ mod tests {
     assert_eq!(result, Err(String::from("This username is already taken.")));
   }
 
+  /// SS-277: test data has a demo account for the demo.
+  #[test]
+  fn demo_account_of_test_data_can_login() {
+    let connection = test_connection();
+    connection
+      .execute_batch(include_str!("../../../db/data_test.sql"))
+      .unwrap();
+
+    assert!(check_login(&connection, "demo", "Demo2026!").unwrap());
+    assert!(!check_login(&connection, "demo", "Demo2026?").unwrap());
+  }
+
   #[test]
   fn empty_username_or_weak_password_is_refused() {
     let connection = test_connection();

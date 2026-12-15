@@ -33,7 +33,8 @@ use super::crud_tables::{Assembly, Item, Labour, Service, ServiceOrder};
 use crate::backend::db::service_migration::STATUS_VERSION;
 use rusqlite::{Connection, Error, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use super::service_order_prices::{LinePrice, PRICE_EPSILON, current_price, version_price};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use ts_rs::TS;
 
 /// Ids of the rows in `so_status` (created by the schema). "En attente" is the
@@ -86,6 +87,8 @@ pub(crate) fn orders_holding_assembly(
 pub struct ServiceOrderItemLine {
   item: Item,
   quantity: i64,
+  /// Frozen price, cost and discount (SS-266).
+  price: LinePrice,
 }
 
 /// One labour on a service order and its quantity.
@@ -95,6 +98,8 @@ pub struct ServiceOrderItemLine {
 pub struct ServiceOrderLabourLine {
   labour: Labour,
   quantity: i64,
+  /// Frozen price, cost and discount (SS-266).
+  price: LinePrice,
 }
 
 /// One assembly on a service order and its quantity.
@@ -104,6 +109,8 @@ pub struct ServiceOrderLabourLine {
 pub struct ServiceOrderAssemblyLine {
   assembly: Assembly,
   quantity: i64,
+  /// Frozen price, cost and discount (SS-266).
+  price: LinePrice,
 }
 
 /// Kind of a part of a service line: a line of its service version.
@@ -141,6 +148,8 @@ pub struct ServiceOrderServiceLine {
   /// Service version row (`statusId` 4): name, `versionNumber`, final `price`.
   service: Service,
   quantity: i64,
+  /// Frozen final price of version and cost of its parts; no discount.
+  price: LinePrice,
   /// Labour, then items, then assemblies, each sorted by name.
   parts: Vec<ServicePart>,
   /// Newest version of this service while it is published; "Reset prices"
@@ -171,6 +180,12 @@ pub struct CompleteServiceOrder {
 pub struct ServiceOrderLineInput {
   id: i64,
   quantity: i64,
+  /// Unit price set by hand (SS-266). Left out, or same as frozen price:
+  /// line keeps its frozen price (a new line gets current price). Another
+  /// value replaces it and marks line "Changed".
+  #[serde(default)]
+  #[ts(optional)]
+  unit_price: Option<f64>,
 }
 
 /// A service order and its complete list of lines, sent by the frontend to
@@ -240,7 +255,7 @@ pub(crate) fn create_complete_service_order(
   validate_lines(&order)?;
   run(|transaction| {
     let id = order.service_order.insert(transaction)?;
-    insert_lines(transaction, id, &order)?;
+    insert_lines(transaction, id, &order, &StoredLines::new())?;
     let warnings = move_stock(transaction, &Stock::new(), &held_stock(transaction, id)?)?;
     Ok(ServiceOrderSaveResult { id, warnings })
   })
@@ -265,8 +280,9 @@ fn update(
   let before = held_stock(connection, id)?;
 
   order.service_order.update(connection)?;
+  let stored = stored_lines(connection, id)?;
   delete_lines(connection, id, order.services.is_some())?;
-  insert_lines(connection, id, order)?;
+  insert_lines(connection, id, order, &stored)?;
 
   let warnings = move_stock(connection, &before, &held_stock(connection, id)?)?;
   Ok(ServiceOrderSaveResult { id, warnings })
@@ -681,22 +697,48 @@ fn with_lines(connection: &Connection, order: ServiceOrder) -> Result<CompleteSe
       Ok(ServiceOrderItemLine {
         item: Item::from_row(row)?,
         quantity: row.get("line_quantity")?,
+        price: line_price(row)?,
       })
     })?,
     labours: read_lines(connection, order.id, "labour", |row| {
       Ok(ServiceOrderLabourLine {
         labour: Labour::from_row(row)?,
         quantity: row.get("line_quantity")?,
+        price: line_price(row)?,
       })
     })?,
     assemblies: read_lines(connection, order.id, "assembly", |row| {
       Ok(ServiceOrderAssemblyLine {
         assembly: Assembly::from_row(row)?,
         quantity: row.get("line_quantity")?,
+        price: line_price(row)?,
       })
     })?,
     services: Some(read_service_lines(connection, order.id)?),
     service_order: order,
+  })
+}
+
+/// Line columns that [`read_lines`] adds after `<table>.*`, with an alias:
+/// `item` also has a `quantity` column (stock), and others may get one.
+const LINE_COLUMNS_SQL: &str = "line.quantity AS line_quantity,
+  line.unit_price AS line_unit_price, line.unit_cost AS line_unit_cost,
+  line.discount_amount AS line_discount_amount,
+  line.discount_percent AS line_discount_percent,
+  line.price_changed AS line_price_changed, line.price_estimated AS line_price_estimated";
+
+/// Frozen values of a row of [`read_lines`]. An empty price or cost (a line
+/// written by SQL, not by this module) counts as 0.
+fn line_price(row: &Row<'_>) -> Result<LinePrice, Error> {
+  Ok(LinePrice {
+    unit_price: row
+      .get::<_, Option<f64>>("line_unit_price")?
+      .unwrap_or(0.0),
+    unit_cost: row.get::<_, Option<f64>>("line_unit_cost")?.unwrap_or(0.0),
+    discount_amount: row.get("line_discount_amount")?,
+    discount_percent: row.get("line_discount_percent")?,
+    price_changed: row.get("line_price_changed")?,
+    price_estimated: row.get("line_price_estimated")?,
   })
 }
 
@@ -708,10 +750,8 @@ fn read_lines<T>(
   table: &str,
   map: impl FnMut(&Row<'_>) -> Result<T, Error>,
 ) -> Result<Vec<T>, Error> {
-  // `line_quantity` is aliased because `item` also has a `quantity` column
-  // (the quantity in stock).
   let mut statement = connection.prepare(&format!(
-    "SELECT {table}.*, line.quantity AS line_quantity
+    "SELECT {table}.*, {LINE_COLUMNS_SQL}
      FROM junc_service_order_{table} AS line
      JOIN {table} ON {table}.id = line.{table}_id
      WHERE line.service_order_id = ?1
@@ -727,17 +767,22 @@ fn read_service_lines(
   connection: &Connection,
   id: i64,
 ) -> Result<Vec<ServiceOrderServiceLine>, Error> {
-  let read: Vec<(Service, i64)> = read_lines(connection, id, "service", |row| {
-    Ok((Service::from_row(row)?, row.get("line_quantity")?))
+  let read: Vec<(Service, i64, LinePrice)> = read_lines(connection, id, "service", |row| {
+    Ok((
+      Service::from_row(row)?,
+      row.get("line_quantity")?,
+      line_price(row)?,
+    ))
   })?;
   read
     .into_iter()
-    .map(|(service, quantity)| {
+    .map(|(service, quantity, price)| {
       Ok(ServiceOrderServiceLine {
         parts: read_parts(connection, service.id, quantity)?,
         newest_version_id: newest_published_version(connection, service.id)?,
         service,
         quantity,
+        price,
       })
     })
     .collect()
@@ -745,7 +790,11 @@ fn read_service_lines(
 
 /// Lines of service version `id` as parts of a service line of `quantity`:
 /// labour, then items, then assemblies, each sorted by name.
-fn read_parts(connection: &Connection, id: i64, quantity: i64) -> Result<Vec<ServicePart>, Error> {
+pub(crate) fn read_parts(
+  connection: &Connection,
+  id: i64,
+  quantity: i64,
+) -> Result<Vec<ServicePart>, Error> {
   let mut parts = Vec::new();
   for (kind, table) in [
     (PartKind::Labour, "labour"),
@@ -793,34 +842,139 @@ fn ensure_version(connection: &Connection, id: i64) -> Result<(), Error> {
   Ok(())
 }
 
-/// Inserts the lines of `order` for the service order `id`.
+// ---- Frozen prices (SS-266) -------------------------------------------------
+
+/// Line tables of an order: `junc_service_order_<table>`, target column
+/// `<table>_id`.
+const LINE_TABLES: [&str; 4] = ["item", "labour", "assembly", "service"];
+
+/// Lines saved on an order, by (line table, target id): quantity and frozen
+/// values.
+pub(crate) type StoredLines = HashMap<(&'static str, i64), (i64, LinePrice)>;
+
+/// One line of an order as it is saved (or would be saved).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ResolvedLine {
+  /// Line table: item, labour, assembly or service.
+  pub(crate) table: &'static str,
+  /// Id of item, labour, assembly or service version.
+  pub(crate) target: i64,
+  pub(crate) quantity: i64,
+  pub(crate) price: LinePrice,
+}
+
+/// Lines saved on order `id` (none for an unknown id).
+pub(crate) fn stored_lines(connection: &Connection, id: i64) -> Result<StoredLines, Error> {
+  let mut stored = StoredLines::new();
+  for table in LINE_TABLES {
+    let mut statement = connection.prepare(&format!(
+      "SELECT line.{table}_id, {LINE_COLUMNS_SQL}
+       FROM junc_service_order_{table} AS line WHERE line.service_order_id = ?1"
+    ))?;
+    let rows = statement.query_map((id,), |row| {
+      Ok((row.get(0)?, row.get("line_quantity")?, line_price(row)?))
+    })?;
+    for row in rows {
+      let (target, quantity, price): (i64, i64, LinePrice) = row?;
+      stored.insert((table, target), (quantity, price));
+    }
+  }
+  Ok(stored)
+}
+
+/// Lines of `order` with their frozen values: a line already in `stored`
+/// keeps its values, a new line gets current values (record) or price of its
+/// version (service). A unit price in input that differs from frozen price
+/// replaces it and sets "changed". Services left out of input: lines in
+/// `stored` stay as they are.
+pub(crate) fn resolve_lines(
+  connection: &Connection,
+  order: &CompleteServiceOrderInput,
+  stored: &StoredLines,
+) -> Result<Vec<ResolvedLine>, Error> {
+  let mut resolved = Vec::new();
+  let kept_services: Vec<ServiceOrderLineInput>;
+  let services = match &order.services {
+    Some(services) => services,
+    None => {
+      kept_services = stored
+        .iter()
+        .filter(|((table, _), _)| *table == "service")
+        .map(|((_, target), (quantity, _))| ServiceOrderLineInput {
+          id: *target,
+          quantity: *quantity,
+          unit_price: None,
+        })
+        .collect();
+      &kept_services
+    }
+  };
+  for (table, lines) in [
+    ("item", &order.items),
+    ("labour", &order.labours),
+    ("assembly", &order.assemblies),
+    ("service", services),
+  ] {
+    for line in lines {
+      let mut price = match stored.get(&(table, line.id)) {
+        Some((_, price)) => *price,
+        None if table == "service" => {
+          ensure_version(connection, line.id)?;
+          version_price(connection, line.id)?
+        }
+        None => current_price(connection, table, line.id)?,
+      };
+      if let Some(unit_price) = line.unit_price
+        && (unit_price - price.unit_price).abs() >= PRICE_EPSILON
+      {
+        price.unit_price = unit_price;
+        price.price_changed = true;
+      }
+      resolved.push(ResolvedLine {
+        table,
+        target: line.id,
+        quantity: line.quantity,
+        price,
+      });
+    }
+  }
+  resolved.sort_by_key(|line| (line.table, line.target));
+  Ok(resolved)
+}
+
+/// Inserts the lines of `order` for the service order `id`, with frozen values
+/// from `stored` or current ones (see [`resolve_lines`]). Service lines are
+/// written only when `order` has them.
 fn insert_lines(
   connection: &Connection,
   id: i64,
   order: &CompleteServiceOrderInput,
+  stored: &StoredLines,
 ) -> Result<(), Error> {
-  for (table, column, lines) in [
-    ("junc_service_order_item", "item_id", &order.items),
-    ("junc_service_order_labour", "labour_id", &order.labours),
-    (
-      "junc_service_order_assembly",
-      "assembly_id",
-      &order.assemblies,
-    ),
-  ] {
-    let mut statement = connection.prepare(&format!(
-      "INSERT INTO {table} (service_order_id, {column}, quantity) VALUES (?1, ?2, ?3)"
-    ))?;
-    for line in lines {
-      statement.execute((id, line.id, line.quantity))?;
+  for line in resolve_lines(connection, order, stored)? {
+    if line.table == "service" && order.services.is_none() {
+      continue;
     }
-  }
-  for line in order.services.iter().flatten() {
-    ensure_version(connection, line.id)?;
+    let table = line.table;
+    let price = line.price;
     connection.execute(
-      "INSERT INTO junc_service_order_service (service_order_id, service_id, quantity)
-       VALUES (?1, ?2, ?3)",
-      (id, line.id, line.quantity),
+      &format!(
+        "INSERT INTO junc_service_order_{table} (service_order_id, {table}_id, quantity,
+           unit_price, unit_cost, discount_amount, discount_percent, price_changed,
+           price_estimated)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)"
+      ),
+      (
+        id,
+        line.target,
+        line.quantity,
+        price.unit_price,
+        price.unit_cost,
+        price.discount_amount,
+        price.discount_percent,
+        price.price_changed,
+        price.price_estimated,
+      ),
     )?;
   }
   Ok(())

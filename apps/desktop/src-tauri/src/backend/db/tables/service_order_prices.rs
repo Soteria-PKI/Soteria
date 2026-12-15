@@ -122,6 +122,39 @@ pub struct TaxTotal {
   pub(crate) amount: f64,
 }
 
+/// Line table of a service order line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum LineTable {
+  Item,
+  Labour,
+  Assembly,
+  Service,
+}
+
+impl LineTable {
+  fn of(table: &str) -> LineTable {
+    match table {
+      "item" => LineTable::Item,
+      "labour" => LineTable::Labour,
+      "assembly" => LineTable::Assembly,
+      _ => LineTable::Service,
+    }
+  }
+}
+
+/// Values of one line of an order draft, as a save would write them.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DraftLinePrice {
+  pub(crate) table: LineTable,
+  /// Id of item, labour, assembly or service version.
+  pub(crate) target_id: i64,
+  pub(crate) price: LinePrice,
+}
+
 /// Totals of a service order (SS-266), in dollars rounded to cents.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -141,6 +174,9 @@ pub struct OrderTotals {
   pub(crate) margin: f64,
   /// Margin / (subtotal − discounts) × 100; none when that base is 0.
   pub(crate) margin_percent: Option<f64>,
+  /// Each line with frozen values (saved line) or current values (new
+  /// line), and a price set by hand.
+  pub(crate) lines: Vec<DraftLinePrice>,
 }
 
 /// Totals of an order draft (saved or not): saved lines keep their frozen
@@ -214,6 +250,14 @@ pub(crate) fn order_totals(connection: &Connection, lines: &[ResolvedLine]) -> R
     total_cost,
     margin,
     margin_percent: (net != 0.0).then(|| margin / net * 100.0),
+    lines: lines
+      .iter()
+      .map(|line| DraftLinePrice {
+        table: LineTable::of(line.table),
+        target_id: line.target,
+        price: line.price,
+      })
+      .collect(),
   })
 }
 
@@ -412,6 +456,49 @@ mod tests {
     assert_eq!(totals.subtotal, 260.0);
     // GST (20 + 40) × 5 % = 3; QST (40 + 120) × 9.975 % = 15.96.
     assert_eq!(tax(&totals), [(900, 3.0), (901, 15.96)]);
+  }
+
+  #[test]
+  fn draft_totals_give_line_prices() {
+    let connection = taxed();
+    connection
+      .execute_batch(
+        "UPDATE item SET cost = 4.0, discount_id = 1 WHERE id = 900;
+         INSERT INTO service_order (id, date_created, status_id) VALUES (900, '2026-12-14', 1);
+         INSERT INTO junc_service_order_labour
+           (service_order_id, labour_id, quantity, unit_price, unit_cost) VALUES (900, 900, 1, 25.0, 11.0);",
+      )
+      .unwrap();
+    let draft: CompleteServiceOrderInput = serde_json::from_value(serde_json::json!({
+      "serviceOrder": { "id": 900, "dateCreated": "2026-12-14", "statusId": 1 },
+      "items": [{ "id": 900, "quantity": 2 }, { "id": 901, "quantity": 1, "unitPrice": 40.0 }],
+      "labours": [{ "id": 900, "quantity": 1 }],
+      "assemblies": [],
+      "services": [{ "id": 900, "quantity": 1 }],
+    }))
+    .unwrap();
+    let lines = draft_totals(&connection, &draft).unwrap().lines;
+    assert_eq!(lines.len(), 4);
+    let price = |table: LineTable, id: i64| {
+      lines
+        .iter()
+        .find(|line| line.table == table && line.target_id == id)
+        .unwrap()
+        .price
+    };
+
+    // New item: current price, cost and discount.
+    let item = price(LineTable::Item, 900);
+    assert_eq!((item.unit_price, item.unit_cost), (10.0, 4.0));
+    assert_eq!(item.discount_percent, Some(10.0));
+    // New item with a hand price.
+    let hand = price(LineTable::Item, 901);
+    assert_eq!((hand.unit_price, hand.price_changed), (40.0, true));
+    // Saved labour keeps its frozen values, not current price 30.
+    let labour = price(LineTable::Labour, 900);
+    assert_eq!((labour.unit_price, labour.unit_cost), (25.0, 11.0));
+    // New service line: price of its version.
+    assert_eq!(price(LineTable::Service, 900).unit_price, 200.0);
   }
 
   /// Real schema and test data.

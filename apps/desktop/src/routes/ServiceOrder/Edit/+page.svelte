@@ -30,7 +30,6 @@
   import Select, { type SelectOption } from "$lib/components/Select.svelte";
   import { formatMoney } from "$lib/services";
   import {
-    currentLinePrice,
     discountText,
     lineDiscount,
     lineMargin,
@@ -39,7 +38,6 @@
     priceChanged,
     priceValid,
     unitPriceInput,
-    type PricedRecord,
   } from "$lib/serviceOrderPrices";
   import type { ServiceOrder } from "$lib/types/ServiceOrder";
   import type { CompleteServiceOrder } from "$lib/types/CompleteServiceOrder";
@@ -49,8 +47,6 @@
   import type { Item } from "$lib/types/Item";
   import type { Labour } from "$lib/types/Labour";
   import type { Assembly } from "$lib/types/Assembly";
-  import type { CompleteAssembly } from "$lib/types/CompleteAssembly";
-  import type { Discount } from "$lib/types/Discount";
   import type { LinePrice } from "$lib/types/LinePrice";
   import type { ServicePart } from "$lib/types/ServicePart";
   import type { PartKind } from "$lib/types/PartKind";
@@ -78,8 +74,8 @@
     /** Record is archived (SS-264): line shows "Archived" and keeps working. */
     archived: boolean;
     quantity: number | null; // also null while the quantity input is empty
-    /** Frozen values; a new line gets current values of its record. */
-    price: LinePrice;
+    /** Frozen values; null on a new line until totals give current ones. */
+    price: LinePrice | null;
     /** Unit price input; null while it is empty. */
     unitPrice: number | null;
   };
@@ -251,9 +247,6 @@
   let assemblies = $state<Assembly[]>([]);
   let employees = $state<Employee[]>([]);
   let customers = $state<Customer[]>([]);
-  let discounts = $state<Discount[]>([]);
-  /** Effective price and calculated cost of each active assembly. */
-  let assemblyPrices = $state<Map<number, PricedRecord>>(new Map());
 
   const idParam = $derived(page.url.searchParams.get("id"));
   const isNew = $derived(idParam === null);
@@ -345,29 +338,17 @@
     Promise.all([
       invoke<Item[]>("read_active_item"),
       invoke<Labour[]>("read_active_labour"),
-      invoke<CompleteAssembly[]>("read_active_complete_assembly"),
+      invoke<Assembly[]>("read_active_assembly"),
       invoke<Employee[]>("read_employee"),
       invoke<Customer[]>("read_customer"),
-      invoke<Discount[]>("read_discount"),
       loadSoStatuses(),
     ])
-      .then(([i, l, a, e, c, d, s]) => {
+      .then(([i, l, a, e, c, s]) => {
         items = i;
         labours = l;
-        assemblies = a.map((x) => x.assembly);
-        assemblyPrices = new Map(
-          a.map((x) => [
-            x.assembly.id,
-            {
-              price: x.effectivePrice,
-              cost: x.calculatedCost,
-              discountId: x.assembly.discountId,
-            },
-          ]),
-        );
+        assemblies = a;
         employees = e;
         customers = c;
-        discounts = d;
         statuses = s;
       })
       .catch((e) => (saveError = String(e)));
@@ -390,8 +371,11 @@
 
   const quantityValid = (q: number | null) =>
     q !== null && Number.isInteger(q) && q >= 1;
+  // Empty price of a new line without values yet: Rust uses current price.
+  const unitPriceValid = (l: Line | ServiceLine) =>
+    (l.price === null && l.unitPrice === null) || priceValid(l.unitPrice);
   const lineValid = (l: Line | ServiceLine) =>
-    quantityValid(l.quantity) && priceValid(l.unitPrice);
+    quantityValid(l.quantity) && unitPriceValid(l);
 
   // A date input holding something that isn't a real date (like 06-31) or is
   // out of range reports its value as "", the same as an empty field. So the
@@ -447,13 +431,46 @@
         const next = await invoke<OrderTotals>("read_service_order_totals", {
           order: JSON.parse(input),
         });
-        if (token === totalsToken) totals = next;
+        if (token === totalsToken) {
+          totals = next;
+          fillNewLines(next);
+        }
       } catch (e) {
         if (token === totalsToken) console.error(e);
       }
     }, 150);
     return () => clearTimeout(timer);
   });
+
+  /** Values of each line from Rust, by "<table>:<target id>". */
+  const resolved = $derived(
+    new Map(
+      (totals?.lines ?? []).map((l) => [`${l.table}:${l.targetId}`, l.price]),
+    ),
+  );
+
+  /** Values a line shows: from Rust, else frozen ones; null on a new line. */
+  const shownPrice = (line: Line | ServiceLine) =>
+    resolved.get(
+      "versionId" in line
+        ? `service:${line.versionId}`
+        : lineKey(line.kind, line.id),
+    ) ?? line.price;
+
+  // A new line keeps its current values as frozen ones, so its input shows
+  // that price. A price typed before answer stays a hand price.
+  function fillNewLines(next: OrderTotals) {
+    for (const line of draft?.lines ?? []) {
+      if (line.price !== null || line.unitPrice !== null) continue;
+      const price = next.lines.find(
+        (l) => l.table === line.kind && l.targetId === line.id,
+      )?.price;
+      if (price) {
+        line.price = price;
+        line.unitPrice = price.unitPrice;
+      }
+    }
+  }
 
   // ---- Order tools (SS-266) -----------------------------------------------
 
@@ -519,6 +536,18 @@
     customers.find((c) => c.id === draft?.customerId) ?? null,
   );
 
+  // A line without values yet prints 0.
+  const printValues = (line: Line | ServiceLine) => {
+    const price = shownPrice(line);
+    const priced = price && { quantity: line.quantity, price };
+    return {
+      quantity: line.quantity ?? 0,
+      unitPrice: price?.unitPrice ?? 0,
+      discount: priced ? lineDiscount(priced) : 0,
+      total: priced ? lineTotal(priced) : 0,
+    };
+  };
+
   // Lines as on screen: a service is one row, its parts are included.
   const printRows = $derived<PrintRow[]>(
     draft
@@ -530,19 +559,13 @@
               s.versionNumber === null
                 ? "Service · parts and labour included"
                 : `Service v${s.versionNumber} · parts and labour included`,
-            quantity: s.quantity ?? 0,
-            unitPrice: s.unitPrice ?? s.price.unitPrice,
-            discount: lineDiscount(s),
-            total: lineTotal(s),
+            ...printValues(s),
           })),
           ...draft.lines.map((l) => ({
             key: lineKey(l.kind, l.id),
             name: l.name,
             sub: l.sku?.trim() ?? "",
-            quantity: l.quantity ?? 0,
-            unitPrice: l.unitPrice ?? l.price.unitPrice,
-            discount: lineDiscount(l),
-            total: lineTotal(l),
+            ...printValues(l),
           })),
         ]
       : [],
@@ -603,11 +626,6 @@
     const source = options[kind].find((o) => o.id === id);
     if (!source || onOrder.has(newLine) || newLineQuantity === null) return;
 
-    // Assembly line freezes effective price of its assembly, as Rust does.
-    const price = currentLinePrice(
-      (kind === "assembly" && assemblyPrices.get(id)) || source,
-      discounts,
-    );
     const line: Line = {
       kind,
       id,
@@ -615,8 +633,8 @@
       sku: source.sku,
       archived: false,
       quantity: newLineQuantity,
-      price,
-      unitPrice: price.unitPrice,
+      price: null,
+      unitPrice: null,
     };
     enqueue([{ line, cause: { kind: "add" } }]);
   }
@@ -655,7 +673,6 @@
     if (created.type === "item") items.push(created.record);
     else labours.push(created.record);
     const { record } = created;
-    const price = currentLinePrice(record, discounts);
     draft.lines.unshift({
       kind: created.type,
       id: record.id,
@@ -663,8 +680,8 @@
       sku: record.sku,
       quantity: 1,
       archived: false,
-      price,
-      unitPrice: price.unitPrice,
+      price: null,
+      unitPrice: null,
     });
     draft.lines.sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
     createdName = record.name;
@@ -967,23 +984,28 @@
 
 {#snippet changedCell(line: Line | ServiceLine)}
   <td class="col-changed">
-    {#if priceChanged(line)}
+    {#if line.price ? priceChanged(line) : shownPrice(line)?.priceChanged}
       <span class="status-text status-text-awaiting">Changed</span>
     {/if}
   </td>
 {/snippet}
 
-<!-- Unit price, Discount and Total of an item, labour, assembly or service line -->
+<!-- Unit price, Discount and Total of an item, labour, assembly or service
+     line; "—" on a new line until totals give its values -->
 {#snippet priceCells(line: Line | ServiceLine)}
+  {@const price = shownPrice(line)}
+  {@const priced = price && { quantity: line.quantity, price }}
   {#if locked}
-    <td class="col-price cell-money">{formatMoney(line.price.unitPrice)}</td>
+    <td class="col-price cell-money"
+      >{price ? formatMoney(price.unitPrice) : "—"}</td
+    >
   {:else}
     <td class="col-price">
       <div class="money-field">
         <span class="money-prefix">$</span>
         <input
           class="form-input price-input-sm"
-          aria-invalid={!priceValid(line.unitPrice)}
+          aria-invalid={!unitPriceValid(line)}
           type="number"
           min="0"
           step="0.01"
@@ -993,12 +1015,12 @@
       </div>
     </td>
   {/if}
-  <td class="cell-money">{discountText(lineDiscount(line))}</td>
+  <td class="cell-money">{priced ? discountText(lineDiscount(priced)) : "—"}</td>
   {#if showCost}
-    <td class="cell-money">{formatMoney(line.price.unitCost)}</td>
-    <td class="cell-money">{moneyText(lineMargin(line))}</td>
+    <td class="cell-money">{price ? formatMoney(price.unitCost) : "—"}</td>
+    <td class="cell-money">{priced ? moneyText(lineMargin(priced)) : "—"}</td>
   {/if}
-  <td class="cell-money">{formatMoney(lineTotal(line))}</td>
+  <td class="cell-money">{priced ? formatMoney(lineTotal(priced)) : "—"}</td>
 {/snippet}
 
 <section class="so-screen page-scroll">

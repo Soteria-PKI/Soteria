@@ -1,7 +1,7 @@
 // Prices of service order lines (SS-266): line discount, total and margin,
-// and their texts. Same rules as `service_order_prices.rs`.
+// and their texts. Same rules as `service_order_prices.rs`, which gives
+// values of each line (`OrderTotals.lines`).
 import { formatMoney } from "./services";
-import type { Discount } from "./types/Discount";
 import type { LinePrice } from "./types/LinePrice";
 import type { TaxTotal } from "./types/TaxTotal";
 
@@ -10,41 +10,12 @@ const PRICE_EPSILON = 0.005;
 
 const cents = (amount: number) => Math.round(amount * 100) / 100;
 
-/** Price, cost and discount fields of an item, labour or assembly. */
-export type PricedRecord = {
-  price: number | null;
-  cost: number | null;
-  discountId: number | null;
-};
-
 /**
- * Values a new line gets when it is saved: current price and cost of its
- * record (empty = 0) and its discount ("Percentage…" type = percent off).
+ * A line as page edits it: frozen values and price in its input. A new line
+ * has no frozen values (null) until Rust gives its current ones.
  */
-export function currentLinePrice(
-  record: PricedRecord,
-  discounts: Discount[],
-): LinePrice {
-  const discount = discounts.find((d) => d.id === record.discountId);
-  const amount = discount?.amount ?? null;
-  const percent = !!discount?.discountType
-    ?.trim()
-    .toLowerCase()
-    .startsWith("percent");
-  return {
-    unitPrice: record.price ?? 0,
-    unitCost: record.cost ?? 0,
-    discountAmount: percent ? null : amount,
-    discountPercent: percent ? amount : null,
-    priceChanged: false,
-    priceEstimated: false,
-  };
-}
-
-/** A line as page edits it: frozen values and price in its input. */
-export type PricedLine = {
-  quantity: number | null;
-  price: LinePrice;
+export type EditedLine = {
+  price: LinePrice | null;
   /** Unit price input; null while it is empty. */
   unitPrice: number | null;
 };
@@ -52,37 +23,43 @@ export type PricedLine = {
 export const priceValid = (unitPrice: number | null) =>
   unitPrice !== null && Number.isFinite(unitPrice) && unitPrice >= 0;
 
-/** Input holds another price than frozen one. */
-export const priceEdited = (line: PricedLine) =>
+/** Input holds another price than frozen one (any typed price on a new line). */
+export const priceEdited = (line: EditedLine) =>
   line.unitPrice !== null &&
-  Math.abs(line.unitPrice - line.price.unitPrice) >= PRICE_EPSILON;
+  (line.price === null ||
+    Math.abs(line.unitPrice - line.price.unitPrice) >= PRICE_EPSILON);
 
-/** "Changed" marker: price set by hand, saved or typed now. */
-export const priceChanged = (line: PricedLine) =>
-  line.price.priceChanged || priceEdited(line);
+/** "Changed" marker of a saved line: price set by hand, saved or typed now. */
+export const priceChanged = (line: EditedLine) =>
+  !!line.price?.priceChanged || priceEdited(line);
 
 /** `unitPrice` of save input: only a typed price, else frozen price stays. */
-export const unitPriceInput = (line: PricedLine) =>
+export const unitPriceInput = (line: EditedLine) =>
   priceEdited(line) ? (line.unitPrice ?? undefined) : undefined;
 
-const priceOf = (line: PricedLine) => line.unitPrice ?? line.price.unitPrice;
+/** Values of a line as Rust resolves them, and quantity on page. */
+export type PricedLine = {
+  quantity: number | null;
+  price: LinePrice;
+};
+
 const quantityOf = (line: PricedLine) => line.quantity ?? 0;
 
 /** Dollars off line: amount off each unit, else percent off line. */
 export function lineDiscount(line: PricedLine): number {
   const quantity = quantityOf(line);
-  const { discountAmount, discountPercent } = line.price;
+  const { unitPrice, discountAmount, discountPercent } = line.price;
   if (discountAmount !== null) return cents(discountAmount * quantity);
   if (discountPercent !== null)
-    return cents((priceOf(line) * quantity * discountPercent) / 100);
+    return cents((unitPrice * quantity * discountPercent) / 100);
   return 0;
 }
 
 /** Unit price × quantity − discount. */
 export const lineTotal = (line: PricedLine) =>
-  cents(priceOf(line) * quantityOf(line) - lineDiscount(line));
+  cents(line.price.unitPrice * quantityOf(line) - lineDiscount(line));
 
-export const lineCost = (line: PricedLine) =>
+const lineCost = (line: PricedLine) =>
   cents(line.price.unitCost * quantityOf(line));
 
 /** Line total − cost, in dollars. */

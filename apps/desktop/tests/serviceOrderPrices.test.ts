@@ -3,7 +3,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  currentLinePrice,
   discountText,
   discountsText,
   lineDiscount,
@@ -15,6 +14,7 @@ import {
   priceValid,
   taxLabel,
   unitPriceInput,
+  type EditedLine,
   type PricedLine,
 } from "../src/lib/serviceOrderPrices";
 import type { LinePrice } from "../src/lib/types/LinePrice";
@@ -29,11 +29,15 @@ const frozen = (values: Partial<LinePrice> = {}): LinePrice => ({
   ...values,
 });
 
-const line = (
-  quantity: number | null,
-  price: LinePrice,
-  unitPrice: number | null = price.unitPrice,
-): PricedLine => ({ quantity, price, unitPrice });
+const line = (quantity: number | null, price: LinePrice): PricedLine => ({
+  quantity,
+  price,
+});
+
+const edited = (
+  price: LinePrice | null,
+  unitPrice: number | null = price?.unitPrice ?? null,
+): EditedLine => ({ price, unitPrice });
 
 test("amount discount is taken off each unit", () => {
   const l = line(2, frozen({ discountAmount: 1 }));
@@ -53,18 +57,22 @@ test("percent discount is taken off line and rounded to cents", () => {
   assert.equal(lineMargin(l), 36.97);
 });
 
-test("typed price counts and marks line changed", () => {
-  const l = line(1, frozen(), 12.5);
-  assert.equal(lineTotal(l), 12.5);
+test("typed price is sent and marks line changed", () => {
+  const l = edited(frozen(), 12.5);
   assert.equal(priceChanged(l), true);
   assert.equal(unitPriceInput(l), 12.5);
 });
 
 test("same or empty price keeps frozen price", () => {
-  assert.equal(unitPriceInput(line(1, frozen(), 10.001)), undefined);
-  assert.equal(unitPriceInput(line(1, frozen(), null)), undefined);
-  assert.equal(priceChanged(line(1, frozen(), 10)), false);
-  assert.equal(priceChanged(line(1, frozen({ priceChanged: true }))), true);
+  assert.equal(unitPriceInput(edited(frozen(), 10.001)), undefined);
+  assert.equal(unitPriceInput(edited(frozen(), null)), undefined);
+  assert.equal(priceChanged(edited(frozen(), 10)), false);
+  assert.equal(priceChanged(edited(frozen({ priceChanged: true }))), true);
+});
+
+test("new line sends only a typed price", () => {
+  assert.equal(unitPriceInput(edited(null)), undefined);
+  assert.equal(unitPriceInput(edited(null, 7)), 7);
 });
 
 test("price must be a number of at least 0", () => {
@@ -76,31 +84,6 @@ test("price must be a number of at least 0", () => {
 
 test("empty quantity gives 0", () => {
   assert.equal(lineTotal(line(null, frozen())), 0);
-});
-
-test("current price uses discount type", () => {
-  const discounts = [
-    { id: 1, discountType: "Percentage", amount: 15 },
-    { id: 2, discountType: "Fixed", amount: 2 },
-  ];
-  const record = { price: 20, cost: null, discountId: 1 };
-  assert.deepEqual(
-    currentLinePrice(record, discounts),
-    frozen({
-      unitPrice: 20,
-      unitCost: 0,
-      discountPercent: 15,
-    }),
-  );
-  assert.equal(
-    currentLinePrice({ ...record, discountId: 2 }, discounts).discountAmount,
-    2,
-  );
-  assert.equal(
-    currentLinePrice({ price: null, cost: 3, discountId: 9 }, discounts)
-      .unitPrice,
-    0,
-  );
 });
 
 test("texts use true minus sign, em dash and spaced percent", () => {

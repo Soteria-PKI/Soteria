@@ -8,7 +8,9 @@ Time: about 45 minutes the first time (the app build is long), 10 minutes after 
 
 The presenter flow is in [demo-script.md](demo-script.md).
 
-> **Test status.** The team tested the Linux steps on NixOS. **Not tested on Windows/macOS on 2026-12-14.** The Windows and macOS commands come from the tool documentation. If a step fails on your system, write down the error and tell the team.
+> **Test status.** The Linux steps were tested on NixOS on 2026-12-14, on a clean clone of `dev`. **Not tested on Windows/macOS on 2026-12-14.** The Windows and macOS commands come from the tool documentation. If a step fails on your system, write down the error and tell the team.
+>
+> **Why no moon commands.** This guide starts each part with its own command (`cargo run`, `deno task dev`, `deno task tauri build`). The `moon run` tasks do the same, but at their first run moon downloads Rust 1.100.1 and more tools. This takes time, needs the network, and fails on NixOS.
 
 ## How to read this guide
 
@@ -27,7 +29,7 @@ Install:
 | Tool | Use | Check |
 | --- | --- | --- |
 | [Git](https://git-scm.com) | Get the code | `git --version` |
-| [moon](https://moonrepo.dev/docs/install) | Run project tasks | `moon --version` |
+| [moon](https://moonrepo.dev/docs/install) (optional) | Project tasks; this guide does not need it | `moon --version` |
 | [Deno](https://deno.com) | Desktop and web frontends | `deno --version` |
 | [Rust](https://rustup.rs) (rustup) | Desktop and web backends | `cargo --version` |
 | [Docker](https://docs.docker.com/get-docker/) with Compose | Web database (Postgres) | `docker compose version` |
@@ -86,7 +88,7 @@ Make a random key for `DESKTOP_API_KEY`:
 ### Linux and macOS
 
 ```bash
-openssl rand -hex 24
+od -An -N24 -tx1 /dev/urandom | tr -d ' \n'
 ```
 
 ### Windows (PowerShell)
@@ -137,8 +139,11 @@ docker compose exec db pg_isready
 Open a new terminal at the root of the repository:
 
 ```bash
-moon run web-backend:dev
+cd apps/web/backend
+cargo run
 ```
+
+On NixOS, use `nix-shell -p pkg-config openssl --run "cargo run"` in place of `cargo run` (tested on 2026-12-14). Steps 6 and 8 use the same kind of shell.
 
 It applies the database migrations when it starts, then prints `listening on port 3000`. Keep this terminal open.
 
@@ -167,7 +172,8 @@ curl.exe -s -o NUL -w '%{http_code}\n' -H 'X-Api-Key: wrong' http://localhost:30
 At the root of the repository (the tool asks for the password 2 times):
 
 ```bash
-moon run web-backend:create-admin -- admin
+cd apps/web/backend
+cargo run --bin create_admin -- admin
 ```
 
 **Check:** the tool ends without an error. You log in with this account in step 7.
@@ -177,7 +183,9 @@ moon run web-backend:create-admin -- admin
 Open a new terminal at the root of the repository:
 
 ```bash
-moon run web-frontend:dev
+cd apps/web/frontend
+deno install
+deno task dev
 ```
 
 It prints the local address, normally `http://localhost:5173/`. Keep this terminal open.
@@ -198,11 +206,10 @@ At the root of the repository:
 ```bash
 cd apps/desktop
 deno install
-cd ../..
-moon run desktop:build-app
+deno task tauri build
 ```
 
-The task runs `deno task tauri build` in `apps/desktop`. The first build can take 10 minutes or more.
+The first build can take 10 minutes or more.
 
 The build writes the program to `target/release/` and the installers to `target/release/bundle/`, at the root of the repository. Check the exact file names in the folder. The names contain the version, for example `0.1.0`.
 
@@ -219,7 +226,7 @@ If the build makes the program but one installer fails, you can use the program 
 On NixOS, run the build in a shell with the Tauri libraries (tested on 2026-12-14):
 
 ```bash
-nix-shell -p pkg-config gtk3 webkitgtk_4_1 libsoup_3 openssl glib cairo pango gdk-pixbuf atk --run "moon run desktop:build-app"
+nix-shell -p pkg-config gtk3 webkitgtk_4_1 libsoup_3 openssl glib cairo pango gdk-pixbuf atk --run "cd apps/desktop && deno task tauri build"
 ```
 
 ## 9. Start the built app with a fresh database
@@ -397,7 +404,7 @@ The test data has appointments on the demo day (2026-12-15). Three purchase orde
 
 - **A new price or service does not show on the web:** reload the booking page.
 - **Error Banner on Appointments:** click **Try again**.
-- **"Try again" does not help:** stop the web backend with Ctrl+C. Start it again with `moon run web-backend:dev`. Then click **Try again**.
+- **"Try again" does not help:** stop the web backend with Ctrl+C. Start it again with `cargo run` in `apps/web/backend`. Then click **Try again**.
 - **The built app does not start or stops:** in `apps/desktop`, start the development mode with `deno task tauri dev`. It uses the same database.
 
 ## 15. After the demo

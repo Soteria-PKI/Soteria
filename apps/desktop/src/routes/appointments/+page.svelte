@@ -7,22 +7,26 @@
   import Banner from "$lib/components/Banner.svelte";
   import Dialog from "$lib/components/Dialog.svelte";
   import Icon from "$lib/components/Icon.svelte";
+  import WebConnectionDialog from "$lib/components/WebConnectionDialog.svelte";
   import {
     addDays,
     appointmentNumber,
     byDateTime,
     dayLabel,
+    lastSyncLabel,
     monthLabel,
     orderHref,
     parseIso,
     toIso,
     viewFromQuery,
+    webErrorText,
     weekLabel,
     type AppointmentsView,
   } from "$lib/appointments";
   import { fuzzyFilter } from "$lib/fuzzy";
   import { rowClick, rowKey } from "$lib/rowLink";
   import type { AppointmentRow } from "$lib/types/AppointmentRow";
+  import type { WebSyncStatus } from "$lib/types/WebSyncStatus";
   import MonthView from "./MonthView.svelte";
   import WeekView from "./WeekView.svelte";
 
@@ -69,14 +73,54 @@
     const back = viewFromQuery(page.url.searchParams);
     if (back.view) view = back.view;
     if (back.date) anchor = back.date;
+    await readAppointments();
+    await sync();
+  });
+
+  async function readAppointments() {
     try {
       rows = await invoke<AppointmentRow[]>("read_appointments");
+      loadError = null;
     } catch (e) {
       loadError = String(e);
     } finally {
       loading = false;
     }
-  });
+  }
+
+  // Web sync (SS-275, Q48): on page open, Refresh, Try again and after Save
+  // of Web connection. sync_web fails only on local database problems; a web
+  // failure comes back in lastError.
+  let syncStatus = $state<WebSyncStatus | null>(null);
+  let syncing = $state(false);
+  let syncError = $state<string | null>(null);
+  let connectionOpen = $state(false);
+
+  const webBanner = $derived(
+    syncStatus === null
+      ? null
+      : !syncStatus.setUp
+        ? "not-set-up"
+        : syncStatus.lastError
+          ? "error"
+          : null,
+  );
+
+  async function sync() {
+    if (syncing) return;
+    syncing = true;
+    syncError = null;
+    try {
+      syncStatus = await invoke<WebSyncStatus>("read_web_sync_status");
+      if (!syncStatus.setUp) return;
+      syncStatus = await invoke<WebSyncStatus>("sync_web");
+      await readAppointments();
+    } catch (e) {
+      syncError = String(e);
+    } finally {
+      syncing = false;
+    }
+  }
 
   const filters: { label: string; value: Filter }[] = [
     { label: "Upcoming", value: "upcoming" },
@@ -291,9 +335,26 @@
         {/each}
       </div>
     {/if}
+
+    <div class="web-sync">
+      <span class="sync-status"
+        >{lastSyncLabel(syncStatus?.lastSync ?? null, today)}</span
+      >
+      <button
+        type="button"
+        class="btn btn-secondary btn-sm"
+        disabled={syncing || syncStatus?.setUp === false}
+        onclick={sync}>Refresh</button
+      >
+      <button
+        type="button"
+        class="btn btn-secondary btn-sm"
+        onclick={() => (connectionOpen = true)}>Web connection…</button
+      >
+    </div>
   </div>
 
-  {#if (loadErrorOnTop && loadError) || deleteError}
+  {#if (loadErrorOnTop && loadError) || deleteError || syncError || webBanner}
     <div
       class={[
         "appointments-messages",
@@ -302,6 +363,19 @@
     >
       {#if loadErrorOnTop && loadError}{@render errorBanner(loadError)}{/if}
       {#if deleteError}{@render errorBanner(deleteError)}{/if}
+      {#if syncError}{@render errorBanner(syncError)}{/if}
+      {#if webBanner === "not-set-up"}
+        <Banner
+          tone="info"
+          actionLabel="Set up…"
+          onaction={() => (connectionOpen = true)}
+          ><p>The web portal is not set up.</p></Banner
+        >
+      {:else if webBanner === "error" && syncStatus?.lastError}
+        <Banner tone="error" actionLabel="Try again" onaction={sync}
+          ><p>{webErrorText(syncStatus.lastError)}</p></Banner
+        >
+      {/if}
     </div>
   {/if}
 
@@ -426,6 +500,17 @@
   </Dialog>
 {/if}
 
+<!-- Mounted per open, so it reads saved settings each time -->
+{#if connectionOpen}
+  <WebConnectionDialog
+    onsaved={() => {
+      connectionOpen = false;
+      sync();
+    }}
+    oncancel={() => (connectionOpen = false)}
+  />
+{/if}
+
 <style>
   /* List page preset: toolbar on top, table or calendar at full width. */
   .appointments-screen {
@@ -499,6 +584,18 @@
     display: flex;
     flex-direction: column;
     background: var(--surface-main);
+  }
+
+  /* Sync status and actions at right end of toolbar, in list and calendar */
+  .web-sync {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    margin-left: auto;
+  }
+  .sync-status {
+    font-size: var(--text-xs);
+    color: var(--text-muted);
   }
 
   .delete-warning {

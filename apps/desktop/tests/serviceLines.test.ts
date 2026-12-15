@@ -118,3 +118,28 @@ test("picked line equals same line after reload", () => {
     JSON.stringify(stored),
   );
 });
+
+test("lines of archived records say so; others are active", () => {
+  const lines = toEditLines({
+    ...service,
+    labours: [
+      { labour: { ...labour(1, 95, 90), archived: true }, quantity: 1 },
+    ],
+    items: [{ item: item(1, null), quantity: 2 }],
+    assemblies: [
+      {
+        assembly: { ...assembly(2, 50), archived: true },
+        quantity: 1,
+        effectivePrice: 50,
+      },
+    ],
+  });
+  assert.deepEqual(
+    lines.map((l) => [l.kind, l.archived]),
+    [
+      ["labour", true],
+      ["item", false],
+      ["assembly", true],
+    ],
+  );
+});

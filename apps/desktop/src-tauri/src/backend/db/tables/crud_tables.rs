@@ -108,7 +108,8 @@ pub use no_delete::{Assembly, Item, ItemBox, Labour, Vendor};
 /// registers no `delete_` command for them (SS-259, SS-258, SS-262). Other rows
 /// link to them (order and service lines, vendor links, box contents, assembly
 /// lines, tags), so a plain delete fails with a foreign key error, or leaves
-/// lines behind on a connection without foreign keys. Removal is a later story.
+/// lines behind on a connection without foreign keys. `archive.rs` archives,
+/// restores, and deletes unused ones (SS-264).
 pub mod no_delete {
   // The macro also makes a delete command. No code uses it.
   #![allow(dead_code)]
@@ -128,6 +129,12 @@ pub mod no_delete {
       pub(crate) quantity: Option<i64>,
       /// Low-stock threshold; empty = none.
       pub(crate) low_stock_at: Option<i64>,
+      /// Archived (SS-264, `archive.rs`). Reads always give it. Create always
+      /// makes an active record; generic `update` keeps stored value, and
+      /// `update_` command refuses an archived record.
+      #[serde(default)]
+      #[ts(as = "Option<bool>", optional)]
+      pub(crate) archived: bool,
     }
 
     pub struct Item {
@@ -140,6 +147,12 @@ pub mod no_delete {
       pub(crate) tax_class_id: Option<i64>,
       /// Low-stock threshold; empty = none.
       pub(crate) low_stock_at: Option<i64>,
+      /// Archived (SS-264, `archive.rs`). Reads always give it. Create always
+      /// makes an active record; generic `update` keeps stored value, and
+      /// `update_` command refuses an archived record.
+      #[serde(default)]
+      #[ts(as = "Option<bool>", optional)]
+      pub(crate) archived: bool,
     }
 
     pub struct ItemBox {
@@ -154,6 +167,12 @@ pub mod no_delete {
       pub(crate) tax_class_id: Option<i64>,
       /// Low-stock threshold; empty = none.
       pub(crate) low_stock_at: Option<i64>,
+      /// Archived (SS-264, `archive.rs`). Reads always give it. Create always
+      /// makes an active record; generic `update` keeps stored value, and
+      /// `update_` command refuses an archived record.
+      #[serde(default)]
+      #[ts(as = "Option<bool>", optional)]
+      pub(crate) archived: bool,
     }
 
     pub struct Labour {
@@ -164,6 +183,12 @@ pub mod no_delete {
       pub(crate) duration: Option<i64>,
       pub(crate) discount_id: Option<i64>,
       pub(crate) tax_class_id: Option<i64>,
+      /// Archived (SS-264, `archive.rs`). Reads always give it. Create always
+      /// makes an active record; generic `update` keeps stored value, and
+      /// `update_` command refuses an archived record.
+      #[serde(default)]
+      #[ts(as = "Option<bool>", optional)]
+      pub(crate) archived: bool,
     }
 
     pub struct Vendor {

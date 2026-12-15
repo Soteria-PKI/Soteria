@@ -49,6 +49,8 @@
     id: number;
     name: string;
     sku: string | null;
+    /** Record is archived (SS-264): line shows "Archived" and keeps working. */
+    archived: boolean;
     quantity: number | null; // also null while the quantity input is empty
   };
 
@@ -103,6 +105,7 @@
       id: item.id,
       name: item.name,
       sku: item.sku,
+      archived: item.archived ?? false,
       quantity,
     })),
     ...c.labours.map(({ labour, quantity }) => ({
@@ -110,6 +113,7 @@
       id: labour.id,
       name: labour.name,
       sku: labour.sku,
+      archived: labour.archived ?? false,
       quantity,
     })),
     ...c.assemblies.map(({ assembly, quantity }) => ({
@@ -117,6 +121,7 @@
       id: assembly.id,
       name: assembly.name,
       sku: assembly.sku,
+      archived: assembly.archived ?? false,
       quantity,
     })),
   ];
@@ -258,9 +263,9 @@
   // Dropdown options.
   $effect(() => {
     Promise.all([
-      invoke<Item[]>("read_item"),
-      invoke<Labour[]>("read_labour"),
-      invoke<Assembly[]>("read_assembly"),
+      invoke<Item[]>("read_active_item"),
+      invoke<Labour[]>("read_active_labour"),
+      invoke<Assembly[]>("read_active_assembly"),
       invoke<Employee[]>("read_employee"),
       invoke<Customer[]>("read_customer"),
       loadSoStatuses(),
@@ -379,6 +384,7 @@
       id,
       name: source.name,
       sku: source.sku,
+      archived: false,
       quantity: newLineQuantity,
     };
     enqueue([{ line, cause: { kind: "add" } }]);
@@ -914,7 +920,14 @@
                     <td class="cell-sub-text">{KIND_LABEL[line.kind]}</td>
                     <td>
                       <span class="line-name">
-                        <span class="cell-primary-text">{line.name}</span>
+                        <span class="line-title">
+                          <span class="cell-primary-text">{line.name}</span>
+                          {#if line.archived}
+                            <span class="status-text status-text-awaiting"
+                              >Archived</span
+                            >
+                          {/if}
+                        </span>
                         {#if lineNeedsReorder(line, neededKeys, kitParts)}
                           <span class="status-text status-text-awaiting"
                             >Reorder</span
@@ -1145,6 +1158,12 @@
   }
   .line-name .status-text {
     flex-shrink: 0;
+  }
+  /* Name, then "Archived" (SS-264) */
+  .line-title {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-8);
   }
 
   /* Shortage dialog body */

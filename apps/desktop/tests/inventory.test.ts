@@ -255,6 +255,31 @@ test('"Low stock only" with a search keeps rows that match both', () => {
   );
 });
 
+test('archived rows show only with "Show archived", and tab counts follow', () => {
+  const rows = ROWS.map((r) =>
+    r.key === "item-1" || r.key === "assembly-1" ? { ...r, archived: true } : r,
+  );
+  assert.equal(toRow("item", { ...ROWS[0], archived: true }).archived, true);
+  assert.equal(ROWS[0].archived, false);
+  const hidden = matchingRows(rows, "brake", false);
+  assert.deepEqual(
+    countByTab(hidden),
+    new Map([
+      ["all", 5],
+      ["item", 2],
+      ["box", 1],
+      ["assembly", 0],
+      ["labour", 2],
+    ]),
+  );
+  const shown = matchingRows(rows, "brake", false, [], true);
+  assert.equal(shown.length, 7);
+  assert.deepEqual(
+    shown.filter((r) => r.archived).map((r) => r.name),
+    ["Ceramic Brake Pad Set", "Front Brake Kit"],
+  );
+});
+
 const VALID: Record<InventoryType, Partial<InventoryForm>> = {
   item: { name: "Pad", sku: "P-1" },
   box: { name: "Pads", sku: "B-1", containedItemId: 1, containedQuantity: 4 },

@@ -312,6 +312,7 @@
     header,
     stockActions,
     stockHelp = null,
+    readOnly = false,
   }: {
     /** Type whose fields show. */
     type: InventoryType;
@@ -326,6 +327,7 @@
     selfItemId?: number | null;
     /** Assembly Contents read-only (see LINES_HELD, KITS_IN_STOCK). */
     linesLocked?: boolean;
+    /** All items, archived ones too; pickers offer active ones only. */
     items: Item[];
     /** Vendors of Vendors card. */
     vendors?: Vendor[];
@@ -350,9 +352,12 @@
     stockActions?: Snippet;
     /** Help text under stockActions. */
     stockHelp?: string | null;
+    /** Every field disabled, no add line (archived record, SS-264). */
+    readOnly?: boolean;
   } = $props();
 
   const withPanel = $derived(type === "assembly");
+  const locked = $derived(linesLocked || readOnly);
   const fields = $derived(FORM_FIELDS[type]);
   const has = (field: FormField) =>
     fields.required.includes(field) || fields.optional.includes(field);
@@ -423,13 +428,25 @@
       hint: `${t.amount}%`,
     })),
   ]);
-  const otherItems = $derived(items.filter((i) => i.id !== selfItemId));
+  // Pickers offer active items only (SS-264); a box keeps its archived item.
+  const archivedIds = $derived(
+    new Set(items.filter((i) => i.archived).map((i) => i.id)),
+  );
+  const otherItems = $derived(
+    items.filter((i) => i.id !== selfItemId && !i.archived),
+  );
   const boxItemOptions = $derived<SelectOption[]>(
-    otherItems.map((i) => ({
-      value: i.id,
-      label: i.name,
-      hint: i.sku ?? undefined,
-    })),
+    items
+      .filter(
+        (i) =>
+          i.id !== selfItemId &&
+          (!i.archived || i.id === values.containedItemId),
+      )
+      .map((i) => ({
+        value: i.id,
+        label: i.name,
+        hint: i.archived ? "Archived" : (i.sku ?? undefined),
+      })),
   );
 
   // Assembly Contents table: add line at top (user rule).
@@ -559,7 +576,8 @@
 >
   <div class="inv-top">{@render header()}</div>
 
-  <div class="inv-main">
+  <!-- A disabled fieldset makes every input in it read-only at once. -->
+  <fieldset class="inv-main" disabled={readOnly}>
     <section class="card card-pad-md">
       <h2 class="card-title">Details</h2>
       <div class="form-row">
@@ -618,6 +636,7 @@
             bind:query={tagQuery}
             allowNew
             placeholder="Add a tag…"
+            disabled={readOnly}
           />
         </div>
       </div>
@@ -716,7 +735,7 @@
             </tr>
           </thead>
           <tbody>
-            {#if !linesLocked}
+            {#if !locked}
               <tr class="add-row">
                 <td colspan="2">
                   <Combobox
@@ -758,10 +777,19 @@
             {/if}
             {#each values.lines as line (line.itemId)}
               <tr>
-                <td><span class="cell-primary-text">{line.name}</span></td>
+                <td>
+                  <span class="line-name">
+                    <span class="cell-primary-text">{line.name}</span>
+                    {#if archivedIds.has(line.itemId)}
+                      <span class="status-text status-text-awaiting"
+                        >Archived</span
+                      >
+                    {/if}
+                  </span>
+                </td>
                 <td class="col-sku cell-sub-text">{line.sku?.trim() || "—"}</td>
                 <td class="col-qty">
-                  {#if linesLocked}
+                  {#if locked}
                     {line.quantity}
                   {:else}
                     <input
@@ -782,7 +810,7 @@
                   {formatMoney((line.price ?? 0) * (num(line.quantity) ?? 0))}
                 </td>
                 <td class="col-action">
-                  {#if !linesLocked}
+                  {#if !locked}
                     <button
                       type="button"
                       class="icon-btn icon-btn-ghost icon-btn-xs"
@@ -803,7 +831,7 @@
         </table>
       </div>
     {/if}
-  </div>
+  </fieldset>
 
   {#if withPanel}
     <aside class="card card-pad-lg price-panel">
@@ -836,6 +864,7 @@
             min="0"
             step="0.01"
             placeholder="Use calculated price"
+            disabled={readOnly}
             aria-invalid={!!errorOf("price")}
             data-number="price"
             bind:value={values.price}
@@ -855,6 +884,13 @@
 </div>
 
 <style>
+  /* Line name, then "Archived" (SS-264), as service lines */
+  .line-name {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-8);
+  }
+
   /* Page shell detail at full page width, as list pages; detail-with-panel
      for assembly, as service detail. Page gives scroll container and page
      background. */
@@ -887,6 +923,12 @@
   }
   .with-panel .inv-main {
     grid-area: main;
+  }
+  /* Fieldset only groups inputs; it has no look of its own. */
+  fieldset.inv-main {
+    margin: 0;
+    padding: 0;
+    border: 0;
   }
   /* Contents beside panel: 6 fixed columns (632) + name of md column width
      (160): sidebar 240 + gutters 32 + scrollbar 12 + 792 + gap 16 + panel

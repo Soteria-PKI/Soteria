@@ -1246,6 +1246,38 @@
               </dl>
             </div>
 
+            <div class="card card-pad-md">
+              <dl>
+                <dt>
+                  <label class="input-label" for="so-notes-internal">
+                    Internal notes
+                  </label>
+                </dt>
+                <dd>
+                  <input
+                    id="so-notes-internal"
+                    class="form-input"
+                    placeholder="Only internal"
+                    bind:value={draft.notesInternal}
+                  />
+                </dd>
+
+                <dt>
+                  <label class="input-label" for="so-notes-receipt">
+                    Receipt notes
+                  </label>
+                </dt>
+                <dd>
+                  <input
+                    id="so-notes-receipt"
+                    class="form-input"
+                    placeholder="Appears on receipts"
+                    bind:value={draft.notesReceipt}
+                  />
+                </dd>
+              </dl>
+            </div>
+
             <!-- Contents table has its own card look; add line sits on top, so
                  large orders need no scrolling to add a line. -->
             <div class="contents-card">
@@ -1473,38 +1505,6 @@
                 </tbody>
               </table>
             </div>
-
-            <div class="card card-pad-md">
-              <dl>
-                <dt>
-                  <label class="input-label" for="so-notes-internal">
-                    Internal notes
-                  </label>
-                </dt>
-                <dd>
-                  <input
-                    id="so-notes-internal"
-                    class="form-input"
-                    placeholder="Only internal"
-                    bind:value={draft.notesInternal}
-                  />
-                </dd>
-
-                <dt>
-                  <label class="input-label" for="so-notes-receipt">
-                    Receipt notes
-                  </label>
-                </dt>
-                <dd>
-                  <input
-                    id="so-notes-receipt"
-                    class="form-input"
-                    placeholder="Appears on receipts"
-                    bind:value={draft.notesReceipt}
-                  />
-                </dd>
-              </dl>
-            </div>
           </fieldset>
         </form>
 
@@ -1668,7 +1668,7 @@
   }
   /* Main column needs 824 for 2 form columns (see dl below): sidebar 240 +
      gutters 32 + scrollbar 12 + 824 + gap 24 + panel 280 = 1412. Narrower
-     window: Totals card goes under Notes, right-aligned. */
+     window: Totals card goes under Contents, right-aligned. */
   @media (max-width: 1411px) {
     .so-body {
       grid-template-columns: minmax(0, 1fr);

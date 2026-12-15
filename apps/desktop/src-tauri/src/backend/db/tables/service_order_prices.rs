@@ -209,11 +209,13 @@ pub(crate) fn order_totals(connection: &Connection, lines: &[ResolvedLine]) -> R
   for line in lines {
     let quantity = line.quantity as f64;
     let line_total = line.price.unit_price * quantity;
+    // A discount never takes a line below 0.
     let discount = match (line.price.discount_amount, line.price.discount_percent) {
       (Some(amount), _) => amount * quantity,
       (None, Some(percent)) => line_total * percent / 100.0,
       (None, None) => 0.0,
-    };
+    }
+    .min(line_total);
     subtotal += line_total;
     discounts += discount;
     cost += line.price.unit_cost * quantity;
@@ -399,6 +401,40 @@ mod tests {
     assert_eq!(totals.total, 119.98);
     assert_eq!((totals.total_cost, totals.margin), (44.0, 67.0));
     assert_eq!(totals.margin_percent, Some(67.0 / 111.0 * 100.0));
+  }
+
+  #[test]
+  fn discount_is_capped_at_line_total() {
+    let connection = taxed();
+    let lines = [
+      // $25 off a $10 item: 20 off, line at 0, no tax.
+      line(
+        "item",
+        900,
+        2,
+        LinePrice {
+          discount_amount: Some(25.0),
+          ..priced(10.0)
+        },
+      ),
+      // 150 % off: 30 off.
+      line(
+        "labour",
+        900,
+        1,
+        LinePrice {
+          discount_percent: Some(150.0),
+          ..priced(30.0)
+        },
+      ),
+      line("item", 901, 1, priced(5.0)),
+    ];
+    let totals = order_totals(&connection, &lines).unwrap();
+    assert_eq!((totals.subtotal, totals.discounts), (55.0, 50.0));
+    // 5 × 9.975 % = 0.49875; GST line at 0 gives 0, never below.
+    assert_eq!(tax(&totals), [(900, 0.0), (901, 0.5)]);
+    assert_eq!(totals.total, 5.5);
+    assert_eq!(totals.margin_percent, Some(100.0));
   }
 
   #[test]

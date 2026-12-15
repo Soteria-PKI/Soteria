@@ -22,10 +22,10 @@ Time: one feature takes about 45 seconds to say, so a part of 2 features takes a
 ## Part 1: Service orders
 
 **Stock and assemblies on service orders**: an order "En cours" or "Fini" takes items for its item lines and built assemblies for its assembly lines.
-- **Difficulty:** When an order goes back to "En attente", it must give back exactly what it took.
-- **Why it is hard:** A recipe can change while an order holds stock, so the app must know what each line really took.
-- **Before:** `held_stock` read the current recipe in `junc_assembly_item` at each change. A recipe change gave back other items than the order took.
-- **Now:** An assembly line takes built assemblies from `assembly.quantity` and never reads the recipe. `move_stock` moves only the difference between before and after (SS-258).
+- **Difficulty:** When an order goes back to "En attente", it must give back exactly what it took from the inventory.
+- **Why it is hard:** An assembly's recipe can change while an order holds stock, so the app can't just use an assembly's recipe as a refence. It must use the concrete items that make up an assembly, at the time it's inserted into the SO. 
+- **Before:** `held_stock` read the current recipe in `junc_assembly_item` at each change. A recipe change returned different items to the inventory than the order took.
+- **Now:** An assembly line takes built assemblies from `assembly.quantity` and never reads the recipe. `move_stock` moves only the difference between before and after.
 
 **Frozen prices, totals and taxes**: each order line keeps its price, and a card shows the subtotal, the discounts, each tax and the total.
 - **Difficulty:** An old quote must keep its prices when prices change. A service line has parts with different tax classes.

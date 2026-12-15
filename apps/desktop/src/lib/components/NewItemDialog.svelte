@@ -183,7 +183,22 @@
       busy = false;
     }
   }
+
+  // Enter in a field creates; Select (a button) keeps its own Enter.
+  function submitOnEnter(e: KeyboardEvent) {
+    if (
+      e.key !== "Enter" ||
+      !(e.target instanceof HTMLInputElement) ||
+      !body?.contains(e.target)
+    )
+      return;
+    e.preventDefault();
+    recheck();
+    create();
+  }
 </script>
+
+<svelte:window onkeydown={submitOnEnter} />
 
 {#snippet error(field: FormField)}
   {@const text = errorOf(field)}

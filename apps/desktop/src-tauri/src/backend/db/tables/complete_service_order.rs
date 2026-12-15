@@ -38,8 +38,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use ts_rs::TS;
 
 /// Ids of the rows in `so_status` (created by the schema). "En attente" is the
-/// default and holds no stock, so only the tests name it.
-#[allow(dead_code)]
+/// default and holds no stock.
 pub(crate) const STATUS_WAITING: i64 = 1;
 pub(crate) const STATUS_IN_PROGRESS: i64 = 2;
 pub(crate) const STATUS_FINISHED: i64 = 3;
@@ -319,6 +318,83 @@ fn delete(connection: &Connection, id: i64) -> Result<(), Error> {
     &format!("DELETE FROM {} WHERE id = ?1", ServiceOrder::TABLE),
     (id,),
   )?;
+  Ok(())
+}
+
+/// Copies current prices again to each line of order `id` (SS-266, "Reset
+/// prices"), in one transaction. Only while order is "En attente".
+#[tauri::command]
+pub(crate) fn reset_service_order_prices(id: i64) -> Result<(), String> {
+  run(|transaction| reset_prices(transaction, id))
+}
+
+/// Item, labour and assembly lines get current values of their record. A
+/// service line moves to newest published version of its service (or stays
+/// on its version when service is not published) and gets its price. Lines
+/// that move to same version become one line, with their quantities added.
+/// Quantities stay; "changed" and "estimated" are cleared. An "En attente"
+/// order holds no stock, so no stock moves.
+fn reset_prices(connection: &Connection, id: i64) -> Result<(), Error> {
+  let order = read_order(connection, id)?.ok_or(Error::QueryReturnedNoRows)?;
+  if order.status_id != STATUS_WAITING {
+    return Err(Error::ToSqlConversionFailure(
+      "Prices can be reset only while the service order is En attente".into(),
+    ));
+  }
+
+  let mut services: BTreeMap<i64, i64> = BTreeMap::new();
+  for (&(table, target), &(quantity, _)) in &stored_lines(connection, id)? {
+    if table == "service" {
+      let version = newest_published_version(connection, target)?.unwrap_or(target);
+      let total = services.entry(version).or_default();
+      *total = total.checked_add(quantity).ok_or_else(too_large)?;
+      continue;
+    }
+    let price = current_price(connection, table, target)?;
+    connection.execute(
+      &format!(
+        "UPDATE junc_service_order_{table} SET unit_price = ?1, unit_cost = ?2,
+           discount_amount = ?3, discount_percent = ?4, price_changed = 0,
+           price_estimated = 0
+         WHERE service_order_id = ?5 AND {table}_id = ?6"
+      ),
+      (
+        price.unit_price,
+        price.unit_cost,
+        price.discount_amount,
+        price.discount_percent,
+        id,
+        target,
+      ),
+    )?;
+  }
+
+  connection.execute(
+    "DELETE FROM junc_service_order_service WHERE service_order_id = ?1",
+    (id,),
+  )?;
+  for (version, quantity) in services {
+    if quantity > MAX_QUANTITY {
+      return Err(Error::ToSqlConversionFailure(
+        format!("The quantity of service {version} must be {MAX_QUANTITY} or less").into(),
+      ));
+    }
+    let price = version_price(connection, version)?;
+    connection.execute(
+      "INSERT INTO junc_service_order_service (service_order_id, service_id, quantity,
+         unit_price, unit_cost, discount_amount, discount_percent)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+      (
+        id,
+        version,
+        quantity,
+        price.unit_price,
+        price.unit_cost,
+        price.discount_amount,
+        price.discount_percent,
+      ),
+    )?;
+  }
   Ok(())
 }
 
@@ -1795,6 +1871,135 @@ mod tests {
         price.discount_percent
       ),
       (150.0, 50.0, None, None)
+    );
+  }
+
+  // ---- Reset prices (SS-266) ----
+
+  #[test]
+  fn reset_gives_current_prices_and_clears_flags() {
+    let connection = seeded();
+    connection
+      .execute_batch(
+        "UPDATE item SET price = 50.0, cost = 20.0 WHERE id = 1;
+         UPDATE labour SET price = 70.0, cost = 30.0 WHERE id = 1;
+         UPDATE junc_service_order_item SET unit_price = 5.0, price_estimated = 1;
+         UPDATE junc_service_order_labour SET price_changed = 1;",
+      )
+      .unwrap();
+    reset_prices(&connection, 1).unwrap();
+
+    let order = read(&connection, 1);
+    let item = &order.items[0];
+    assert_eq!(item.quantity, 2);
+    assert_eq!(
+      (
+        item.price.unit_price,
+        item.price.unit_cost,
+        item.price.price_changed,
+        item.price.price_estimated
+      ),
+      (50.0, 20.0, false, false)
+    );
+    let labour = order.labours[0].price;
+    assert_eq!(
+      (labour.unit_price, labour.unit_cost, labour.price_changed),
+      (70.0, 30.0, false)
+    );
+    assert_eq!(
+      order.assemblies[0].price,
+      current_price(&connection, "assembly", 1).unwrap()
+    );
+    // "En attente" holds no stock: nothing moves.
+    assert_eq!(all_stock(&connection), (10, 1, 2));
+  }
+
+  #[test]
+  fn reset_is_refused_unless_en_attente() {
+    let connection = seeded();
+    for status in [STATUS_IN_PROGRESS, STATUS_ARCHIVED, STATUS_FINISHED] {
+      change_status(&connection, 1, status).unwrap();
+      let error = reset_prices(&connection, 1).unwrap_err().to_string();
+      assert!(error.contains("En attente"), "{error}");
+    }
+    assert!(reset_prices(&connection, 9).is_err());
+  }
+
+  #[test]
+  fn reset_replaces_hand_price() {
+    let connection = seeded();
+    connection
+      .execute("UPDATE item SET price = 50.0, cost = 20.0 WHERE id = 2", ())
+      .unwrap();
+    let priced = ServiceOrderLineInput {
+      id: 2,
+      quantity: 4,
+      unit_price: Some(45.0),
+    };
+    save(&connection, vec![priced], vec![]);
+    assert!(item_price(&connection, 2).price_changed);
+
+    reset_prices(&connection, 1).unwrap();
+    let price = item_price(&connection, 2);
+    assert_eq!(
+      (price.unit_price, price.unit_cost, price.price_changed),
+      (50.0, 20.0, false)
+    );
+    assert_eq!(read(&connection, 1).items[0].quantity, 4);
+  }
+
+  /// Line on version 2 moves to newest version 3, where a line already is:
+  /// one line remains, with both quantities.
+  #[test]
+  fn reset_moves_service_line_to_newest_version() {
+    let connection = with_service();
+    connection
+      .execute_batch(
+        "INSERT INTO service (id, name, status_id, price, version_of, version_number)
+           VALUES (3, 'Brake job', 4, 200.0, 1, 2);
+         INSERT INTO junc_service_labour (service_id, labour_id, quantity, unit_price)
+           VALUES (3, 1, 2, 80.0);",
+      )
+      .unwrap();
+    save_services(&connection, Some(vec![line(2, 2), line(3, 1)]));
+    connection
+      .execute(
+        "UPDATE junc_service_order_service SET unit_price = 1.0, price_changed = 1",
+        (),
+      )
+      .unwrap();
+
+    reset_prices(&connection, 1).unwrap();
+    let services = read(&connection, 1).services.unwrap();
+    assert_eq!(services.len(), 1);
+    let service = &services[0];
+    assert_eq!((service.service.id, service.quantity), (3, 3));
+    assert_eq!(service.price, version_price(&connection, 3).unwrap());
+    assert_eq!(
+      (service.price.unit_price, service.price.price_changed),
+      (200.0, false)
+    );
+    assert_eq!(all_stock(&connection), (10, 1, 2));
+  }
+
+  /// Service no longer published: line stays on its version, at its price.
+  #[test]
+  fn reset_keeps_version_of_unpublished_service() {
+    let connection = with_service();
+    save_services(&connection, Some(vec![line(2, 2)]));
+    connection
+      .execute_batch(
+        "UPDATE junc_service_order_service SET unit_price = 1.0, price_changed = 1;
+         UPDATE service SET status_id = 3 WHERE id = 1;",
+      )
+      .unwrap();
+
+    reset_prices(&connection, 1).unwrap();
+    let service = &read(&connection, 1).services.unwrap()[0];
+    assert_eq!((service.service.id, service.quantity), (2, 2));
+    assert_eq!(
+      (service.price.unit_price, service.price.price_changed),
+      (150.0, false)
     );
   }
 }

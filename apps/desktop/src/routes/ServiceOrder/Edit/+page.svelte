@@ -421,6 +421,13 @@
   const totalsInput = $derived(
     order && draft ? JSON.stringify(toInput(order.id, draft)) : null,
   );
+  /** Draft input of newest answer that counted. */
+  let totalsFor = $state<string | null>(null);
+  // Before totals of current draft are back, a new line has no price and
+  // would print 0.
+  const totalsReady = $derived(
+    totalsInput !== null && totalsFor === totalsInput,
+  );
 
   // Each draft change asks again; only answer to newest call counts.
   $effect(() => {
@@ -433,6 +440,7 @@
       .then((next) => {
         if (token !== totalsToken) return;
         totals = next;
+        totalsFor = input;
         fillNewLines(next);
       })
       .catch((e) => {
@@ -1118,6 +1126,7 @@
                 <button
                   type="button"
                   class="btn btn-secondary"
+                  disabled={!totalsReady}
                   onclick={printOrder}
                 >
                   Print invoice
@@ -1126,7 +1135,7 @@
                 <button
                   type="button"
                   class="btn btn-secondary"
-                  disabled={stockBusy}
+                  disabled={stockBusy || !totalsReady}
                   onclick={printOrder}
                 >
                   Print quote

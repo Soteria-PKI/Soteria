@@ -6,10 +6,17 @@ pub fn connect_database(database_path: &Path) -> Result<(), String> {
   const TEST_DATA: &str = include_str!("../../../../db/data_test.sql");
 
   let conn: Connection = Connection::open(database_path).map_err(|e| e.to_string())?;
+  // SS-278: a file with no table yet is new (schema not run); only it gets test data.
+  let is_new: bool = conn
+    .query_row(
+      "SELECT COUNT(*) = 0 FROM sqlite_master WHERE type = 'table'",
+      (),
+      |row| row.get(0),
+    )
+    .map_err(|e| e.to_string())?;
   prepare(&conn).map_err(|e| e.to_string())?;
 
-  let command = conn.execute("SELECT version FROM sale WHERE id = 1", ());
-  if command.is_err() {
+  if is_new {
     let _ = conn.execute_batch(TEST_DATA);
     // SS-266: test data comes after migration, so its lines get prices here.
     super::so_price_migration::fill_missing_line_prices(&conn).map_err(|e| e.to_string())?;
@@ -212,6 +219,64 @@ mod tests {
       .query_row("PRAGMA foreign_keys", (), |r| r.get(0))
       .unwrap();
     assert!(fk);
+  }
+
+  fn temp_database(name: &str) -> std::path::PathBuf {
+    let path = std::env::temp_dir().join(format!("soteria-{name}-{}.db", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    path
+  }
+
+  fn count(conn: &Connection, table: &str) -> i64 {
+    conn
+      .query_row(&format!("SELECT COUNT(*) FROM {table}"), (), |r| r.get(0))
+      .unwrap()
+  }
+
+  /// SS-278: a new database gets test data once; a second start keeps a
+  /// changed test-data row.
+  #[test]
+  fn test_data_loads_only_into_a_new_database() {
+    let path = temp_database("ss278-new");
+    connect_database(&path).unwrap();
+    let conn = Connection::open(&path).unwrap();
+    assert!(count(&conn, "customer") > 0);
+    conn
+      .execute("UPDATE tag SET name = 'Changed' WHERE id = 1", ())
+      .unwrap();
+
+    connect_database(&path).unwrap();
+    let name: String = conn
+      .query_row("SELECT name FROM tag WHERE id = 1", (), |r| r.get(0))
+      .unwrap();
+    drop(conn);
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(name, "Changed");
+  }
+
+  /// SS-278: a database with tables and one account (no test data) stays
+  /// without test data after a start.
+  #[test]
+  fn test_data_skips_a_database_with_data() {
+    let path = temp_database("ss278-old");
+    let conn = Connection::open(&path).unwrap();
+    prepare(&conn).unwrap();
+    conn
+      .execute(
+        "INSERT INTO account (username_hash, password_hash, date_created) VALUES ('u', 'p', '2026-12-14')",
+        (),
+      )
+      .unwrap();
+
+    connect_database(&path).unwrap();
+    let counts = (
+      count(&conn, "account"),
+      count(&conn, "tag"),
+      count(&conn, "customer"),
+    );
+    drop(conn);
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(counts, (1, 0, 0));
   }
 
   /// A database from the previous version (junction tables, no status).

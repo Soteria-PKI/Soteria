@@ -689,7 +689,8 @@ INSERT INTO junc_service_order_service (service_order_id, service_id, quantity, 
 --        (order 15, item 16: 19.99, current 24.99)
 -- state: Fini order holding items and a kit, 10 % tax line (order 18)
 -- state: customer, employee and due date NULL ("En cours" order 17; its need
---        date is today, so it depends on load day)
+--        date is today at each read of the reorder list, so it follows the
+--        current day)
 INSERT INTO junc_service_order_item (service_order_id, item_id, quantity, unit_price, unit_cost, price_changed) VALUES
 (15, 16, 1, 19.99, 12.00, 1),
 (17, 23, 3, 9.99, 4.25, 0),

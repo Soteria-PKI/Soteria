@@ -79,5 +79,5 @@ Each line gives what to click, then one sentence to say.
 
 - No new price on the web: reload the booking page.
 - Error Banner on Appointments: click **Try again**.
-- Still an error: restart the web backend (`moon run web-backend:dev`), then click **Try again**.
+- Still an error: restart the web backend (`cargo run` in `apps/web/backend`), then click **Try again**.
 - The built app does not start: in `apps/desktop`, run `deno task tauri dev`.

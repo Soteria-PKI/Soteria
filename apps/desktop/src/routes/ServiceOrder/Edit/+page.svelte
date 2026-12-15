@@ -26,6 +26,17 @@
   } from "$lib/components/NewItemDialog.svelte";
   import PageHeader from "$lib/components/PageHeader.svelte";
   import Select, { type SelectOption } from "$lib/components/Select.svelte";
+  import { formatMoney } from "$lib/services";
+  import {
+    currentLinePrice,
+    discountText,
+    lineDiscount,
+    lineTotal,
+    priceChanged,
+    priceValid,
+    unitPriceInput,
+    type PricedRecord,
+  } from "$lib/serviceOrderPrices";
   import type { ServiceOrder } from "$lib/types/ServiceOrder";
   import type { CompleteServiceOrder } from "$lib/types/CompleteServiceOrder";
   import type { CompleteServiceOrderInput } from "$lib/types/CompleteServiceOrderInput";
@@ -34,6 +45,11 @@
   import type { Item } from "$lib/types/Item";
   import type { Labour } from "$lib/types/Labour";
   import type { Assembly } from "$lib/types/Assembly";
+  import type { CompleteAssembly } from "$lib/types/CompleteAssembly";
+  import type { Discount } from "$lib/types/Discount";
+  import type { LinePrice } from "$lib/types/LinePrice";
+  import type { ServicePart } from "$lib/types/ServicePart";
+  import type { PartKind } from "$lib/types/PartKind";
   import type { Employee } from "$lib/types/Employee";
   import type { Customer } from "$lib/types/Customer";
   import type { StockCheck } from "$lib/types/StockCheck";
@@ -55,6 +71,27 @@
     /** Record is archived (SS-264): line shows "Archived" and keeps working. */
     archived: boolean;
     quantity: number | null; // also null while the quantity input is empty
+    /** Frozen values; a new line gets current values of its record. */
+    price: LinePrice;
+    /** Unit price input; null while it is empty. */
+    unitPrice: number | null;
+  };
+
+  // One service version on order (SS-266), with its read-only parts.
+  type ServiceLine = {
+    versionId: number;
+    name: string;
+    versionNumber: number | null;
+    quantity: number | null;
+    price: LinePrice;
+    unitPrice: number | null;
+    parts: ServicePart[];
+  };
+
+  const PART_LABEL: Record<PartKind, string> = {
+    item: "Item",
+    labour: "Labour",
+    assembly: "Assembly",
   };
 
   const KIND_LABEL: Record<LineKind, string> = {
@@ -80,6 +117,7 @@
     notesInternal: string;
     notesReceipt: string;
     statusId: number;
+    services: ServiceLine[];
     lines: Line[];
   };
 
@@ -99,35 +137,53 @@
     items: [],
     labours: [],
     assemblies: [],
+    services: [],
   });
 
   // Items, then labour, then assemblies, each sorted by name by the backend.
   const toLines = (c: CompleteServiceOrder): Line[] => [
-    ...c.items.map(({ item, quantity }) => ({
+    ...c.items.map(({ item, quantity, price }) => ({
       kind: "item" as const,
       id: item.id,
       name: item.name,
       sku: item.sku,
       archived: item.archived ?? false,
       quantity,
+      price,
+      unitPrice: price.unitPrice,
     })),
-    ...c.labours.map(({ labour, quantity }) => ({
+    ...c.labours.map(({ labour, quantity, price }) => ({
       kind: "labour" as const,
       id: labour.id,
       name: labour.name,
       sku: labour.sku,
       archived: labour.archived ?? false,
       quantity,
+      price,
+      unitPrice: price.unitPrice,
     })),
-    ...c.assemblies.map(({ assembly, quantity }) => ({
+    ...c.assemblies.map(({ assembly, quantity, price }) => ({
       kind: "assembly" as const,
       id: assembly.id,
       name: assembly.name,
       sku: assembly.sku,
       archived: assembly.archived ?? false,
       quantity,
+      price,
+      unitPrice: price.unitPrice,
     })),
   ];
+
+  const toServices = (c: CompleteServiceOrder): ServiceLine[] =>
+    (c.services ?? []).map(({ service, quantity, price, parts }) => ({
+      versionId: service.id,
+      name: service.name,
+      versionNumber: service.versionNumber,
+      quantity,
+      price,
+      unitPrice: price.unitPrice,
+      parts,
+    }));
 
   const toDraft = (c: CompleteServiceOrder): Draft => ({
     dateCreated: c.serviceOrder.dateCreated ?? "",
@@ -137,6 +193,7 @@
     notesInternal: c.serviceOrder.notesInternal ?? "",
     notesReceipt: c.serviceOrder.notesReceipt ?? "",
     statusId: c.serviceOrder.statusId,
+    services: toServices(c),
     lines: toLines(c),
   });
 
@@ -145,7 +202,11 @@
     const linesOf = (kind: LineKind) =>
       d.lines
         .filter((l) => l.kind === kind)
-        .map((l) => ({ id: l.id, quantity: l.quantity ?? 1 }));
+        .map((l) => ({
+          id: l.id,
+          quantity: l.quantity ?? 1,
+          unitPrice: unitPriceInput(l),
+        }));
     const serviceOrder: ServiceOrder = {
       id,
       dateCreated: d.dateCreated,
@@ -161,6 +222,11 @@
       items: linesOf("item"),
       labours: linesOf("labour"),
       assemblies: linesOf("assembly"),
+      services: d.services.map((s) => ({
+        id: s.versionId,
+        quantity: s.quantity ?? 1,
+        unitPrice: unitPriceInput(s),
+      })),
     };
   };
 
@@ -178,6 +244,9 @@
   let assemblies = $state<Assembly[]>([]);
   let employees = $state<Employee[]>([]);
   let customers = $state<Customer[]>([]);
+  let discounts = $state<Discount[]>([]);
+  /** Effective price and calculated cost of each active assembly. */
+  let assemblyPrices = $state<Map<number, PricedRecord>>(new Map());
 
   const idParam = $derived(page.url.searchParams.get("id"));
   const isNew = $derived(idParam === null);
@@ -269,17 +338,29 @@
     Promise.all([
       invoke<Item[]>("read_active_item"),
       invoke<Labour[]>("read_active_labour"),
-      invoke<Assembly[]>("read_active_assembly"),
+      invoke<CompleteAssembly[]>("read_active_complete_assembly"),
       invoke<Employee[]>("read_employee"),
       invoke<Customer[]>("read_customer"),
+      invoke<Discount[]>("read_discount"),
       loadSoStatuses(),
     ])
-      .then(([i, l, a, e, c, s]) => {
+      .then(([i, l, a, e, c, d, s]) => {
         items = i;
         labours = l;
-        assemblies = a;
+        assemblies = a.map((x) => x.assembly);
+        assemblyPrices = new Map(
+          a.map((x) => [
+            x.assembly.id,
+            {
+              price: x.effectivePrice,
+              cost: x.calculatedCost,
+              discountId: x.assembly.discountId,
+            },
+          ]),
+        );
         employees = e;
         customers = c;
+        discounts = d;
         statuses = s;
       })
       .catch((e) => (saveError = String(e)));
@@ -302,7 +383,8 @@
 
   const quantityValid = (q: number | null) =>
     q !== null && Number.isInteger(q) && q >= 1;
-  const lineValid = (l: Line) => quantityValid(l.quantity);
+  const lineValid = (l: Line | ServiceLine) =>
+    quantityValid(l.quantity) && priceValid(l.unitPrice);
 
   // A date input holding something that isn't a real date (like 06-31) or is
   // out of range reports its value as "", the same as an empty field. So the
@@ -335,7 +417,8 @@
       draft.dateCreated.trim() !== "" &&
       !badDates.dateCreated &&
       !badDates.dateDue &&
-      draft.lines.every(lineValid),
+      draft.lines.every(lineValid) &&
+      draft.services.every(lineValid),
   );
 
   // ---- Adding and removing lines ----------------------------------------
@@ -383,6 +466,11 @@
     const source = options[kind].find((o) => o.id === id);
     if (!source || onOrder.has(newLine) || newLineQuantity === null) return;
 
+    // Assembly line freezes effective price of its assembly, as Rust does.
+    const price = currentLinePrice(
+      (kind === "assembly" && assemblyPrices.get(id)) || source,
+      discounts,
+    );
     const line: Line = {
       kind,
       id,
@@ -390,6 +478,8 @@
       sku: source.sku,
       archived: false,
       quantity: newLineQuantity,
+      price,
+      unitPrice: price.unitPrice,
     };
     enqueue([{ line, cause: { kind: "add" } }]);
   }
@@ -405,6 +495,10 @@
 
   function removeLine(index: number) {
     draft?.lines.splice(index, 1);
+  }
+
+  function removeService(index: number) {
+    draft?.services.splice(index, 1);
   }
 
   // ---- "New item…" (SS-265) -----------------------------------------------
@@ -424,6 +518,7 @@
     if (created.type === "item") items.push(created.record);
     else labours.push(created.record);
     const { record } = created;
+    const price = currentLinePrice(record, discounts);
     draft.lines.unshift({
       kind: created.type,
       id: record.id,
@@ -431,6 +526,8 @@
       sku: record.sku,
       quantity: 1,
       archived: false,
+      price,
+      unitPrice: price.unitPrice,
     });
     draft.lines.sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
     createdName = record.name;
@@ -731,6 +828,38 @@
   }
 </script>
 
+{#snippet changedCell(line: Line | ServiceLine)}
+  <td class="col-changed">
+    {#if priceChanged(line)}
+      <span class="status-text status-text-awaiting">Changed</span>
+    {/if}
+  </td>
+{/snippet}
+
+<!-- Unit price, Discount and Total of an item, labour, assembly or service line -->
+{#snippet priceCells(line: Line | ServiceLine)}
+  {#if locked}
+    <td class="col-price cell-money">{formatMoney(line.price.unitPrice)}</td>
+  {:else}
+    <td class="col-price">
+      <div class="money-field">
+        <span class="money-prefix">$</span>
+        <input
+          class="form-input price-input-sm"
+          aria-invalid={!priceValid(line.unitPrice)}
+          type="number"
+          min="0"
+          step="0.01"
+          aria-label="Unit price of {line.name}"
+          bind:value={line.unitPrice}
+        />
+      </div>
+    </td>
+  {/if}
+  <td class="cell-money">{discountText(lineDiscount(line))}</td>
+  <td class="cell-money">{formatMoney(lineTotal(line))}</td>
+{/snippet}
+
 <section class="so-screen page-scroll">
   <div class="so-detail">
     {#if loading && !complete}
@@ -916,19 +1045,33 @@
               {/if}
             </div>
             <table class="data-table contents-table">
+              <!-- Fixed column widths; Name fills rest. -->
+              <colgroup>
+                <col />
+                <col class="col-changed" />
+                <col class="col-qty" />
+                <col class="col-price" />
+                <col class="col-money" />
+                <col class="col-money" />
+                {#if !locked}<col class="col-action" />{/if}
+              </colgroup>
               <thead>
                 <tr>
-                  <th class="col-type">Type</th>
-                  <th>Name</th>
-                  <th class="col-sku">SKU</th>
+                  <!-- Changed column has no header: Name header spans it. -->
+                  <th colspan="2">Name</th>
                   <th class="col-qty">Qty</th>
+                  <th class="col-price" class:cell-money={locked}>
+                    Unit price
+                  </th>
+                  <th class="cell-money">Discount</th>
+                  <th class="cell-money">Total</th>
                   {#if !locked}<th class="col-action"></th>{/if}
                 </tr>
               </thead>
               <tbody>
                 {#if !locked}
                   <tr class="add-row">
-                    <td colspan="3">
+                    <td colspan="2">
                       <Select
                         ariaLabel="Item, labour or assembly to add"
                         placeholder="Add an item, labour or assembly…"
@@ -955,6 +1098,7 @@
                         }}
                       />
                     </td>
+                    <td colspan="3"></td>
                     <td class="col-action">
                       <button
                         type="button"
@@ -967,9 +1111,68 @@
                     </td>
                   </tr>
                 {/if}
+                {#each draft.services as service, index (service.versionId)}
+                  <tr>
+                    <td>
+                      <span class="cell-primary-text">
+                        {service.name}{service.versionNumber === null
+                          ? ""
+                          : ` · v${service.versionNumber}`}
+                      </span>
+                      <span class="cell-sub-text line-sub">
+                        Service · {service.parts.length}
+                        {service.parts.length === 1 ? "part" : "parts"}
+                      </span>
+                    </td>
+                    {@render changedCell(service)}
+                    <td class="col-qty">
+                      {#if locked}
+                        {service.quantity}
+                      {:else}
+                        <input
+                          class="form-input qty-input-sm"
+                          aria-invalid={!quantityValid(service.quantity)}
+                          type="number"
+                          min="1"
+                          step="1"
+                          aria-label="Quantity of {service.name}"
+                          bind:value={draft.services[index].quantity}
+                        />
+                      {/if}
+                    </td>
+                    {@render priceCells(service)}
+                    {#if !locked}
+                      <td class="col-action">
+                        <button
+                          type="button"
+                          class="icon-btn icon-btn-ghost icon-btn-xs"
+                          aria-label="Remove {service.name}"
+                          title="Remove"
+                          onclick={() => removeService(index)}
+                        >
+                          <Icon name="close" size="xs" />
+                        </button>
+                      </td>
+                    {/if}
+                  </tr>
+                  {#each service.parts as part (`${part.kind}:${part.id}`)}
+                    <tr class="part-row">
+                      <td>
+                        <span class="cell-primary-text">↳ {part.name}</span>
+                        <span class="cell-sub-text line-sub part-sub"
+                          >{`    ${PART_LABEL[part.kind]}${part.sku?.trim() ? ` · ${part.sku.trim()}` : ""}`}</span
+                        >
+                      </td>
+                      <td></td>
+                      <td class="col-qty">
+                        {part.quantity * (service.quantity ?? 0)}
+                      </td>
+                      <td colspan={locked ? 3 : 4}></td>
+                    </tr>
+                  {/each}
+                {/each}
                 {#each draft.lines as line, index (lineKey(line.kind, line.id))}
                   <tr>
-                    <td class="cell-sub-text">{KIND_LABEL[line.kind]}</td>
                     <td>
                       <span class="line-name">
                         <span class="line-title">
@@ -986,8 +1189,13 @@
                           >
                         {/if}
                       </span>
+                      <span class="cell-sub-text line-sub">
+                        {KIND_LABEL[line.kind]}{line.sku?.trim()
+                          ? ` · ${line.sku.trim()}`
+                          : ""}
+                      </span>
                     </td>
-                    <td class="cell-sub-text">{line.sku?.trim() || "—"}</td>
+                    {@render changedCell(line)}
                     <td class="col-qty">
                       {#if locked}
                         {line.quantity}
@@ -1005,6 +1213,7 @@
                         />
                       {/if}
                     </td>
+                    {@render priceCells(line)}
                     {#if !locked}
                       <td class="col-action">
                         <button
@@ -1019,13 +1228,14 @@
                       </td>
                     {/if}
                   </tr>
-                {:else}
+                {/each}
+                {#if draft.services.length === 0 && draft.lines.length === 0}
                   <tr class="state-row">
-                    <td colspan={locked ? 4 : 5}>
+                    <td colspan={locked ? 6 : 7}>
                       <p class="empty-state">Nothing on this order yet.</p>
                     </td>
                   </tr>
-                {/each}
+                {/if}
               </tbody>
             </table>
           </div>
@@ -1236,6 +1446,47 @@
     display: inline-flex;
     align-items: baseline;
     gap: var(--space-8);
+  }
+
+  /* Price columns (SS-266): Changed marker and Unit price at SKU width */
+  .contents-table .col-changed,
+  .contents-table .col-price {
+    width: var(--table-col-sku-width);
+  }
+  .contents-table .col-qty {
+    text-align: left;
+  }
+  /* Kind and SKU under name (Table cell primary-sub) */
+  .line-sub {
+    display: block;
+  }
+  /* Read-only part of a service line: muted, sub text keeps its indent */
+  .part-row td,
+  .part-row .cell-primary-text {
+    color: var(--text-muted);
+  }
+  .part-sub {
+    white-space: pre;
+  }
+
+  /* Number field sm with prefix "$" (F3) for a line price */
+  .money-field {
+    position: relative;
+  }
+  .money-prefix {
+    position: absolute;
+    top: 50%;
+    left: var(--space-8);
+    transform: translateY(-50%);
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+    pointer-events: none;
+  }
+  .price-input-sm {
+    width: 100%;
+    height: var(--control-height-sm);
+    padding-left: calc(var(--space-8) + var(--space-12));
+    text-align: right;
   }
 
   /* Shortage dialog body */

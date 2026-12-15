@@ -125,10 +125,10 @@
       [categories, employees, labours, items, assemblies] = await Promise.all([
         invoke<Category[]>("read_category"),
         invoke<Employee[]>("read_employee"),
-        invoke<Labour[]>("read_labour"),
-        invoke<Item[]>("read_item"),
+        invoke<Labour[]>("read_active_labour"),
+        invoke<Item[]>("read_active_item"),
         // Complete read: an assembly without manual price has a calculated price.
-        invoke<CompleteAssembly[]>("read_complete_assembly"),
+        invoke<CompleteAssembly[]>("read_active_complete_assembly"),
       ]);
       sources = lineSources(labours, items, assemblies);
       if (id === "new") {
@@ -635,7 +635,16 @@
               {#each draft.lines as line (lineKey(line))}
                 <tr>
                   <td class="cell-sub-text">{KIND_LABEL[line.kind]}</td>
-                  <td><span class="cell-primary-text">{line.name}</span></td>
+                  <td>
+                    <span class="line-name">
+                      <span class="cell-primary-text">{line.name}</span>
+                      {#if line.archived}
+                        <span class="status-text status-text-awaiting"
+                          >Archived</span
+                        >
+                      {/if}
+                    </span>
+                  </td>
                   <td class="col-sku cell-sub-text">{line.sku?.trim() || "—"}</td>
                   <td class="col-qty">
                     {#if mode === "edit"}
@@ -790,6 +799,13 @@
 {/if}
 
 <style>
+  /* Line name, then "Archived" (SS-264) */
+  .line-name {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-8);
+  }
+
   /* Page shell detail-with-panel at full page width, as list pages */
   .service-screen {
     padding: var(--layout-page-padding) var(--layout-page-gutter);

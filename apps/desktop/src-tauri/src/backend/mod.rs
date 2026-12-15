@@ -74,6 +74,10 @@ pub mod db {
 
     /// Shop name and address for printed quotes (SS-266).
     pub mod shop_settings;
+
+    /// Archive, restore and delete of items, boxes, labour and assemblies, and
+    /// reads without archived records for pickers (SS-264).
+    pub mod archive;
   }
 }
 

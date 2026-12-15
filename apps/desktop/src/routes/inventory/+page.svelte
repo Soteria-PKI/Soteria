@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
+  import { page } from "$app/state";
   import { invoke } from "@tauri-apps/api/core";
   import Banner from "$lib/components/Banner.svelte";
   import Icon from "$lib/components/Icon.svelte";
@@ -10,6 +11,7 @@
     boxDetails,
     countByTab,
     editPath,
+    INVENTORY_TYPES,
     labourDetails,
     matchingRows,
     newPath,
@@ -42,9 +44,37 @@
   let search = $state("");
   let activeTab = $state<TypeTab>("all");
   let lowStockOnly = $state(false);
+  let showArchived = $state(false);
   /** Names of all tags, for Tags filter. */
   let tagOptions = $state<string[]>([]);
   let pickedTags = $state<string[]>([]);
+  // Edit screen opens list with "?deleted=<type>" after a Delete (SS-264).
+  const deletedType = INVENTORY_TYPES.find(
+    (type) => type === page.url.searchParams.get("deleted"),
+  );
+  let notice = $state<string | null>(
+    deletedType ? `${TYPE_LABEL[deletedType]} deleted.` : null,
+  );
+  /** Error of a Restore. */
+  let actionError = $state<string | null>(null);
+  /** Key of row whose Restore runs. */
+  let restoring = $state<string | null>(null);
+
+  async function restore(row: InventoryRow) {
+    if (restoring) return;
+    restoring = row.key;
+    actionError = null;
+    notice = null;
+    try {
+      await invoke("restore_inventory", { kind: row.type, id: row.id });
+      row.archived = false;
+      notice = `${TYPE_LABEL[row.type]} restored.`;
+    } catch (e) {
+      actionError = e instanceof Error ? e.message : String(e);
+    } finally {
+      restoring = null;
+    }
+  }
 
   const list = (detail: string | null) => (detail === null ? [] : [detail]);
 
@@ -93,10 +123,10 @@
     }
   });
 
-  // Tab counts show search matches (design-components 3.1), with Tags filter
-  // and "Low stock only" too.
+  // Tab counts show search matches (design-components 3.1), with Tags filter,
+  // "Low stock only" and "Show archived" too.
   const matches = $derived(
-    matchingRows(rows, search, lowStockOnly, pickedTags),
+    matchingRows(rows, search, lowStockOnly, pickedTags, showArchived),
   );
   const counts = $derived(countByTab(matches));
   const visible = $derived(rowsOfTab(matches, activeTab));
@@ -163,8 +193,30 @@
       Low stock only
     </label>
 
+    <label class="switch-label">
+      <input
+        type="checkbox"
+        class="switch"
+        role="switch"
+        bind:checked={showArchived}
+      />
+      Show archived
+    </label>
+
     <a class="btn btn-primary" href={newPath("item")}>New item</a>
   </div>
+
+  {#if actionError}
+    <div class="inventory-notice">
+      <Banner tone="error"><p>{actionError}</p></Banner>
+    </div>
+  {:else if notice}
+    <div class="inventory-notice">
+      <Banner tone="success" ondismiss={() => (notice = null)}
+        ><p>{notice}</p></Banner
+      >
+    </div>
+  {/if}
 
   <div class="inventory-results data-table-container">
     <div class="table-scroll-wrap">
@@ -188,7 +240,7 @@
           {#each visible as row (row.key)}
             {@const status = stockStatus(row)}
             <tr
-              class="row-clickable"
+              class={["row-clickable", { "row-muted": row.archived }]}
               tabindex="0"
               onclick={() => goto(editPath(row.type, row.id))}
               onkeydown={(e) => {
@@ -205,6 +257,11 @@
               <td>
                 <span class="name-cell">
                   <span class="cell-primary-text">{row.name}</span>
+                  {#if row.archived}
+                    <span class="status-text status-text-awaiting"
+                      >Archived</span
+                    >
+                  {/if}
                   {#each row.tags.slice(0, TAG_PILLS) as tag (tag)}
                     <span class="status-pill status-pill-neutral">{tag}</span>
                   {/each}
@@ -256,11 +313,23 @@
                 {/if}
               </td>
               <td class="col-action">
-                <a
-                  class="btn btn-secondary btn-sm"
-                  href={editPath(row.type, row.id)}
-                  onclick={(e) => e.stopPropagation()}>Edit</a
-                >
+                {#if row.archived}
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    disabled={restoring !== null}
+                    onclick={(e) => {
+                      e.stopPropagation();
+                      restore(row);
+                    }}>Restore</button
+                  >
+                {:else}
+                  <a
+                    class="btn btn-secondary btn-sm"
+                    href={editPath(row.type, row.id)}
+                    onclick={(e) => e.stopPropagation()}>Edit</a
+                  >
+                {/if}
               </td>
             </tr>
           {:else}
@@ -284,6 +353,10 @@
   /* List page preset: page-top toolbar, then full-width table */
   .inventory-screen {
     background: var(--bg-page);
+  }
+
+  .inventory-notice {
+    margin: var(--layout-page-padding) var(--layout-page-gutter) 0;
   }
 
   .inventory-results {

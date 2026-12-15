@@ -2,9 +2,9 @@ pub mod backend;
 pub use backend::db::{
   database_connection::connect_database,
   tables::{
-    complete_appointment, complete_assembly, complete_purchase_order, complete_service,
-    complete_service_order, crud_tables, inventory, reorder_list, service_order_prices, shop_settings,
-    tags, vendor_links,
+    archive, complete_appointment, complete_assembly, complete_purchase_order, complete_service,
+    complete_service_order, crud_tables, inventory, reorder_list, service_order_prices,
+    shop_settings, tags, vendor_links,
   },
 };
 use std::fs;
@@ -39,10 +39,11 @@ pub fn run() {
       crud_tables::no_delete::read_item,
       crud_tables::no_delete::read_one_item,
       crud_tables::no_delete::update_item,
-      crud_tables::no_delete::create_item_box,
+      // SS-264: box writes refuse a new archived item inside.
+      inventory::create_box,
       crud_tables::no_delete::read_item_box,
       crud_tables::no_delete::read_one_item_box,
-      crud_tables::no_delete::update_item_box,
+      inventory::update_box,
       crud_tables::no_delete::create_labour,
       crud_tables::no_delete::read_labour,
       crud_tables::no_delete::read_one_labour,
@@ -117,6 +118,8 @@ pub fn run() {
       inventory::change_inventory_type,
       inventory::sku_in_use,
       inventory::inventory_id_by_sku,
+      // SS-265: "New item…" of SO and PO pages.
+      inventory::create_inventory_for_order,
       // SS-259: vendors and receiving.
       vendor_links::set_vendor_links,
       complete_purchase_order::receive_purchase_order,
@@ -128,6 +131,15 @@ pub fn run() {
       // SS-266: service order prices.
       shop_settings::read_shop_settings,
       shop_settings::update_shop_settings,
+      // SS-264: archive, restore, delete; reads without archived records.
+      archive::archive_inventory,
+      archive::restore_inventory,
+      archive::delete_inventory,
+      archive::read_active_item,
+      archive::read_active_item_box,
+      archive::read_active_labour,
+      archive::read_active_assembly,
+      archive::read_active_complete_assembly,
       backend::save_file::save_text_file,
       backend::print::print_window,
       backend::account::read_password_requirements,

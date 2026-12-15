@@ -141,7 +141,8 @@ pub struct ReorderRow {
 
 /// Items and boxes below zero, then those at or below their threshold; by
 /// name in each part. A kit below zero gets no row: it adds its parts' need
-/// to each part item. Covered rows are in list too.
+/// to each part item. Covered rows are in list too; archived records are not
+/// (SS-264).
 #[tauri::command]
 pub(crate) fn read_reorder_list() -> Result<Vec<ReorderRow>, String> {
   let connection = open()?;
@@ -158,7 +159,7 @@ fn reorder_rows(connection: &Connection, today: &str) -> rusqlite::Result<Vec<Re
     let (table, _) = kind.tables();
     let mut orders = open_orders(connection, kind)?;
     let mut statement = connection.prepare(&format!(
-      "SELECT id, name, sku, COALESCE(quantity, 0), low_stock_at FROM {table}"
+      "SELECT id, name, sku, COALESCE(quantity, 0), low_stock_at FROM {table} WHERE archived = 0"
     ))?;
     let records = statement.query_map((), |row| {
       Ok((
@@ -714,6 +715,21 @@ mod tests {
     let rows = reorder_rows(&connection, TODAY).unwrap();
     assert!(rows.iter().all(|row| row.kit_need == 0));
     assert!(!rows.iter().any(|row| row.kind == Item && row.id == 5));
+  }
+
+  /// SS-264: archived items and boxes get no row, even below zero.
+  #[test]
+  fn archived_records_are_left_out() {
+    let connection = database();
+    connection
+      .execute_batch(
+        "UPDATE item SET archived = 1 WHERE id IN (1, 2);
+         UPDATE item_box SET archived = 1 WHERE id = 1;",
+      )
+      .unwrap();
+    let rows = reorder_rows(&connection, TODAY).unwrap();
+    let keys: Vec<(ReorderKind, i64)> = rows.iter().map(|row| (row.kind, row.id)).collect();
+    assert_eq!(keys, vec![(Item, 5), (ItemBox, 2)]);
   }
 
   #[test]

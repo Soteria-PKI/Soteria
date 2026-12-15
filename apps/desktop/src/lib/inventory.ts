@@ -59,6 +59,7 @@ export type InventoryRecord = {
   price: number | null;
   quantity?: number | null;
   lowStockAt?: number | null;
+  archived?: boolean;
 };
 
 export type InventoryRow = {
@@ -78,6 +79,8 @@ export type InventoryRow = {
   details: string[];
   /** Tag names, by name. */
   tags: string[];
+  /** Archived (SS-264): hidden unless "Show archived" is on. */
+  archived: boolean;
 };
 
 export const rowKey = (type: InventoryType, id: number) => `${type}-${id}`;
@@ -100,6 +103,7 @@ export function toRow(
     lowStockAt: type === "labour" ? null : (record.lowStockAt ?? null),
     details,
     tags,
+    archived: record.archived ?? false,
   };
 }
 
@@ -167,17 +171,19 @@ export function hasAnyTag(row: InventoryRow, picked: string[]): boolean {
 }
 
 /**
- * Rows that match search, "Low stock only" and Tags filter, before tab
- * filter.
+ * Rows that match search, "Low stock only", Tags filter and "Show archived",
+ * before tab filter.
  */
 export function matchingRows(
   rows: InventoryRow[],
   query: string,
   lowStockOnly: boolean,
   pickedTags: string[] = [],
+  showArchived = false,
 ): InventoryRow[] {
   return rows.filter(
     (row) =>
+      (showArchived || !row.archived) &&
       matchesSearch(row, query) &&
       (!lowStockOnly || stockStatus(row) !== null) &&
       hasAnyTag(row, pickedTags),

@@ -21,6 +21,9 @@
   import Banner from "$lib/components/Banner.svelte";
   import Dialog from "$lib/components/Dialog.svelte";
   import Icon from "$lib/components/Icon.svelte";
+  import NewItemDialog, {
+    type CreatedRecord,
+  } from "$lib/components/NewItemDialog.svelte";
   import PageHeader from "$lib/components/PageHeader.svelte";
   import Select, { type SelectOption } from "$lib/components/Select.svelte";
   import type { ServiceOrder } from "$lib/types/ServiceOrder";
@@ -49,6 +52,8 @@
     id: number;
     name: string;
     sku: string | null;
+    /** Record is archived (SS-264): line shows "Archived" and keeps working. */
+    archived: boolean;
     quantity: number | null; // also null while the quantity input is empty
   };
 
@@ -103,6 +108,7 @@
       id: item.id,
       name: item.name,
       sku: item.sku,
+      archived: item.archived ?? false,
       quantity,
     })),
     ...c.labours.map(({ labour, quantity }) => ({
@@ -110,6 +116,7 @@
       id: labour.id,
       name: labour.name,
       sku: labour.sku,
+      archived: labour.archived ?? false,
       quantity,
     })),
     ...c.assemblies.map(({ assembly, quantity }) => ({
@@ -117,6 +124,7 @@
       id: assembly.id,
       name: assembly.name,
       sku: assembly.sku,
+      archived: assembly.archived ?? false,
       quantity,
     })),
   ];
@@ -249,6 +257,7 @@
     const id = idParam;
     untrack(() => {
       saveError = null;
+      createdName = null;
       loadReorder();
       if (id === null) initNew();
       else load(Number(id));
@@ -258,9 +267,9 @@
   // Dropdown options.
   $effect(() => {
     Promise.all([
-      invoke<Item[]>("read_item"),
-      invoke<Labour[]>("read_labour"),
-      invoke<Assembly[]>("read_assembly"),
+      invoke<Item[]>("read_active_item"),
+      invoke<Labour[]>("read_active_labour"),
+      invoke<Assembly[]>("read_active_assembly"),
       invoke<Employee[]>("read_employee"),
       invoke<Customer[]>("read_customer"),
       loadSoStatuses(),
@@ -379,6 +388,7 @@
       id,
       name: source.name,
       sku: source.sku,
+      archived: false,
       quantity: newLineQuantity,
     };
     enqueue([{ line, cause: { kind: "add" } }]);
@@ -395,6 +405,35 @@
 
   function removeLine(index: number) {
     draft?.lines.splice(index, 1);
+  }
+
+  // ---- "New item…" (SS-265) -----------------------------------------------
+
+  let newItemOpen = $state(false);
+  /** Name of record that "New item…" created; Banner shows it. */
+  let createdName = $state<string | null>(null);
+
+  /**
+   * Line of a created item or labour, at top of its kind, quantity 1. New
+   * record has no stock and no kit holds it, so no stock check runs: line
+   * goes below zero as any other line.
+   */
+  function addCreated(created: CreatedRecord) {
+    newItemOpen = false;
+    if (!draft || created.type === "box") return;
+    if (created.type === "item") items.push(created.record);
+    else labours.push(created.record);
+    const { record } = created;
+    draft.lines.unshift({
+      kind: created.type,
+      id: record.id,
+      name: record.name,
+      sku: record.sku,
+      quantity: 1,
+      archived: false,
+    });
+    draft.lines.sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
+    createdName = record.name;
   }
 
   // ---- Shortage check (SS-258) ----------------------------------------------
@@ -682,6 +721,7 @@
   function cancel() {
     if (stockBusy) return;
     dropChecks();
+    createdName = null;
     if (isNew) {
       goto("/ServiceOrder");
     } else if (complete) {
@@ -749,6 +789,11 @@
       {/if}
       {#if saveError}
         <Banner tone="error">{saveError}</Banner>
+      {/if}
+      {#if createdName}
+        <Banner tone="success" ondismiss={() => (createdName = null)}>
+          {createdName} created and added.
+        </Banner>
       {/if}
 
       <form
@@ -856,7 +901,20 @@
           <!-- Contents table has its own card look; add line sits on top, so
                large orders need no scrolling to add a line. -->
           <div class="contents-card">
-            <h2 class="card-title">Contents</h2>
+            <div class="contents-head">
+              <h2 class="card-title">Contents</h2>
+              {#if !locked}
+                <button
+                  type="button"
+                  class="btn btn-secondary btn-sm"
+                  disabled={saving || stockBusy}
+                  onclick={() => (newItemOpen = true)}
+                >
+                  <Icon name="plus" size="sm" />
+                  New item…
+                </button>
+              {/if}
+            </div>
             <table class="data-table contents-table">
               <thead>
                 <tr>
@@ -914,7 +972,14 @@
                     <td class="cell-sub-text">{KIND_LABEL[line.kind]}</td>
                     <td>
                       <span class="line-name">
-                        <span class="cell-primary-text">{line.name}</span>
+                        <span class="line-title">
+                          <span class="cell-primary-text">{line.name}</span>
+                          {#if line.archived}
+                            <span class="status-text status-text-awaiting"
+                              >Archived</span
+                            >
+                          {/if}
+                        </span>
                         {#if lineNeedsReorder(line, neededKeys, kitParts)}
                           <span class="status-text status-text-awaiting"
                             >Reorder</span
@@ -1001,6 +1066,14 @@
     {/if}
   </div>
 </section>
+
+{#if newItemOpen}
+  <NewItemDialog
+    types={["item", "labour"]}
+    oncreated={addCreated}
+    oncancel={() => (newItemOpen = false)}
+  />
+{/if}
 
 {#if confirmingFini}
   <Dialog
@@ -1136,6 +1209,18 @@
     width: 100%;
   }
 
+  /* Contents title row: title left, "New item…" at right end (SS-265) */
+  .contents-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-12);
+    padding: var(--space-12) var(--space-16);
+  }
+  .contents-head > .card-title {
+    margin: 0;
+  }
+
   /* Name, then line status "Reorder" at right end of Name column */
   .line-name {
     display: flex;
@@ -1145,6 +1230,12 @@
   }
   .line-name .status-text {
     flex-shrink: 0;
+  }
+  /* Name, then "Archived" (SS-264) */
+  .line-title {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--space-8);
   }
 
   /* Shortage dialog body */

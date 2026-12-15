@@ -113,8 +113,8 @@
       return idBySku("item", values.sku);
     }
     if (type === "box") {
-      const itembox: ItemBox = toBox(0, values);
-      await invoke("create_item_box", { itembox });
+      const itemBox: ItemBox = toBox(0, values);
+      await invoke("create_box", { itemBox });
       return idBySku("box", values.sku);
     }
     const labour: Labour = toLabour(0, values);

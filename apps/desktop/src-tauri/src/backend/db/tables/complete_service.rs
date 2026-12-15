@@ -416,6 +416,15 @@ fn publish(connection: &Connection, id: i64) -> Result<Option<i64>, String> {
   if complete.labours.is_empty() {
     return Err("The service needs at least 1 labour line before you publish it".into());
   }
+  let has_archived_line = complete.labours.iter().any(|line| line.labour.archived)
+    || complete.items.iter().any(|line| line.item.archived)
+    || complete
+      .assemblies
+      .iter()
+      .any(|line| line.assembly.archived);
+  if has_archived_line {
+    return Err(ARCHIVED_LINES.into());
+  }
 
   let unchanged = match newest_version(connection, id)? {
     Some(version) => !differs(
@@ -436,6 +445,10 @@ fn publish(connection: &Connection, id: i64) -> Result<Option<i64>, String> {
   }
   Ok(Some(sql(freeze_version(connection, id))?))
 }
+
+/// Error of a publish of a working copy with a line of an archived item,
+/// labour or assembly (SS-264).
+pub(crate) const ARCHIVED_LINES: &str = "Replace the archived lines before you publish.";
 
 fn delete_draft(connection: &Connection, id: i64) -> Result<(), String> {
   let service = working_copy(connection, id)?.ok_or_else(|| not_working_copy(id))?;
@@ -963,6 +976,38 @@ mod tests {
     assert_eq!(after.current_version, Some(2));
     assert!((after.current_price.unwrap() - 450.0).abs() < PRICE_EPSILON);
     assert!(!after.has_unpublished_changes);
+  }
+
+  /// SS-264: a line of an archived labour, item or assembly blocks publish.
+  #[test]
+  fn archived_line_blocks_publish() {
+    let connection = seeded();
+    let mut input = brake_input(&connection);
+    input.service.price = Some(450.0);
+    update(&connection, input).unwrap();
+    let versions = |connection: &Connection| {
+      connection
+        .query_row(
+          "SELECT COUNT(*) FROM service WHERE version_of = 1",
+          (),
+          |row| row.get::<_, i64>(0),
+        )
+        .unwrap()
+    };
+    let before = versions(&connection);
+    for table in ["labour", "item", "assembly"] {
+      let archive = format!("UPDATE {table} SET archived = 1 WHERE id = 1");
+      connection.execute(&archive, ()).unwrap();
+      assert_eq!(
+        publish(&connection, 1).unwrap_err(),
+        ARCHIVED_LINES,
+        "{table}"
+      );
+      let restore = format!("UPDATE {table} SET archived = 0 WHERE id = 1");
+      connection.execute(&restore, ()).unwrap();
+    }
+    assert_eq!(versions(&connection), before);
+    assert!(publish(&connection, 1).unwrap().is_some());
   }
 
   #[test]

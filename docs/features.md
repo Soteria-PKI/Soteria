@@ -1,6 +1,6 @@
 # Soteria features
 
-Soteria is a desktop app for a garage or shop, and a web portal for its customers and staff. This list is for new team members, and it shows what each page and each shared feature does. Each feature tells what it does, its most important difficulty, and how the team solved it.
+Soteria is a desktop app for a garage or shop, and a web portal for its customers and staff. This list is for new team members, and it shows what each page and each shared feature does. Each feature tells what it does, its most important difficulty, and how the team solved it. Chapter 1 and chapter 2 each separate the desktop app and the web portal.
 
 ## Contents
 
@@ -29,26 +29,34 @@ Soteria is a desktop app for a garage or shop, and a web portal for its customer
     - [Staff accounts](#staff-accounts)
     - [Staff services](#staff-services)
 - [Chapter 2: Features across several pages](#chapter-2-features-across-several-pages)
-  - [Login session and page guard (desktop)](#login-session-and-page-guard-desktop)
-  - [Design system and shared components](#design-system-and-shared-components)
-  - [Fuzzy search with search-aware tab counts](#fuzzy-search-with-search-aware-tab-counts)
-  - [Stock and kits on service orders](#stock-and-kits-on-service-orders)
-  - [Prices: calculated, manual and frozen](#prices-calculated-manual-and-frozen)
-  - [Service versions](#service-versions)
-  - [Archive and restore](#archive-and-restore)
-  - [Vendor links and receiving](#vendor-links-and-receiving)
-  - [Reorder calculation and "Reorder" on order lines](#reorder-calculation-and-reorder-on-order-lines)
-  - [New item from an order line](#new-item-from-an-order-line)
-  - [Tags](#tags)
-  - [SKU uniqueness across inventory types](#sku-uniqueness-across-inventory-types)
-  - [Generic table commands and typed data](#generic-table-commands-and-typed-data)
-  - [Appointments make service orders](#appointments-make-service-orders)
-  - [Services push to the web](#services-push-to-the-web)
-  - [Appointments pull from the web](#appointments-pull-from-the-web)
-  - [Printing and file export](#printing-and-file-export)
-  - [Database migrations at start](#database-migrations-at-start)
-  - [Test data for a new database](#test-data-for-a-new-database)
-  - [Safe forms: unsaved changes and late answers](#safe-forms-unsaved-changes-and-late-answers)
+  - [Desktop app](#desktop-app-1)
+    - [Login session and page guard (desktop)](#login-session-and-page-guard-desktop)
+    - [Design system and shared components](#design-system-and-shared-components)
+    - [Fuzzy search with search-aware tab counts](#fuzzy-search-with-search-aware-tab-counts)
+    - [Stock and kits on service orders](#stock-and-kits-on-service-orders)
+    - [Prices: calculated, manual and frozen](#prices-calculated-manual-and-frozen)
+    - [Service versions](#service-versions)
+    - [Archive and restore](#archive-and-restore)
+    - [Vendor links and receiving](#vendor-links-and-receiving)
+    - [Reorder calculation and "Reorder" on order lines](#reorder-calculation-and-reorder-on-order-lines)
+    - [New item from an order line](#new-item-from-an-order-line)
+    - [Tags](#tags)
+    - [SKU uniqueness across inventory types](#sku-uniqueness-across-inventory-types)
+    - [Generic table commands and typed data](#generic-table-commands-and-typed-data)
+    - [Appointments make service orders](#appointments-make-service-orders)
+    - [Printing and file export](#printing-and-file-export)
+    - [Database migrations at start](#database-migrations-at-start)
+    - [Test data for a new database](#test-data-for-a-new-database)
+    - [Safe forms: unsaved changes and late answers](#safe-forms-unsaved-changes-and-late-answers)
+  - [Web portal](#web-portal-1)
+    - [Staff session and role checks](#staff-session-and-role-checks)
+    - [Page addresses and access by role](#page-addresses-and-access-by-role)
+    - [Shared error format of the web API](#shared-error-format-of-the-web-api)
+    - [Times in UTC, shown in local time](#times-in-utc-shown-in-local-time)
+    - [Generated TypeScript types of the web API](#generated-typescript-types-of-the-web-api)
+  - [Both apps](#both-apps)
+    - [Services push to the web](#services-push-to-the-web)
+    - [Appointments pull from the web](#appointments-pull-from-the-web)
 - [Glossary](#glossary)
 
 ## Chapter 1: Features of each page
@@ -413,14 +421,13 @@ Customers use the page "Track my appointment" to find their request, see its sta
 - **Cancel**: "Cancel appointment" cancels a pending or approved request before it starts, after the customer accepts the cancel in a dialog.
   - **Difficulty:** The page and the server must use the same rule, and a staff decision can come at the same time.
   - **Solution:** The function `isCancellable` (cancel rule check) copies the server rule, so the button shows only when the rule permits the cancel. The server locks the request during the cancel.
+- **Local times**: see [Times in UTC, shown in local time](#times-in-utc-shown-in-local-time).
 
 #### Staff login
 
 Staff use this page to log in to the staff part of the web portal (any `/staff` address).
 
-- **Log in with a session**: staff type a username and a password, and the login stays after a page reload.
-  - **Difficulty:** The login page must not show for a short time while the portal checks the session.
-  - **Solution:** The portal shows nothing until the session check ends. The server keeps each session for 12 hours, and the browser keeps only a session cookie (`soteria_session`) that scripts cannot read.
+- **Log in with a session**: see [Staff session and role checks](#staff-session-and-role-checks).
 - **First administrator from the command line**: the tool `create_admin` (first account tool) makes the first administrator account.
   - **Difficulty:** Nobody can log in to make the first account.
   - **Solution:** A developer runs `create_admin` with a username. The tool asks for the password two times and does not show it.
@@ -438,14 +445,13 @@ Staff use the page "Appointments" to approve or reject the requests of customers
 - **Reject with a reason**: "Reject" opens a dialog with the field "Reason (optional)".
   - **Difficulty:** The customer must see why staff refused the request.
   - **Solution:** The server keeps the reason with the request, and the Tracking page shows it. The server ignores an empty reason.
+- **Local times**: see [Times in UTC, shown in local time](#times-in-utc-shown-in-local-time).
 
 #### Staff accounts
 
 Administrators use the page "Staff" to manage the accounts of staff members.
 
-- **Account list**: the page lists all staff accounts with the username, the role and the "Active" switch.
-  - **Difficulty:** Only administrators may see or change the accounts.
-  - **Solution:** The portal shows the page only to administrators. The server also checks the role on each account request.
+- **Account list**: the page lists all staff accounts with the username, the role and the "Active" switch. For the administrator check, see [Staff session and role checks](#staff-session-and-role-checks).
 - **Create an account**: "New account" opens a dialog for the username, the password and the role.
   - **Difficulty:** The database must not keep passwords as clear text.
   - **Solution:** The server keeps only an Argon2 hash of the password. It also refuses an empty username, a used username and a short password.
@@ -466,7 +472,9 @@ Administrators use the page "Services" to see the services from the desktop app 
 
 ## Chapter 2: Features across several pages
 
-### Login session and page guard (desktop)
+### Desktop app
+
+#### Login session and page guard (desktop)
 
 Every desktop page except Login and Register needs a logged-in user, and "Log out" in the side menu ends the session.
 
@@ -476,7 +484,7 @@ Pages: Login, Register, App shell and side menu, all other desktop pages.
 
 **Solution:** The app does the login check again on each page change. The session stays in memory only.
 
-### Design system and shared components
+#### Design system and shared components
 
 All desktop pages use one set of design tokens and shared parts, for example Page header, Banner and dialog.
 
@@ -486,7 +494,7 @@ Pages: all desktop pages.
 
 **Solution:** The team made a design system in Figma (a design tool) first. Then the code changed to 148 tokens and shared style files.
 
-### Fuzzy search with search-aware tab counts
+#### Fuzzy search with search-aware tab counts
 
 The search box of a list finds rows with typos, accents or a different word order, and the tabs count only matching rows.
 
@@ -496,7 +504,7 @@ Pages: Service orders list, Services list, Inventory list, Purchase orders list,
 
 **Solution:** Only words of 4 or more letters without digits accept typos: 1 typo, or 2 typos from 8 letters. The tab counts use only the matching rows.
 
-### Stock and kits on service orders
+#### Stock and kits on service orders
 
 Service orders in "En cours" or "Fini" take stock: items for item lines, and kits for assembly lines.
 
@@ -506,7 +514,7 @@ Pages: Service order edit, Service orders list, Inventory list.
 
 **Solution:** Each line now remembers the items or kits that it took, and only the difference moves. A migration converts old lines to built kits.
 
-### Prices: calculated, manual and frozen
+#### Prices: calculated, manual and frozen
 
 Assemblies and services use a calculated price unless the user sets a manual price, and order lines freeze their price when the user adds them.
 
@@ -516,7 +524,7 @@ Pages: Service order edit, Service detail, Inventory create, Inventory edit.
 
 **Solution:** Each line saves its price, cost and discount when the user adds it. The app splits a service line over its parts by price share and calculates tax per tax class.
 
-### Service versions
+#### Service versions
 
 "Publish" saves the working copy of a service as a numbered version, and appointments and service orders point to a version.
 
@@ -526,7 +534,7 @@ Pages: Services list, Service detail, Service order edit, Appointments.
 
 **Solution:** The working copy and its versions are rows in one table. The Rust backend compares the working copy with the newest version and shows "Unpublished changes".
 
-### Archive and restore
+#### Archive and restore
 
 Users archive service orders, services and inventory records in place of a delete, and restore them later.
 
@@ -536,7 +544,7 @@ Pages: Service orders list, Service order edit, Services list, Service detail, I
 
 **Solution:** Archived records stay in the database, but lists and pickers hide them. The user chooses to unbuild or discard the kits, and a real delete works only when nothing uses the record.
 
-### Vendor links and receiving
+#### Vendor links and receiving
 
 Items and boxes have several vendor links with cost, vendor SKU and preferred vendor, and a purchase order receipt adds stock.
 
@@ -546,7 +554,7 @@ Pages: Inventory create, Inventory edit, Purchase order detail.
 
 **Solution:** New link tables hold the vendor list, and a migration moves the old vendor column into them. A receipt changes only the stock, never a cost.
 
-### Reorder calculation and "Reorder" on order lines
+#### Reorder calculation and "Reorder" on order lines
 
 The app calculates the items to buy and the suggested quantities, and service order lines show "Reorder" when stock is missing.
 
@@ -556,7 +564,7 @@ Pages: Reorder list, Service order edit.
 
 **Solution:** The needed-by date is the appointment date, else the due date minus 2 days, else today. Only purchase orders with an expected date before that date count.
 
-### New item from an order line
+#### New item from an order line
 
 "New item…" on a service order or a purchase order creates a missing inventory record and adds it as a line.
 
@@ -566,7 +574,7 @@ Pages: Service order edit, Purchase order detail.
 
 **Solution:** One Rust command does all steps in one transaction. It uses the same SKU rules as the inventory form.
 
-### Tags
+#### Tags
 
 Users add free tags to items, boxes, labour and assemblies, and then filter the inventory list by tag.
 
@@ -576,7 +584,7 @@ Pages: Inventory list, Inventory create, Inventory edit.
 
 **Solution:** Tag names ignore case and spaces at the ends. "Save" creates new tags and deletes tags that no record uses.
 
-### SKU uniqueness across inventory types
+#### SKU uniqueness across inventory types
 
 Each SKU belongs to only one record across items, boxes, labour and assemblies.
 
@@ -586,7 +594,7 @@ Pages: Inventory create, Inventory edit, "New item…" dialog.
 
 **Solution:** The forms and the new Rust commands check the SKU before "Save". The check ignores case and spaces at the ends.
 
-### Generic table commands and typed data
+#### Generic table commands and typed data
 
 A Rust macro (a code generator) gives each table 5 standard commands, and the Rust data types also generate the TypeScript types of the frontend.
 
@@ -596,7 +604,7 @@ Pages: all desktop pages (behind the screen).
 
 **Solution:** A migration gives each junction table an `id` column. The team deleted the generic write and delete commands where business rules apply.
 
-### Appointments make service orders
+#### Appointments make service orders
 
 Each approved appointment gets one service order when the Appointments page opens.
 
@@ -606,27 +614,7 @@ Pages: Appointments, Service orders list, Service order edit.
 
 **Solution:** The database lets each appointment link to only one service order. The new order has status "En attente" and one line with the published service version.
 
-### Services push to the web
-
-Publish, archive and restore of a service send the service to the web portal.
-
-Pages: Service detail, Services list, Booking, Staff services.
-
-**Difficulty:** The web portal can be down. Publish must never fail because of it.
-
-**Solution:** The desktop app saves the change locally first and sends it in the background. A "not sent" mark makes each later sync send it again.
-
-### Appointments pull from the web
-
-The desktop app copies approved, rejected and cancelled web appointments and their customers into its local database.
-
-Pages: Appointments ("Web connection…"), Service orders list, Staff appointments.
-
-**Difficulty:** The desktop app must get only the changes since the last sync. A cancelled appointment must also undo the local work.
-
-**Solution:** The desktop app keeps a sync cursor and asks only for later changes. A cancel archives the waiting service order of that appointment.
-
-### Printing and file export
+#### Printing and file export
 
 Users print a page with the system print dialog (also "Save as PDF") and save text files with a "Save as" dialog.
 
@@ -636,7 +624,7 @@ Pages: Service order edit, Purchase order detail.
 
 **Solution:** A Rust command opens the print dialog. Another Rust command opens the "Save as" dialog and writes the file.
 
-### Database migrations at start
+#### Database migrations at start
 
 At each start, the desktop app upgrades an old local database step by step.
 
@@ -646,7 +634,7 @@ Pages: none directly. The upgrade runs when the desktop app starts.
 
 **Solution:** A migration rebuilds such a table in one transaction. The team tests each migration on copies of a real database and runs it twice to show no change.
 
-### Test data for a new database
+#### Test data for a new database
 
 A new database loads test data with one record for each state of services, appointments, orders, kits and low stock.
 
@@ -656,7 +644,7 @@ Pages: all desktop pages (on a new database).
 
 **Solution:** The first test row has a fixed id, so the load stops on a database that already has data. The data loads after the migrations, and then the app fills the missing line prices. A better start check is planned (Jira bug SS-278).
 
-### Safe forms: unsaved changes and late answers
+#### Safe forms: unsaved changes and late answers
 
 "Save" and "Cancel" follow the real changes of a form, and a slow server answer cannot replace a newer answer.
 
@@ -665,6 +653,80 @@ Pages: Service order edit, Purchase order detail, Inventory create, Inventory ed
 **Difficulty:** On Linux, WebKitGTK reads invalid text in number and date fields as empty. Answers of 2 requests can also arrive in the wrong order.
 
 **Solution:** The form asks the field if its text is valid. Each request gets a token, and the page keeps only the answer of the newest token.
+
+### Web portal
+
+#### Staff session and role checks
+
+Each `/staff` page needs a staff session of 12 hours, and the requests for staff accounts and service changes also need the administrator role.
+
+Pages: Staff login, Staff appointments, Staff accounts, Staff services.
+
+**Difficulty:** A person can send a request directly to the server and skip the checks of the pages. The login page must also not show for a short time during the session check.
+
+**Solution:** The server reads the session cookie `soteria_session` (login token cookie) on each request and checks the role of the account. The portal shows nothing until its first session check ends, and scripts cannot read the cookie.
+
+#### Page addresses and access by role
+
+One router (address-to-page switch) shows the page for each address, and the menu shows "Staff" and "Services" only to administrators.
+
+Pages: Booking, Tracking, Staff login, Staff appointments, Staff accounts, Staff services.
+
+**Difficulty:** The "Back" button and a page reload must show the page of the address. An internal user can also type the address of an administrator page.
+
+**Solution:** The router keeps each page change in the browser history and opens Booking for an unknown address. An internal user who opens `/staff/accounts` or `/staff/services` gets the Staff appointments page.
+
+#### Shared error format of the web API
+
+All requests of the web pages get errors in one form, with an error kind and a message that the page shows to the user.
+
+Pages: Booking, Tracking, Staff login, Staff appointments, Staff accounts, Staff services.
+
+**Difficulty:** Each page must show a clear message for each error, also when the server is not available. Some pages must also do an action for one error kind.
+
+**Solution:** The server sends `code` (error kind), `message` and, for a time conflict, `conflict` (conflict kind). The function `apiRequest` (calls the server) shows the login page again after the kind "unauthenticated", and Booking uses the conflict kind "slotTaken".
+
+#### Times in UTC, shown in local time
+
+The server keeps and sends all times in UTC, and each page shows them in the local time zone of the browser.
+
+Pages: Booking, Tracking, Staff appointments, Staff accounts.
+
+**Difficulty:** Customers, staff and the server can be in different time zones. A time must show the same moment on each page.
+
+**Solution:** The server sends each time as an ISO date in UTC. Shared format functions, for example `formatDateTime` (date and time text), show it in the local time zone and date style.
+
+#### Generated TypeScript types of the web API
+
+The Rust data types of the web server generate the TypeScript types that the web pages use for requests and answers.
+
+Pages: all web pages (behind the screen).
+
+**Difficulty:** The Rust server and the Svelte pages must use the same fields for each request and answer. Two copies that people write by hand can become different.
+
+**Solution:** The tool ts-rs (Rust-to-TypeScript generator) writes one TypeScript file for each API type when `cargo test` runs. The desktop app uses the same tool for its own types, see [Generic table commands and typed data](#generic-table-commands-and-typed-data).
+
+### Both apps
+
+#### Services push to the web
+
+Publish, archive and restore of a service send the service to the web portal.
+
+Pages: Service detail, Services list, Booking, Staff services.
+
+**Difficulty:** The web portal can be down. Publish must never fail because of it.
+
+**Solution:** The desktop app saves the change locally first and sends it in the background. A "not sent" mark makes each later sync send it again.
+
+#### Appointments pull from the web
+
+The desktop app copies approved, rejected and cancelled web appointments and their customers into its local database.
+
+Pages: Appointments ("Web connection…"), Service orders list, Staff appointments.
+
+**Difficulty:** The desktop app must get only the changes since the last sync. A cancelled appointment must also undo the local work.
+
+**Solution:** The desktop app keeps a sync cursor and asks only for later changes. A cancel archives the waiting service order of that appointment.
 
 ## Glossary
 
@@ -675,16 +737,20 @@ Pages: Service order edit, Purchase order detail, Inventory create, Inventory ed
 - **Banner**: a message bar at the top of a page, for an error, an info or a success.
 - **box**: a pack that holds a fixed count of one item.
 - **calculated price**: the sum of the line prices of an assembly or a service.
+- **cargo test**: the command that runs the Rust tests of a Rust project.
 - **CSV**: a text table that spreadsheets can open.
 - **design token**: a named color, size or font that all pages use.
 - **dialog**: a pop-up window that asks the user to choose or to type.
 - **draft**: a service that is not published yet.
 - **effective price**: the manual price of an assembly, or its calculated price when it has no manual price.
 - **En attente, En cours, Fini**: the service order statuses "waiting", "in progress" and "finished".
+- **error kind**: a short code in an error answer of the web server, for example "unauthenticated" or "slotTaken".
 - **frontend**: the part of the desktop app that shows the pages.
 - **frozen price**: a price that a line saves when the user adds it, and that does not change later.
 - **hand price**: a unit price that the user types on a service order line in place of the current price.
 - **hash**: a fixed fingerprint of a text. Nobody can turn a hash back into the text.
+- **internal user**: a staff role on the web portal that reviews appointment requests, but cannot manage staff accounts or services.
+- **ISO date**: a standard text form of a date and time, for example "2026-12-11T09:30:00Z".
 - **junction table**: a table that links 2 other tables.
 - **kit**: one built assembly in stock. "Build" and "Unbuild" change the number of kits.
 - **labour**: a work task with a price and a duration.
@@ -695,18 +761,22 @@ Pages: Service order edit, Purchase order detail, Inventory create, Inventory ed
 - **popover**: a small panel that opens next to a clicked button or entry.
 - **publish**: the action that makes the working copy of a service the new version for customers.
 - **purchase order (PO)**: an order of items and boxes from one vendor.
+- **router**: the code that shows the page for each address in the web portal.
 - **Rust backend**: the part of the desktop app that runs on the computer and works with the database.
 - **salt**: random data that the app adds to a password before the hash.
+- **server (web)**: the Rust part of the web portal that works with its database and answers the requests of the pages.
 - **service order**: a work job of the shop for a customer.
 - **session cookie**: a small browser value that keeps a staff member logged in.
 - **SKU**: the stock code of one inventory record.
 - **SQLite**: the database engine that keeps the local data of the desktop app.
-- **sync**: the exchange of services and appointments between the desktop app and the web portal.
+- **Svelte**: the framework of the pages of the desktop app and the web portal.
 - **sync cursor**: the web time of the last sync. The next sync asks only for later changes.
+- **sync**: the exchange of services and appointments between the desktop app and the web portal.
 - **tax class**: a named tax rate that an inventory record uses.
 - **token**: a request counter. The page uses it to ignore answers that arrive late.
 - **transaction**: a group of database steps that all happen, or none happen.
-- **TypeScript**: the programming language of the pages of the desktop app.
+- **ts-rs**: a tool that writes TypeScript types from Rust data types.
+- **TypeScript**: the programming language of the pages of the desktop app and the web portal.
 - **UTC**: world standard time, the same for all time zones.
 - **vendor link**: the link of an item or box to a vendor, with cost, vendor SKU and a preferred flag.
 - **version**: a frozen, numbered copy of a service that a publish makes.

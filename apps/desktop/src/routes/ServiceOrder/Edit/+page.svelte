@@ -32,7 +32,9 @@
     currentLinePrice,
     discountText,
     lineDiscount,
+    lineMargin,
     lineTotal,
+    moneyText,
     priceChanged,
     priceValid,
     unitPriceInput,
@@ -449,6 +451,31 @@
     }, 150);
     return () => clearTimeout(timer);
   });
+
+  // ---- Order tools (SS-266) -----------------------------------------------
+
+  // "Show cost" is a view setting, not saved: app has no roles yet (Q39).
+  let showCost = $state(false);
+  /** Name and Changed, Qty, Unit price, Discount, [cost, margin], Total, [action] */
+  const columnCount = $derived((locked ? 6 : 7) + (showCost ? 2 : 0));
+  let resetting = $state(false);
+  // Rust refuses a reset outside "En attente"; it works on saved order only.
+  const canReset = $derived(!isNew && order?.statusId === STATUS_WAITING);
+
+  async function resetPrices() {
+    if (!order || dirty || resetting || saving || stockBusy) return;
+    const id = order.id;
+    resetting = true;
+    saveError = null;
+    try {
+      await invoke("reset_service_order_prices", { id });
+      await load(id);
+    } catch (e) {
+      saveError = e instanceof Error ? e.message : String(e);
+    } finally {
+      resetting = false;
+    }
+  }
 
   // ---- Adding and removing lines ----------------------------------------
 
@@ -886,6 +913,10 @@
     </td>
   {/if}
   <td class="cell-money">{discountText(lineDiscount(line))}</td>
+  {#if showCost}
+    <td class="cell-money">{formatMoney(line.price.unitCost)}</td>
+    <td class="cell-money">{moneyText(lineMargin(line))}</td>
+  {/if}
   <td class="cell-money">{formatMoney(lineTotal(line))}</td>
 {/snippet}
 
@@ -955,6 +986,31 @@
               {createdName} created and added.
             </Banner>
           {/if}
+
+          <div class="order-tools">
+            <label class="switch-label">
+              <input
+                type="checkbox"
+                class="switch"
+                role="switch"
+                bind:checked={showCost}
+              />
+              Show cost
+            </label>
+            <div class="order-actions">
+              {#if canReset}
+                <button
+                  type="button"
+                  class="btn btn-secondary"
+                  disabled={dirty || resetting || saving || stockBusy}
+                  title={dirty ? "Save or cancel your changes first" : undefined}
+                  onclick={resetPrices}
+                >
+                  {resetting ? "Resetting…" : "Reset prices"}
+                </button>
+              {/if}
+            </div>
+          </div>
         </div>
 
         <form
@@ -1085,7 +1141,11 @@
                   <col class="col-qty" />
                   <col class="col-price" />
                   <col class="col-money" />
-                  <col class="col-money" />
+                  {#if showCost}
+                    <col class="col-money" />
+                    <col class="col-margin" />
+                  {/if}
+                  <col class={showCost ? "col-total-wide" : "col-money"} />
                   {#if !locked}<col class="col-action" />{/if}
                 </colgroup>
                 <thead>
@@ -1097,6 +1157,10 @@
                       Unit price
                     </th>
                     <th class="cell-money">Discount</th>
+                    {#if showCost}
+                      <th class="cell-money">Unit cost</th>
+                      <th class="cell-money">Margin</th>
+                    {/if}
                     <th class="cell-money">Total</th>
                     {#if !locked}<th class="col-action"></th>{/if}
                   </tr>
@@ -1131,7 +1195,7 @@
                           }}
                         />
                       </td>
-                      <td colspan="3"></td>
+                      <td colspan={columnCount - 4}></td>
                       <td class="col-action">
                         <button
                           type="button"
@@ -1200,7 +1264,7 @@
                         <td class="col-qty">
                           {part.quantity * (service.quantity ?? 0)}
                         </td>
-                        <td colspan={locked ? 3 : 4}></td>
+                        <td colspan={columnCount - 3}></td>
                       </tr>
                     {/each}
                   {/each}
@@ -1264,7 +1328,7 @@
                   {/each}
                   {#if draft.services.length === 0 && draft.lines.length === 0}
                     <tr class="state-row">
-                      <td colspan={locked ? 6 : 7}>
+                      <td colspan={columnCount}>
                         <p class="empty-state">Nothing on this order yet.</p>
                       </td>
                     </tr>
@@ -1308,7 +1372,7 @@
         </form>
 
         <div class="so-side">
-          <OrderTotalsCard {totals} />
+          <OrderTotalsCard {totals} {showCost} />
         </div>
       </div>
     {/if}
@@ -1535,6 +1599,25 @@
   }
   .contents-table .col-qty {
     text-align: left;
+  }
+  /* Show cost on: Margin narrow, Total at SKU width */
+  .contents-table .col-margin {
+    width: var(--table-col-narrow-width);
+  }
+  .contents-table .col-total-wide {
+    width: var(--table-col-sku-width);
+  }
+  /* Order tools row: Show cost left, order actions right */
+  .order-tools {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-12);
+    min-height: var(--control-height-md);
+  }
+  .order-actions {
+    display: flex;
+    gap: var(--space-8);
   }
   /* Kind and SKU under name (Table cell primary-sub) */
   .line-sub {

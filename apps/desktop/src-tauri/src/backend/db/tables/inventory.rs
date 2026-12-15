@@ -5,7 +5,8 @@ use super::archive::refuse_archived;
 use super::complete_assembly::{self, CompleteAssemblyInput};
 use super::complete_service::{in_transaction, open, sql};
 use super::complete_service_order::orders_holding_assembly;
-use super::crud_tables::{Item, ItemBox};
+use super::crud_tables::{Item, ItemBox, Labour};
+use super::vendor_links::{self, VendorLinkOwner};
 use crate::backend::db::service_migration::STATUS_VERSION;
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -478,6 +479,100 @@ pub(crate) fn check_sku_free(
 ) -> Result<(), String> {
   if sql(sku_taken(connection, sku.as_deref().unwrap_or(""), except))? {
     return Err(SKU_IN_USE.into());
+  }
+  Ok(())
+}
+
+/// New record of "New item…" on a service order or a purchase order
+/// (SS-265): `{ item: … }`, `{ box: … }` or `{ labour: … }`. No assemblies.
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum OrderRecord {
+  Item(Item),
+  #[serde(rename = "box")]
+  ItemBox(ItemBox),
+  Labour(Labour),
+}
+
+/// Vendor of a purchase order and cost of one unit (or one box) from it.
+#[derive(Debug, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct OrderVendorLink {
+  vendor_id: i64,
+  cost: Option<f64>,
+}
+
+/// Creates `record` in one transaction, with a link to vendor of
+/// `vendor_link` for an item or a box (preferred when it is first link).
+/// Same rules as inventory forms: name, SKU that no other record has (see
+/// [`sku_taken`]), price and cost 0 or more; a box needs an item inside and
+/// 1 or more items per box, labour a duration of 1 minute or more. A new item
+/// or box starts with 0 in stock. Returns new id.
+#[tauri::command]
+pub(crate) fn create_inventory_for_order(
+  record: OrderRecord,
+  vendor_link: Option<OrderVendorLink>,
+) -> Result<i64, String> {
+  in_transaction(|connection| create_for_order(connection, record, vendor_link))
+}
+
+pub(crate) fn create_for_order(
+  connection: &Connection,
+  record: OrderRecord,
+  vendor_link: Option<OrderVendorLink>,
+) -> Result<i64, String> {
+  if matches!(record, OrderRecord::Labour(_)) && vendor_link.is_some() {
+    return Err("Labour has no vendor".into());
+  }
+  let (owner, id) = match record {
+    OrderRecord::Item(mut item) => {
+      check_name_and_sku("item", &item.name, &item.sku)?;
+      check_money(item.price, item.cost)?;
+      check_sku_free(connection, &item.sku, None)?;
+      item.name = item.name.trim().to_string();
+      item.sku = trimmed(item.sku);
+      item.quantity = Some(0);
+      let id = sql(item.insert(connection))?;
+      (Some(VendorLinkOwner::Item(id)), id)
+    }
+    OrderRecord::ItemBox(mut item_box) => {
+      check_box(&item_box)?;
+      check_money(item_box.price, item_box.cost)?;
+      check_sku_free(connection, &item_box.sku, None)?;
+      item_box.name = item_box.name.trim().to_string();
+      item_box.sku = trimmed(item_box.sku);
+      item_box.quantity = Some(0);
+      let id = insert_box(connection, &item_box)?;
+      (Some(VendorLinkOwner::ItemBox(id)), id)
+    }
+    OrderRecord::Labour(mut labour) => {
+      check_name_and_sku("labour", &labour.name, &labour.sku)?;
+      check_money(labour.price, labour.cost)?;
+      if labour.duration.is_none_or(|minutes| minutes < 1) {
+        return Err("The duration must be 1 minute or more".into());
+      }
+      check_sku_free(connection, &labour.sku, None)?;
+      labour.name = labour.name.trim().to_string();
+      labour.sku = trimmed(labour.sku);
+      (None, sql(labour.insert(connection))?)
+    }
+  };
+  if let (Some(owner), Some(link)) = (owner, vendor_link) {
+    vendor_links::add_link(connection, owner, link.vendor_id, link.cost)?;
+  }
+  Ok(id)
+}
+
+/// Rules of price and cost: empty, or 0 or more.
+fn check_money(price: Option<f64>, cost: Option<f64>) -> Result<(), String> {
+  let bad = |value: Option<f64>| value.is_some_and(|value| value.is_nan() || value < 0.0);
+  if bad(price) {
+    return Err("The price must be 0 or more".into());
+  }
+  if bad(cost) {
+    return Err("The cost must be 0 or more".into());
   }
   Ok(())
 }
@@ -1173,5 +1268,258 @@ mod type_change_tests {
       }),
     );
     assert_eq!(refused.unwrap_err(), "Clip is archived.");
+  }
+}
+
+#[cfg(test)]
+mod order_record_tests {
+  use super::*;
+
+  /// Vendors 1 and 2, item 1 (SKU "PAD-1"), labour 1 (SKU "FIT").
+  fn database() -> Connection {
+    let connection = Connection::open_in_memory().unwrap();
+    connection
+      .pragma_update(None, "foreign_keys", true)
+      .unwrap();
+    connection
+      .execute_batch(include_str!("../../../../../db/soteria-schema.sql"))
+      .unwrap();
+    connection
+      .execute_batch(
+        "INSERT INTO vendor (id, name) VALUES (1, 'Parts Inc'), (2, 'Other');
+         INSERT INTO item (id, sku, name) VALUES (1, 'PAD-1', 'Pad');
+         INSERT INTO labour (id, sku, name, duration) VALUES (1, 'FIT', 'Fit', 30);",
+      )
+      .unwrap();
+    connection
+  }
+
+  /// Runs a create in a transaction kept only on success, as command does.
+  fn create(
+    connection: &Connection,
+    record: OrderRecord,
+    vendor_link: Option<OrderVendorLink>,
+  ) -> Result<i64, String> {
+    let transaction = connection.unchecked_transaction().unwrap();
+    let result = create_for_order(&transaction, record, vendor_link);
+    if result.is_ok() {
+      transaction.commit().unwrap();
+    }
+    result
+  }
+
+  fn item(sku: &str) -> OrderRecord {
+    OrderRecord::Item(Item {
+      sku: Some(sku.into()),
+      name: " Wiper blade ".into(),
+      cost: Some(6.5),
+      price: Some(14.0),
+      quantity: Some(9),
+      ..Item::default()
+    })
+  }
+
+  fn item_box(contained: Option<i64>, per_box: Option<i64>) -> OrderRecord {
+    OrderRecord::ItemBox(ItemBox {
+      sku: Some("PAD-BOX".into()),
+      name: "Pad box".into(),
+      cost: Some(40.0),
+      contained_item_id: contained,
+      contained_quantity: per_box,
+      ..ItemBox::default()
+    })
+  }
+
+  fn labour(duration: Option<i64>) -> OrderRecord {
+    OrderRecord::Labour(Labour {
+      sku: Some("ALIGN".into()),
+      name: "Alignment".into(),
+      price: Some(90.0),
+      duration,
+      ..Labour::default()
+    })
+  }
+
+  fn link(vendor_id: i64, cost: f64) -> Option<OrderVendorLink> {
+    Some(OrderVendorLink {
+      vendor_id,
+      cost: Some(cost),
+    })
+  }
+
+  fn count(connection: &Connection, query: &str) -> i64 {
+    connection.query_row(query, (), |row| row.get(0)).unwrap()
+  }
+
+  type Links = Vec<(i64, i64, Option<f64>, bool)>;
+
+  fn links(connection: &Connection, table: &str, owner: &str) -> Links {
+    let mut statement = connection
+      .prepare(&format!(
+        "SELECT {owner}_id, vendor_id, cost, preferred FROM {table} ORDER BY {owner}_id"
+      ))
+      .unwrap();
+    statement
+      .query_map((), |row| {
+        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+      })
+      .unwrap()
+      .collect::<Result<_, _>>()
+      .unwrap()
+  }
+
+  #[test]
+  fn creates_item_with_trimmed_fields_and_no_stock() {
+    let connection = database();
+    let id = create(&connection, item("  WB-18 "), None).unwrap();
+    assert_eq!(id, 2);
+    let row: (String, String, Option<f64>, Option<f64>, Option<i64>) = connection
+      .query_row(
+        "SELECT sku, name, cost, price, quantity FROM item WHERE id = ?1",
+        (id,),
+        |row| {
+          Ok((
+            row.get(0)?,
+            row.get(1)?,
+            row.get(2)?,
+            row.get(3)?,
+            row.get(4)?,
+          ))
+        },
+      )
+      .unwrap();
+    assert_eq!(
+      row,
+      (
+        "WB-18".into(),
+        "Wiper blade".into(),
+        Some(6.5),
+        Some(14.0),
+        Some(0)
+      )
+    );
+    // No vendor link without a vendor (service order).
+    assert!(links(&connection, "junc_item_vendor", "item").is_empty());
+  }
+
+  #[test]
+  fn item_of_purchase_order_gets_preferred_vendor_link() {
+    let connection = database();
+    let id = create(&connection, item("WB-18"), link(1, 6.25)).unwrap();
+    assert_eq!(
+      links(&connection, "junc_item_vendor", "item"),
+      vec![(id, 1, Some(6.25), true)]
+    );
+  }
+
+  #[test]
+  fn creates_box_with_vendor_link() {
+    let connection = database();
+    let id = create(&connection, item_box(Some(1), Some(10)), link(2, 40.0)).unwrap();
+    let row: (Option<i64>, Option<i64>, Option<i64>) = connection
+      .query_row(
+        "SELECT contained_item_id, contained_quantity, quantity FROM item_box WHERE id = ?1",
+        (id,),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+      )
+      .unwrap();
+    assert_eq!(row, (Some(1), Some(10), Some(0)));
+    assert_eq!(
+      links(&connection, "junc_item_box_vendor", "item_box"),
+      vec![(id, 2, Some(40.0), true)]
+    );
+    assert!(links(&connection, "junc_item_vendor", "item").is_empty());
+  }
+
+  #[test]
+  fn creates_labour() {
+    let connection = database();
+    let id = create(&connection, labour(Some(45)), None).unwrap();
+    let duration: Option<i64> = connection
+      .query_row("SELECT duration FROM labour WHERE id = ?1", (id,), |row| {
+        row.get(0)
+      })
+      .unwrap();
+    assert_eq!(duration, Some(45));
+  }
+
+  #[test]
+  fn refuses_sku_of_any_record_in_any_case() {
+    let connection = database();
+    assert_eq!(
+      create(&connection, item(" pad-1 "), link(1, 1.0)),
+      Err(SKU_IN_USE.into())
+    );
+    // SKU of labour blocks an item too.
+    assert_eq!(
+      create(&connection, item("fit"), None),
+      Err(SKU_IN_USE.into())
+    );
+  }
+
+  #[test]
+  fn box_with_archived_item_inside_is_refused() {
+    let connection = database();
+    connection
+      .execute("UPDATE item SET archived = 1 WHERE id = 1", ())
+      .unwrap();
+    assert_eq!(
+      create(&connection, item_box(Some(1), Some(10)), link(1, 40.0)).unwrap_err(),
+      "Pad is archived."
+    );
+    assert_eq!(count(&connection, "SELECT COUNT(*) FROM item_box"), 0);
+  }
+
+  #[test]
+  fn refusals_create_nothing() {
+    let connection = database();
+    let blank_name = OrderRecord::Item(Item {
+      sku: Some("NEW".into()),
+      name: "  ".into(),
+      ..Item::default()
+    });
+    let negative_cost = OrderRecord::Item(Item {
+      sku: Some("NEW".into()),
+      name: "New".into(),
+      cost: Some(-1.0),
+      ..Item::default()
+    });
+    let refused = [
+      (blank_name, None),
+      (negative_cost, None),
+      (item(""), None),
+      (item_box(None, Some(10)), None),
+      (item_box(Some(1), Some(0)), None),
+      (labour(None), None),
+      (labour(Some(0)), None),
+      (labour(Some(30)), link(1, 1.0)),
+      // Unknown vendor: item row is rolled back.
+      (item("WB-18"), link(9, 1.0)),
+      // Unknown item inside.
+      (item_box(Some(9), Some(10)), None),
+    ];
+    for (record, vendor_link) in refused {
+      assert!(create(&connection, record, vendor_link).is_err());
+    }
+    assert_eq!(count(&connection, "SELECT COUNT(*) FROM item"), 1);
+    assert_eq!(count(&connection, "SELECT COUNT(*) FROM item_box"), 0);
+    assert_eq!(count(&connection, "SELECT COUNT(*) FROM labour"), 1);
+    assert_eq!(
+      count(&connection, "SELECT COUNT(*) FROM junc_item_vendor"),
+      0
+    );
+  }
+
+  #[test]
+  fn record_json_shape() {
+    let record: OrderRecord = serde_json::from_str(
+      r#"{"box": {"id": 0, "sku": "B", "name": "B", "cost": null, "price": null,
+          "quantity": 0, "containedItemId": 1, "containedQuantity": 4,
+          "discountId": null, "taxClassId": null, "lowStockAt": null}}"#,
+    )
+    .unwrap();
+    assert!(matches!(record, OrderRecord::ItemBox(_)));
+    let link: OrderVendorLink = serde_json::from_str(r#"{"vendorId": 3, "cost": 2.5}"#).unwrap();
+    assert_eq!((link.vendor_id, link.cost), (3, Some(2.5)));
   }
 }

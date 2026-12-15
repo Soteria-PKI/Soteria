@@ -5,6 +5,9 @@
   import { invoke } from "@tauri-apps/api/core";
   import Banner from "$lib/components/Banner.svelte";
   import Icon from "$lib/components/Icon.svelte";
+  import NewItemDialog, {
+    type CreatedRecord,
+  } from "$lib/components/NewItemDialog.svelte";
   import PageHeader from "$lib/components/PageHeader.svelte";
   import Select, { type SelectOption } from "$lib/components/Select.svelte";
   import {
@@ -213,6 +216,7 @@
     untrack(() => {
       saveError = null;
       savedPath = null;
+      createdName = null;
       cancelReceipt();
       if (id?.startsWith(TEMP_PREFIX)) initNew();
       else load(Number(id));
@@ -228,6 +232,8 @@
 
   // The dropdown options are only needed when the form is editable.
   let optionsLoaded = false;
+  /** Pickers and "New item…" need vendors, items and boxes. */
+  let optionsReady = $state(false);
   $effect(() => {
     if (!editable || optionsLoaded) return;
     optionsLoaded = true;
@@ -257,6 +263,7 @@
             vendorSku: l.vendorSku,
           })),
         ];
+        optionsReady = true;
       })
       .catch((e) => {
         optionsLoaded = false;
@@ -460,6 +467,48 @@
     draft?.lines.splice(index, 1);
   }
 
+  // ---- "New item…" (SS-265) -----------------------------------------------
+
+  let newItemOpen = $state(false);
+  /** Name of record that "New item…" created; Banner shows it. */
+  let createdName = $state<string | null>(null);
+
+  /**
+   * Line of a created item or box at top of its kind (items before boxes, as
+   * a read gives them), quantity 1, cost of dialog. With a
+   * vendor, record has a link to it, so picker lists it under that vendor.
+   */
+  function addCreated(created: CreatedRecord) {
+    newItemOpen = false;
+    if (!draft || created.type === "labour") return;
+    const kind: LineKind = created.type === "item" ? "item" : "itemBox";
+    if (created.type === "item") items.push(created.record);
+    else itemBoxes.push(created.record);
+    const { record } = created;
+    if (draft.vendorId !== null) {
+      links.push({
+        key: lineKey(kind, record.id),
+        vendorId: draft.vendorId,
+        cost: record.cost,
+        vendorSku: null,
+      });
+    }
+    draft.lines.unshift({
+      kind,
+      id: record.id,
+      name: record.name,
+      sku: record.sku,
+      quantity: 1,
+      cost: record.cost,
+      received: null,
+      archived: false,
+    });
+    draft.lines.sort(
+      (a, b) => Number(a.kind === "itemBox") - Number(b.kind === "itemBox"),
+    );
+    createdName = record.name;
+  }
+
   // ---- Saving -------------------------------------------------------------
 
   // Body of create_complete_purchase_order / update_complete_purchase_order.
@@ -505,6 +554,7 @@
     if (isNew) goto("/purchase-orders");
     else if (complete) draft = toDraft(complete);
     saveError = null;
+    createdName = null;
   }
 
   async function save() {
@@ -677,7 +727,20 @@
      top, so a large order needs no scroll to add a line. -->
 {#snippet linesTable(lines: Line[], canEdit: boolean)}
   <div class="contents-card">
-    <h2 class="card-title">Contents</h2>
+    <div class="contents-head">
+      <h2 class="card-title">Contents</h2>
+      {#if canEdit}
+        <button
+          type="button"
+          class="btn btn-secondary btn-sm"
+          disabled={saving || !optionsReady}
+          onclick={() => (newItemOpen = true)}
+        >
+          <Icon name="plus" size="sm" />
+          New item…
+        </button>
+      {/if}
+    </div>
     <table class="data-table contents-table">
       <thead>
         <tr>
@@ -1030,6 +1093,11 @@
     {#if saveError}
       <Banner tone="error">{saveError}</Banner>
     {/if}
+    {#if createdName}
+      <Banner tone="success" ondismiss={() => (createdName = null)}>
+        {createdName} created and added.
+      </Banner>
+    {/if}
     {#if savedPath}
       <Banner tone="success" ondismiss={() => (savedPath = null)}>
         Saved to {savedPath}
@@ -1200,6 +1268,18 @@
   {/if}
 </section>
 
+{#if newItemOpen && draft}
+  <NewItemDialog
+    types={["item", "box"]}
+    {items}
+    vendor={draft.vendorId === null
+      ? null
+      : { id: draft.vendorId, name: vendorName }}
+    oncreated={addCreated}
+    oncancel={() => (newItemOpen = false)}
+  />
+{/if}
+
 <style>
   /* Detail page at full page width, as list pages: page padding and gutter */
   .po-detail {
@@ -1261,6 +1341,17 @@
     font-size: var(--text-sm);
     color: var(--text-muted);
     pointer-events: none;
+  }
+  /* Contents title row: title left, "New item…" at right end (SS-265) */
+  .contents-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-12);
+    padding: var(--space-12) var(--space-16);
+  }
+  .contents-head > .card-title {
+    margin: 0;
   }
   /* Differences card: title left, save buttons right */
   .differences-head {

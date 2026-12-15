@@ -275,6 +275,7 @@
             action: "var(--table-col-narrow-width)",
         }}
         headers={{ isNew: "" }}
+        headerLabels={{ isNew: "New" }}
         {rowClass}
         error={loadError}
     ></List>

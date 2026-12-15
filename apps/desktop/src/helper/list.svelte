@@ -12,6 +12,8 @@
   // widths (optional) sets the width of chosen columns, e.g. { status: "150px" }
   // headers (optional) replaces header text of chosen columns; "" leaves a
   // column without header text, e.g. { isNew: "" } for a "New" pill (SS-279)
+  // headerLabels (optional) names chosen header cells for screen readers,
+  // e.g. { isNew: "New" } for a column without header text
   // search + searchFields (optional) keep only rows that match (fuzzy search)
   // error (optional) shows a Banner alone in rows when no row is left
   // emptyText (optional) replaces "Nothing to see here!", e.g. "Loading…"
@@ -29,6 +31,7 @@
     rowClass,
     widths = {},
     headers = {},
+    headerLabels = {},
     search = "",
     searchFields,
     error,
@@ -42,6 +45,7 @@
     rowClass?: (item: I) => string | undefined;
     widths?: Partial<Record<string, string>>;
     headers?: Partial<Record<string, string>>;
+    headerLabels?: Partial<Record<string, string>>;
     search?: string;
     searchFields?: (item: I) => SearchField[];
     error?: string | null;
@@ -81,7 +85,10 @@
         <thead>
           <tr>
             {#each properties as property}
-              <th style:width={widths[property]}>
+              <th
+                style:width={widths[property]}
+                aria-label={headerLabels[property]}
+              >
                 {headers[property] ?? label(property)}
               </th>
             {/each}

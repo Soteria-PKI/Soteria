@@ -55,7 +55,11 @@ pub(crate) fn mark_appointment_seen(id: i64) -> Result<(), String> {
 ///
 /// Fails when database cannot be written.
 fn mark_seen(connection: &Connection, id: i64) -> Result<(), String> {
-  sql(connection.execute("UPDATE appointment SET is_new = 0 WHERE id = ?1", (id,)))?;
+  sql(connection.execute(
+    "UPDATE appointment SET is_new = 0
+     WHERE id = ?1",
+    (id,),
+  ))?;
   Ok(())
 }
 
@@ -435,6 +439,7 @@ mod tests {
   #[test]
   fn mark_seen_clears_only_its_appointment() {
     let connection = seeded();
+
     connection
       .execute("UPDATE appointment SET is_new = 1 WHERE id IN (6, 7)", ())
       .unwrap();
@@ -443,6 +448,7 @@ mod tests {
     mark_seen(&connection, 999).unwrap();
 
     let rows = read_all(&connection).unwrap();
+
     let is_new = |id: i64| {
       rows
         .iter()

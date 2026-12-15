@@ -262,16 +262,16 @@ pub(crate) fn mark_service_order_seen(id: i64) -> Result<(), String> {
   run(|transaction| mark_seen(transaction, id))
 }
 
-/// Clears `is_new` of appointment of order `id`; see
+/// Clears `is_new` of appointment of order `service_order_id`; see
 /// [`mark_service_order_seen`].
 ///
 /// # Errors
 ///
 /// Fails when database cannot be written.
-fn mark_seen(connection: &Connection, id: i64) -> Result<(), Error> {
+fn mark_seen(connection: &Connection, service_order_id: i64) -> Result<(), Error> {
   connection.execute(
     "UPDATE appointment SET is_new = 0 WHERE service_order_id = ?1",
-    (id,),
+    (service_order_id,),
   )?;
   Ok(())
 }
@@ -827,16 +827,16 @@ fn with_lines(connection: &Connection, order: ServiceOrder) -> Result<CompleteSe
   })
 }
 
-/// Whether appointment of order `id` is new (SS-279); `false` when order has
-/// no appointment.
+/// Whether appointment of order `service_order_id` is new (SS-279); `false`
+/// when order has no appointment.
 ///
 /// # Errors
 ///
 /// Fails when database cannot be read.
-fn is_new(connection: &Connection, id: i64) -> Result<bool, Error> {
+fn is_new(connection: &Connection, service_order_id: i64) -> Result<bool, Error> {
   connection.query_row(
     "SELECT EXISTS (SELECT 1 FROM appointment WHERE service_order_id = ?1 AND is_new = 1)",
-    (id,),
+    (service_order_id,),
     |row| row.get(0),
   )
 }
@@ -1313,6 +1313,7 @@ mod tests {
   #[test]
   fn order_is_new_until_seen() {
     let connection = seeded();
+
     connection
       .execute_batch(
         "INSERT INTO service_order (id, date_created) VALUES (2, '2026-01-01');
@@ -1321,6 +1322,7 @@ mod tests {
            VALUES (1, '2026-01-01', '2026-01-02', '09:00', 1, 1);",
       )
       .unwrap();
+
     assert!(read(&connection, 1).is_new);
     // Order 2 has no appointment.
     assert!(!read(&connection, 2).is_new);

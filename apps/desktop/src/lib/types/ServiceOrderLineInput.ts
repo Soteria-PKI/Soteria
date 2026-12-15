@@ -5,4 +5,10 @@
  * `id` is id of item, labour, assembly or service version, depending on
  * list that contains line.
  */
-export type ServiceOrderLineInput = { id: number, quantity: number, };
+export type ServiceOrderLineInput = { id: number, quantity: number, 
+/**
+ * Unit price set by hand (SS-266). Left out, or same as frozen price:
+ * line keeps its frozen price (a new line gets current price). Another
+ * value replaces it and marks line "Changed".
+ */
+unitPrice?: number, };

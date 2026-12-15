@@ -68,6 +68,41 @@ pub(crate) fn current_price(connection: &Connection, kind: &str, id: i64) -> Res
   Ok(found.unwrap_or_default())
 }
 
+/// Values of service version `id` for a new service line: its final price,
+/// and current cost of its parts × their quantity (a version freezes no cost).
+/// No discount. An unknown version gives all 0.
+pub(crate) fn version_price(connection: &Connection, id: i64) -> Result<LinePrice> {
+  let unit_price: Option<f64> = connection
+    .query_row("SELECT price FROM service WHERE id = ?1", (id,), |row| {
+      row.get(0)
+    })
+    .optional()?
+    .flatten();
+  let mut unit_cost = 0.0;
+  for kind in RECORD_KINDS {
+    let cost = if kind == "assembly" {
+      effective_cost_sql("target")
+    } else {
+      "target.cost".to_string()
+    };
+    let sum: f64 = connection.query_row(
+      &format!(
+        "SELECT COALESCE(SUM(COALESCE({cost}, 0) * line.quantity), 0)
+         FROM junc_service_{kind} AS line JOIN {kind} AS target ON target.id = line.{kind}_id
+         WHERE line.service_id = ?1"
+      ),
+      (id,),
+      |row| row.get(0),
+    )?;
+    unit_cost += sum;
+  }
+  Ok(LinePrice {
+    unit_price: unit_price.unwrap_or(0.0),
+    unit_cost,
+    ..LinePrice::default()
+  })
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;

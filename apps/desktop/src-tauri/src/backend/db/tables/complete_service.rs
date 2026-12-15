@@ -18,7 +18,7 @@ pub(crate) const STATUS_DRAFT: i64 = 1;
 pub(crate) const STATUS_ARCHIVED: i64 = 3;
 
 /// Two prices closer than this are equal (prices have 2 decimals).
-const PRICE_EPSILON: f64 = 0.005;
+pub(crate) const PRICE_EPSILON: f64 = 0.005;
 
 /// One labour on a service and its quantity.
 #[derive(Debug, Serialize, TS)]

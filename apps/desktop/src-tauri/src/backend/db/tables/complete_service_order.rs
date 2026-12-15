@@ -28,12 +28,12 @@
 use super::complete_assembly::{
   MAX_QUANTITY, TOO_LARGE, check_quantity, kit_stock, parts, short_parts,
 };
-use super::complete_service::newest_published_version;
+use super::complete_service::{PRICE_EPSILON, newest_published_version};
 use super::crud_tables::{Assembly, Item, Labour, Service, ServiceOrder};
+use super::service_order_prices::{LinePrice, current_price, version_price};
 use crate::backend::db::service_migration::STATUS_VERSION;
 use rusqlite::{Connection, Error, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
-use super::service_order_prices::{LinePrice, PRICE_EPSILON, current_price, version_price};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use ts_rs::TS;
 
@@ -731,9 +731,7 @@ const LINE_COLUMNS_SQL: &str = "line.quantity AS line_quantity,
 /// written by SQL, not by this module) counts as 0.
 fn line_price(row: &Row<'_>) -> Result<LinePrice, Error> {
   Ok(LinePrice {
-    unit_price: row
-      .get::<_, Option<f64>>("line_unit_price")?
-      .unwrap_or(0.0),
+    unit_price: row.get::<_, Option<f64>>("line_unit_price")?.unwrap_or(0.0),
     unit_cost: row.get::<_, Option<f64>>("line_unit_cost")?.unwrap_or(0.0),
     discount_amount: row.get("line_discount_amount")?,
     discount_percent: row.get("line_discount_percent")?,
@@ -1125,7 +1123,11 @@ mod tests {
   }
 
   fn line(id: i64, quantity: i64) -> ServiceOrderLineInput {
-    ServiceOrderLineInput { id, quantity }
+    ServiceOrderLineInput {
+      id,
+      quantity,
+      unit_price: None,
+    }
   }
 
   /// Saves order 1 with these lines and 3 × labour 1, as update command does.
@@ -1310,7 +1312,11 @@ mod tests {
 
   #[test]
   fn rejects_bad_lines() {
-    let line = |id, quantity| ServiceOrderLineInput { id, quantity };
+    let line = |id, quantity| ServiceOrderLineInput {
+      id,
+      quantity,
+      unit_price: None,
+    };
     let input = |items, labours| CompleteServiceOrderInput {
       service_order: ServiceOrder::default(),
       items,
@@ -1710,5 +1716,85 @@ mod tests {
     // Not a version; bad quantity.
     assert!(check_service_stock(&connection, 1, 1).is_err());
     assert!(check_service_stock(&connection, 2, 0).is_err());
+  }
+
+  fn item_price(connection: &Connection, item_id: i64) -> LinePrice {
+    read(connection, 1)
+      .items
+      .into_iter()
+      .find(|line| line.item.id == item_id)
+      .unwrap()
+      .price
+  }
+
+  #[test]
+  fn new_line_freezes_current_price_and_keeps_it() {
+    let connection = seeded();
+    connection
+      .execute("UPDATE item SET price = 50.0, cost = 20.0 WHERE id = 2", ())
+      .unwrap();
+    save(&connection, vec![line(2, 1)], vec![]);
+    let frozen = item_price(&connection, 2);
+    assert_eq!(
+      (frozen.unit_price, frozen.unit_cost, frozen.price_changed),
+      (50.0, 20.0, false)
+    );
+
+    connection
+      .execute("UPDATE item SET price = 60.0, cost = 25.0 WHERE id = 2", ())
+      .unwrap();
+    save(&connection, vec![line(2, 3)], vec![]);
+    assert_eq!(item_price(&connection, 2), frozen);
+  }
+
+  #[test]
+  fn hand_price_replaces_frozen_price_and_marks_line_changed() {
+    let connection = seeded();
+    connection
+      .execute("UPDATE item SET price = 50.0, cost = 20.0 WHERE id = 2", ())
+      .unwrap();
+    let priced = |unit_price| ServiceOrderLineInput {
+      id: 2,
+      quantity: 1,
+      unit_price: Some(unit_price),
+    };
+
+    // Same as frozen price: no change.
+    save(&connection, vec![priced(50.0)], vec![]);
+    assert!(!item_price(&connection, 2).price_changed);
+
+    save(&connection, vec![priced(45.0)], vec![]);
+    let changed = item_price(&connection, 2);
+    assert_eq!(
+      (changed.unit_price, changed.unit_cost, changed.price_changed),
+      (45.0, 20.0, true)
+    );
+    // Left out: line keeps its hand price.
+    save(&connection, vec![line(2, 1)], vec![]);
+    assert_eq!(item_price(&connection, 2), changed);
+  }
+
+  #[test]
+  fn service_line_freezes_version_price_and_cost_of_parts() {
+    let connection = with_service();
+    // Assembly 1 has no cost: 2 × item 1 at 4.0.
+    connection
+      .execute_batch(
+        "UPDATE item SET cost = 4.0 WHERE id = 1;
+         UPDATE labour SET cost = 30.0 WHERE id = 1;",
+      )
+      .unwrap();
+    save_services(&connection, Some(vec![line(2, 2)]));
+    let price = read(&connection, 1).services.unwrap()[0].price;
+    // 30 × 1 + 4 × 3 + 8 × 1 for one service.
+    assert_eq!(
+      (
+        price.unit_price,
+        price.unit_cost,
+        price.discount_amount,
+        price.discount_percent
+      ),
+      (150.0, 50.0, None, None)
+    );
   }
 }

@@ -473,6 +473,12 @@ CREATE TABLE IF NOT EXISTS  junc_service_order_item (
 	service_order_id     INTEGER NOT NULL   ,
 	item_id              INTEGER NOT NULL   ,
 	quantity             INTEGER NOT NULL DEFAULT 1   ,
+	unit_price           REAL     ,
+	unit_cost            REAL     ,
+	discount_amount      REAL     ,
+	discount_percent     REAL     ,
+	price_changed        INTEGER NOT NULL DEFAULT 0   ,
+	price_estimated      INTEGER NOT NULL DEFAULT 0   ,
 	CONSTRAINT pk_junc_service_order_item UNIQUE ( service_order_id, item_id ),
 	FOREIGN KEY ( service_order_id ) REFERENCES service_order( id ) ON DELETE CASCADE  ,
 	FOREIGN KEY ( item_id ) REFERENCES item( id )
@@ -486,6 +492,12 @@ CREATE TABLE IF NOT EXISTS  junc_service_order_labour (
 	service_order_id     INTEGER NOT NULL   ,
 	labour_id            INTEGER NOT NULL   ,
 	quantity             INTEGER NOT NULL DEFAULT 1   ,
+	unit_price           REAL     ,
+	unit_cost            REAL     ,
+	discount_amount      REAL     ,
+	discount_percent     REAL     ,
+	price_changed        INTEGER NOT NULL DEFAULT 0   ,
+	price_estimated      INTEGER NOT NULL DEFAULT 0   ,
 	CONSTRAINT pk_junc_service_order_labour UNIQUE ( service_order_id, labour_id ),
 	FOREIGN KEY ( service_order_id ) REFERENCES service_order( id ) ON DELETE CASCADE  ,
 	FOREIGN KEY ( labour_id ) REFERENCES labour( id )
@@ -499,6 +511,12 @@ CREATE TABLE IF NOT EXISTS  junc_service_order_assembly (
 	service_order_id     INTEGER NOT NULL   ,
 	assembly_id          INTEGER NOT NULL   ,
 	quantity             INTEGER NOT NULL DEFAULT 1   ,
+	unit_price           REAL     ,
+	unit_cost            REAL     ,
+	discount_amount      REAL     ,
+	discount_percent     REAL     ,
+	price_changed        INTEGER NOT NULL DEFAULT 0   ,
+	price_estimated      INTEGER NOT NULL DEFAULT 0   ,
 	CONSTRAINT pk_junc_service_order_assembly UNIQUE ( service_order_id, assembly_id ),
 	FOREIGN KEY ( service_order_id ) REFERENCES service_order( id ) ON DELETE CASCADE  ,
 	FOREIGN KEY ( assembly_id ) REFERENCES assembly( id )
@@ -509,6 +527,47 @@ CREATE TABLE IF NOT EXISTS  junc_service_order_assembly (
 -- A line saved before SS-258 took recipe items instead: those items count as
 -- kits built and then taken, so upgrade moves no stock and changes no row
 -- (test in database_connection.rs).
+
+-- SS-266: each service order line freezes unit_price, unit_cost and its
+-- discount when added (discount_amount = $ off each unit, discount_percent =
+-- % off; at most one is set). price_changed = price set by hand.
+-- price_estimated = values copied from inventory at upgrade
+-- (so_price_migration.rs adds these columns to an old database).
+
+---------------------------------------------------
+---         junc_service_order_service          ---
+---------------------------------------------------
+-- A service line points to a frozen service version (service.status_id 4).
+-- Its parts are lines of that version; quantity multiplies them. unit_price is
+-- final price of version, unit_cost sum of part costs, when added.
+CREATE TABLE IF NOT EXISTS  junc_service_order_service (
+	id                   INTEGER PRIMARY KEY  ,
+	service_order_id     INTEGER NOT NULL   ,
+	service_id           INTEGER NOT NULL   ,
+	quantity             INTEGER NOT NULL DEFAULT 1   ,
+	unit_price           REAL     ,
+	unit_cost            REAL     ,
+	discount_amount      REAL     ,
+	discount_percent     REAL     ,
+	price_changed        INTEGER NOT NULL DEFAULT 0   ,
+	price_estimated      INTEGER NOT NULL DEFAULT 0   ,
+	CONSTRAINT pk_junc_service_order_service UNIQUE ( service_order_id, service_id ),
+	FOREIGN KEY ( service_order_id ) REFERENCES service_order( id ) ON DELETE CASCADE  ,
+	FOREIGN KEY ( service_id ) REFERENCES service( id )
+ );
+
+---------------------------------------------------
+---                shop_settings                ---
+---------------------------------------------------
+-- Shop name and address for printed quotes and invoices (SS-266). One row
+-- only (id 1).
+CREATE TABLE IF NOT EXISTS  shop_settings (
+	id                   INTEGER PRIMARY KEY CHECK (id = 1)  ,
+	shop_name            TEXT     ,
+	address              TEXT
+ );
+
+INSERT INTO shop_settings (id) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM shop_settings);
 
 ---------------------------------------------------
 ---                   account                   ---

@@ -1,11 +1,11 @@
 //! Approved appointments from web side, for Appointments page. Each read
 //! first gives a service order to each approved appointment that has none,
-//! made from its booked service version.
+//! with one service line of newest published version of its booked service.
 
-use super::complete_service::{in_transaction, sql};
+use super::complete_service::{in_transaction, newest_published_version, sql};
 use super::complete_service_order::STATUS_WAITING;
 use super::crud_tables::Appointment;
-use crate::backend::db::service_migration::LINE_KINDS;
+use super::service_order_prices::version_price;
 use rusqlite::Connection;
 use serde::Serialize;
 use ts_rs::TS;
@@ -40,8 +40,10 @@ fn read_all(connection: &Connection) -> Result<Vec<AppointmentRow>, String> {
 
 /// Makes one service order for each approved appointment with a service and
 /// no service order: created today, due on appointment date, customer of
-/// appointment, employee and lines (with quantities) of booked version.
-/// Status "En attente" holds no stock, so no stock moves.
+/// appointment, employee of booked version, and one service line (quantity 1)
+/// of newest published version of its service, at that version's price. No
+/// published version: order has no line. Status "En attente" holds no stock,
+/// so no stock moves.
 fn create_service_orders(connection: &Connection) -> Result<(), String> {
   let missing: Vec<i64> = sql(
     sql(connection.prepare(
@@ -70,14 +72,27 @@ fn create_service_orders(connection: &Connection) -> Result<(), String> {
     }
     let order_id = connection.last_insert_rowid();
 
-    for kind in LINE_KINDS {
+    let service_id: i64 = sql(connection.query_row(
+      "SELECT service_id FROM appointment WHERE id = ?1",
+      (appointment_id,),
+      |row| row.get(0),
+    ))?;
+    // Booked id can be a version or a working copy.
+    if let Some(version_id) = sql(newest_published_version(connection, service_id))? {
+      let price = sql(version_price(connection, version_id))?;
       sql(connection.execute(
-        &format!(
-          "INSERT INTO junc_service_order_{kind} (service_order_id, {kind}_id, quantity)
-           SELECT ?1, {kind}_id, quantity FROM junc_service_{kind}
-           WHERE service_id = (SELECT service_id FROM appointment WHERE id = ?2)"
-        ),
-        (order_id, appointment_id),
+        "INSERT INTO junc_service_order_service
+           (service_order_id, service_id, quantity, unit_price, unit_cost)
+         VALUES (?1, ?2, 1, ?3, ?4)",
+        (order_id, version_id, price.unit_price, price.unit_cost),
+      ))?;
+      // Note names version on line, which can be newer than booked one.
+      sql(connection.execute(
+        "UPDATE service_order SET notes_receipt =
+           'Appointment ' || (SELECT COALESCE(appointment_number, id) FROM appointment WHERE id = ?2)
+           || ' · ' || service.name || ' (v' || service.version_number || ')'
+         FROM service WHERE service.id = ?3 AND service_order.id = ?1",
+        (order_id, appointment_id, version_id),
       ))?;
     }
     sql(connection.execute(
@@ -187,8 +202,39 @@ mod tests {
     assert_eq!(rows[0].version_number, Some(1));
   }
 
+  /// Service id and frozen values of only service line of `order`.
+  fn service_line(connection: &Connection, order: i64) -> (i64, i64, f64, f64, bool, bool) {
+    connection
+      .query_row(
+        "SELECT service_id, quantity, unit_price, unit_cost, price_changed, price_estimated
+         FROM junc_service_order_service WHERE service_order_id = ?1",
+        (order,),
+        |r| {
+          Ok((
+            r.get(0)?,
+            r.get(1)?,
+            r.get(2)?,
+            r.get(3)?,
+            r.get(4)?,
+            r.get(5)?,
+          ))
+        },
+      )
+      .unwrap()
+  }
+
+  fn order_of(connection: &Connection, appointment: i64) -> Option<i64> {
+    connection
+      .query_row(
+        "SELECT service_order_id FROM appointment WHERE id = ?1",
+        (appointment,),
+        |row| row.get(0),
+      )
+      .unwrap()
+  }
+
   #[test]
-  fn service_order_copies_version_lines_and_fields() {
+  fn service_order_gets_one_service_line_and_fields() {
     let connection = seeded();
     // Version 6 books 2 × labour 1.
     connection
@@ -197,6 +243,11 @@ mod tests {
         (),
       )
       .unwrap();
+    let stock_before = count(&connection, "SELECT SUM(quantity) FROM item")
+      + count(
+        &connection,
+        "SELECT SUM(COALESCE(quantity, 0)) FROM assembly",
+      );
 
     let rows = read_all(&connection).unwrap();
     // Appointment 1006 books version 6 and has no service order yet.
@@ -215,21 +266,104 @@ mod tests {
     assert_eq!(notes, "Appointment 1006 · Brake Pad Replacement (v1)");
     assert_eq!(employee, Some(2));
 
-    let quantity = |kind: &str| -> i64 {
-      count(
-        &connection,
-        &format!(
-          "SELECT SUM(quantity) FROM junc_service_order_{kind} WHERE service_order_id = {order}"
+    // One service line of version 6 at its final price; no part lines.
+    let expected = version_price(&connection, 6).unwrap();
+    assert_eq!(
+      service_line(&connection, order),
+      (6, 1, 484.98, expected.unit_cost, false, false)
+    );
+    assert!(expected.unit_cost > 0.0);
+    for kind in ["item", "labour", "assembly"] {
+      assert_eq!(
+        count(
+          &connection,
+          &format!(
+            "SELECT COUNT(*) FROM junc_service_order_{kind} WHERE service_order_id = {order}"
+          ),
         ),
-      )
-    };
-    assert_eq!(quantity("labour"), 2);
-    assert_eq!(quantity("item"), 1);
-    assert_eq!(quantity("assembly"), 1);
+        0
+      );
+    }
+    // En attente holds no stock.
+    assert_eq!(
+      count(&connection, "SELECT SUM(quantity) FROM item")
+        + count(
+          &connection,
+          "SELECT SUM(COALESCE(quantity, 0)) FROM assembly"
+        ),
+      stock_before
+    );
     assert_eq!(
       row.duration,
       2 * count(&connection, "SELECT duration FROM labour WHERE id = 1")
     );
+  }
+
+  #[test]
+  fn service_line_points_to_newest_published_version() {
+    let connection = seeded();
+    // 6 books old version 15 of service 14; 7 books working copy 14.
+    connection
+      .execute_batch(
+        "UPDATE appointment SET service_id = 15 WHERE id = 6;
+         UPDATE appointment SET service_id = 14 WHERE id = 7;",
+      )
+      .unwrap();
+
+    read_all(&connection).unwrap();
+
+    let expected = version_price(&connection, 16).unwrap();
+    for appointment in [6, 7] {
+      let order = order_of(&connection, appointment).unwrap();
+      assert_eq!(
+        service_line(&connection, order),
+        (16, 1, 165.0, expected.unit_cost, false, false)
+      );
+      let (note, version): (String, i64) = connection
+        .query_row(
+          "SELECT notes_receipt, version_number FROM service_order, service
+           WHERE service_order.id = ?1 AND service.id = 16",
+          (order,),
+          |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+      assert!(note.ends_with(&format!(" (v{version})")), "{note}");
+    }
+  }
+
+  #[test]
+  fn no_published_version_gives_order_without_service_line() {
+    let connection = seeded();
+    // 11 is a draft with no version; 13 is a version of archived service 12.
+    connection
+      .execute_batch(
+        "UPDATE appointment SET service_id = 11 WHERE id = 6;
+         UPDATE appointment SET service_id = 13 WHERE id = 7;",
+      )
+      .unwrap();
+
+    read_all(&connection).unwrap();
+
+    for appointment in [6, 7] {
+      // Order is still made, and still waits.
+      let order = order_of(&connection, appointment).unwrap();
+      assert_eq!(
+        count(
+          &connection,
+          &format!("SELECT status_id FROM service_order WHERE id = {order}"),
+        ),
+        STATUS_WAITING
+      );
+      assert_eq!(
+        count(
+          &connection,
+          &format!(
+            "SELECT COUNT(*) FROM junc_service_order_service WHERE service_order_id = {order}"
+          ),
+        ),
+        0
+      );
+    }
   }
 
   #[test]

@@ -239,11 +239,11 @@ fn needed_by(
   }
 }
 
-/// Lines of "En cours" service orders in `line_table`, as (record id, need).
-/// `record` is "item" or "assembly".
+/// Lines of "En cours" service orders for `record` ("item" or "assembly"), as
+/// (record id, need). A service line (SS-266) needs each item or kit part of
+/// its version: part quantity × line quantity.
 fn order_lines(
   connection: &Connection,
-  line_table: &str,
   record: &str,
   today: &str,
 ) -> rusqlite::Result<Vec<(i64, ReorderNeed)>> {
@@ -251,7 +251,13 @@ fn order_lines(
   let mut statement = connection.prepare(&format!(
     "SELECT line.{record}_id, line.service_order_id, line.quantity,
        NULLIF(appointment.date_occurring, ''), date(service_order.date_due, '-2 days')
-     FROM {line_table} AS line
+     FROM (SELECT {record}_id, service_order_id, quantity FROM junc_service_order_{record}
+           UNION ALL
+           SELECT part.{record}_id, service_line.service_order_id,
+             part.quantity * service_line.quantity
+           FROM junc_service_order_service AS service_line
+           JOIN junc_service_{record} AS part ON part.service_id = service_line.service_id)
+       AS line
      JOIN service_order ON service_order.id = line.service_order_id
      LEFT JOIN appointment ON appointment.service_order_id = service_order.id
      WHERE service_order.status_id = ?1 AND line.quantity > 0"
@@ -296,12 +302,12 @@ fn item_needs(
       .or_insert(need);
   };
 
-  for (item_id, need) in order_lines(connection, "junc_service_order_item", "item", today)? {
+  for (item_id, need) in order_lines(connection, "item", today)? {
     add(item_id, need);
   }
 
   let mut kits: HashMap<i64, Vec<ReorderNeed>> = HashMap::new();
-  for (kit_id, need) in order_lines(connection, "junc_service_order_assembly", "assembly", today)? {
+  for (kit_id, need) in order_lines(connection, "assembly", today)? {
     kits.entry(kit_id).or_default().push(need);
   }
   let mut statement = connection.prepare(
@@ -1029,6 +1035,30 @@ mod tests {
         },
       ]
     );
+  }
+
+  /// SS-266: a service line needs item parts of its version × its quantity,
+  /// added to item lines of same order; En attente lines do not count.
+  #[test]
+  fn service_line_needs_its_item_parts() {
+    let connection = on_order_database();
+    connection
+      .execute_batch(
+        "INSERT INTO service (id, name, status_id) VALUES (1, 'Filter job', 2);
+         INSERT INTO service (id, name, status_id, price, version_of, version_number)
+           VALUES (2, 'Filter job', 4, 50.0, 1, 1);
+         INSERT INTO junc_service_item (service_id, item_id, quantity) VALUES (2, 10, 2);
+         INSERT INTO junc_service_order_service (service_order_id, service_id, quantity)
+           VALUES (15, 2, 2), (16, 2, 5);",
+      )
+      .unwrap();
+    let rows = reorder_rows(&connection, TODAY).unwrap();
+    let needs: Vec<(i64, i64)> = row(&rows, Item, 10)
+      .needs
+      .iter()
+      .map(|need| (need.service_order_id, need.quantity))
+      .collect();
+    assert_eq!(needs, vec![(13, 4), (15, 6)]);
   }
 
   #[test]

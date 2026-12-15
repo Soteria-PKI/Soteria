@@ -16,6 +16,10 @@
 //! Stock may go below zero; commands then return a warning for each item or
 //! kit that is short, but still save.
 //!
+//! A service line (SS-266) points to a frozen service version and takes
+//! items and kits of that version, each part quantity × line quantity (labour
+//! nothing). A version never changes, so a return gives back what it took.
+//!
 //! Lines saved before SS-258 took recipe items: those items count as kits
 //! built and then taken, so their return gives back kits.
 //!
@@ -24,15 +28,17 @@
 use super::complete_assembly::{
   MAX_QUANTITY, TOO_LARGE, check_quantity, kit_stock, parts, short_parts,
 };
-use super::crud_tables::{Assembly, Item, Labour, ServiceOrder};
+use super::complete_service::{PRICE_EPSILON, newest_published_version};
+use super::crud_tables::{Assembly, Item, Labour, Service, ServiceOrder};
+use super::service_order_prices::{LinePrice, cents, cost_sql, current_price, version_price};
+use crate::backend::db::service_migration::STATUS_VERSION;
 use rusqlite::{Connection, Error, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use ts_rs::TS;
 
 /// Ids of the rows in `so_status` (created by the schema). "En attente" is the
-/// default and holds no stock, so only the tests name it.
-#[allow(dead_code)]
+/// default and holds no stock.
 pub(crate) const STATUS_WAITING: i64 = 1;
 pub(crate) const STATUS_IN_PROGRESS: i64 = 2;
 pub(crate) const STATUS_FINISHED: i64 = 3;
@@ -54,10 +60,16 @@ pub(crate) fn orders_holding_assembly(
   connection: &Connection,
   assembly_id: i64,
 ) -> Result<i64, Error> {
+  // Service lines (SS-266) hold kits of their version too.
   connection.query_row(
     &format!(
       "SELECT COUNT(DISTINCT line.service_order_id)
-       FROM junc_service_order_assembly AS line
+       FROM (SELECT service_order_id, assembly_id FROM junc_service_order_assembly
+             UNION ALL
+             SELECT service_line.service_order_id, part.assembly_id
+             FROM junc_service_order_service AS service_line
+             JOIN junc_service_assembly AS part ON part.service_id = service_line.service_id)
+         AS line
        JOIN {} AS service_order ON service_order.id = line.service_order_id
        WHERE line.assembly_id = ?1 AND service_order.status_id = ?2",
       ServiceOrder::TABLE
@@ -74,6 +86,8 @@ pub(crate) fn orders_holding_assembly(
 pub struct ServiceOrderItemLine {
   item: Item,
   quantity: i64,
+  /// Frozen price, cost and discount (SS-266).
+  price: LinePrice,
 }
 
 /// One labour on a service order and its quantity.
@@ -83,6 +97,8 @@ pub struct ServiceOrderItemLine {
 pub struct ServiceOrderLabourLine {
   labour: Labour,
   quantity: i64,
+  /// Frozen price, cost and discount (SS-266).
+  price: LinePrice,
 }
 
 /// One assembly on a service order and its quantity.
@@ -92,9 +108,58 @@ pub struct ServiceOrderLabourLine {
 pub struct ServiceOrderAssemblyLine {
   assembly: Assembly,
   quantity: i64,
+  /// Frozen price, cost and discount (SS-266).
+  price: LinePrice,
 }
 
-/// A service order with all of its item, labour and assembly lines.
+/// Kind of a part of a service line: a line of its service version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "lowercase")]
+#[ts(export)]
+pub enum PartKind {
+  Labour,
+  Item,
+  Assembly,
+}
+
+/// One part of a service line, read-only on order.
+#[derive(Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ServicePart {
+  kind: PartKind,
+  /// Id of labour, item or assembly.
+  id: i64,
+  name: String,
+  sku: Option<String>,
+  /// Quantity in one service.
+  quantity: i64,
+  /// `quantity` × quantity of service line.
+  total_quantity: i64,
+  /// Current cost of 1 unit of record (effective cost of an assembly);
+  /// empty cost counts as 0.
+  unit_cost: f64,
+}
+
+/// One service on a service order (SS-266): a frozen service version, its
+/// quantity, and its parts.
+#[derive(Debug, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ServiceOrderServiceLine {
+  /// Service version row (`statusId` 4): name, `versionNumber`, final `price`.
+  service: Service,
+  quantity: i64,
+  /// Frozen final price of version and cost of its parts; no discount.
+  price: LinePrice,
+  /// Labour, then items, then assemblies, each sorted by name.
+  parts: Vec<ServicePart>,
+  /// Newest version of this service while it is published; "Reset prices"
+  /// moves line there. Empty: service is not published now.
+  newest_version_id: Option<i64>,
+}
+
+/// A service order with all of its item, labour, assembly and service lines.
 #[derive(Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -103,17 +168,26 @@ pub struct CompleteServiceOrder {
   items: Vec<ServiceOrderItemLine>,
   labours: Vec<ServiceOrderLabourLine>,
   assemblies: Vec<ServiceOrderAssemblyLine>,
+  /// Service lines (SS-266). Always sent; optional in TypeScript only.
+  #[ts(optional)]
+  services: Option<Vec<ServiceOrderServiceLine>>,
 }
 
-/// An item, labour or assembly line to write to a service order. `id` is the
-/// id of the item, labour or assembly, depending on the list that contains the
-/// line.
+/// An item, labour, assembly or service line to write to a service order.
+/// `id` is id of item, labour, assembly or service version, depending on
+/// list that contains line.
 #[derive(Debug, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ServiceOrderLineInput {
   id: i64,
   quantity: i64,
+  /// Unit price set by hand (SS-266). Left out, or same as frozen price:
+  /// line keeps its frozen price (a new line gets current price). Another
+  /// value replaces it and marks line "Changed".
+  #[serde(default)]
+  #[ts(optional)]
+  unit_price: Option<f64>,
 }
 
 /// A service order and its complete list of lines, sent by the frontend to
@@ -122,10 +196,15 @@ pub struct ServiceOrderLineInput {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct CompleteServiceOrderInput {
-  service_order: ServiceOrder,
+  pub(crate) service_order: ServiceOrder,
   items: Vec<ServiceOrderLineInput>,
   labours: Vec<ServiceOrderLineInput>,
   assemblies: Vec<ServiceOrderLineInput>,
+  /// Service lines (SS-266), `id` = service version id. Left out: an update
+  /// keeps service lines of order, a create makes none.
+  #[serde(default)]
+  #[ts(optional)]
+  services: Option<Vec<ServiceOrderLineInput>>,
 }
 
 /// Result of a change: the order's id and one message per item whose stock
@@ -178,7 +257,7 @@ pub(crate) fn create_complete_service_order(
   validate_lines(&order)?;
   run(|transaction| {
     let id = order.service_order.insert(transaction)?;
-    insert_lines(transaction, id, &order)?;
+    insert_lines(transaction, id, &order, &StoredLines::new())?;
     let warnings = move_stock(transaction, &Stock::new(), &held_stock(transaction, id)?)?;
     Ok(ServiceOrderSaveResult { id, warnings })
   })
@@ -203,8 +282,9 @@ fn update(
   let before = held_stock(connection, id)?;
 
   order.service_order.update(connection)?;
-  delete_lines(connection, id)?;
-  insert_lines(connection, id, order)?;
+  let stored = stored_lines(connection, id)?;
+  delete_lines(connection, id, order.services.is_some())?;
+  insert_lines(connection, id, order, &stored)?;
 
   let warnings = move_stock(connection, &before, &held_stock(connection, id)?)?;
   Ok(ServiceOrderSaveResult { id, warnings })
@@ -236,11 +316,88 @@ fn delete(connection: &Connection, id: i64) -> Result<(), Error> {
   if order.status_id != STATUS_FINISHED {
     move_stock(connection, &held_stock(connection, id)?, &Stock::new())?;
   }
-  delete_lines(connection, id)?;
+  delete_lines(connection, id, true)?;
   connection.execute(
     &format!("DELETE FROM {} WHERE id = ?1", ServiceOrder::TABLE),
     (id,),
   )?;
+  Ok(())
+}
+
+/// Copies current prices again to each line of order `id` (SS-266, "Reset
+/// prices"), in one transaction. Only while order is "En attente".
+#[tauri::command]
+pub(crate) fn reset_service_order_prices(id: i64) -> Result<(), String> {
+  run(|transaction| reset_prices(transaction, id))
+}
+
+/// Item, labour and assembly lines get current values of their record. A
+/// service line moves to newest published version of its service (or stays
+/// on its version when service is not published) and gets its price. Lines
+/// that move to same version become one line, with their quantities added.
+/// Quantities stay; "changed" and "estimated" are cleared. An "En attente"
+/// order holds no stock, so no stock moves.
+fn reset_prices(connection: &Connection, id: i64) -> Result<(), Error> {
+  let order = read_order(connection, id)?.ok_or(Error::QueryReturnedNoRows)?;
+  if order.status_id != STATUS_WAITING {
+    return Err(Error::ToSqlConversionFailure(
+      "Prices can be reset only while the service order is En attente".into(),
+    ));
+  }
+
+  let mut services: BTreeMap<i64, i64> = BTreeMap::new();
+  for (&(table, target), &(quantity, _)) in &stored_lines(connection, id)? {
+    if table == "service" {
+      let version = newest_published_version(connection, target)?.unwrap_or(target);
+      let total = services.entry(version).or_default();
+      *total = total.checked_add(quantity).ok_or_else(too_large)?;
+      continue;
+    }
+    let price = current_price(connection, table, target)?;
+    connection.execute(
+      &format!(
+        "UPDATE junc_service_order_{table} SET unit_price = ?1, unit_cost = ?2,
+           discount_amount = ?3, discount_percent = ?4, price_changed = 0,
+           price_estimated = 0
+         WHERE service_order_id = ?5 AND {table}_id = ?6"
+      ),
+      (
+        price.unit_price,
+        price.unit_cost,
+        price.discount_amount,
+        price.discount_percent,
+        id,
+        target,
+      ),
+    )?;
+  }
+
+  connection.execute(
+    "DELETE FROM junc_service_order_service WHERE service_order_id = ?1",
+    (id,),
+  )?;
+  for (version, quantity) in services {
+    if quantity > MAX_QUANTITY {
+      return Err(Error::ToSqlConversionFailure(
+        format!("The quantity of service {version} must be {MAX_QUANTITY} or less").into(),
+      ));
+    }
+    let price = version_price(connection, version)?;
+    connection.execute(
+      "INSERT INTO junc_service_order_service (service_order_id, service_id, quantity,
+         unit_price, unit_cost, discount_amount, discount_percent)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+      (
+        id,
+        version,
+        quantity,
+        price.unit_price,
+        price.unit_cost,
+        price.discount_amount,
+        price.discount_percent,
+      ),
+    )?;
+  }
   Ok(())
 }
 
@@ -282,6 +439,21 @@ fn held_stock(connection: &Connection, id: i64) -> Result<Stock, Error> {
     let rows = statement.query_map((id,), |row| Ok((row.get(0)?, row.get(1)?)))?;
     for row in rows {
       let (target_id, quantity): (i64, i64) = row?;
+      let held = stock.entry((kind, target_id)).or_default();
+      *held = held.checked_add(quantity).ok_or_else(too_large)?;
+    }
+
+    // Service lines: items and kits of their version, part by part.
+    let mut statement = connection.prepare(&format!(
+      "SELECT part.{table}_id, part.quantity, line.quantity
+       FROM junc_service_order_service AS line
+       JOIN junc_service_{table} AS part ON part.service_id = line.service_id
+       WHERE line.service_order_id = ?1"
+    ))?;
+    let rows = statement.query_map((id,), |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+    for row in rows {
+      let (target_id, per_service, services): (i64, i64, i64) = row?;
+      let quantity = per_service.checked_mul(services).ok_or_else(too_large)?;
       let held = stock.entry((kind, target_id)).or_default();
       *held = held.checked_add(quantity).ok_or_else(too_large)?;
     }
@@ -354,7 +526,7 @@ fn change_status(connection: &Connection, id: i64, status_id: i64) -> Result<Vec
 // ---- Shortage check (SS-258) ------------------------------------------------
 
 /// Target of a new service order line that takes stock.
-#[derive(Debug, Clone, Copy, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize, TS)]
 #[ts(export)]
 pub enum StockKind {
   Item,
@@ -421,6 +593,56 @@ pub(crate) fn check_line_stock(
   quantity: i64,
 ) -> Result<StockCheck, String> {
   check_stock(&open().map_err(|e| e.to_string())?, kind, id, quantity)
+}
+
+/// Stock check of one item or assembly part of a new service line.
+#[derive(Debug, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ServicePartStock {
+  kind: StockKind,
+  /// Id of item or assembly.
+  id: i64,
+  name: String,
+  /// Part quantity × service line quantity.
+  quantity: i64,
+  check: StockCheck,
+}
+
+/// Checks stock of each item and assembly part of a new service line of
+/// `quantity` × service version `id`, same as [`check_line_stock`] for each
+/// part (SS-266). Labour parts take no stock and are left out. Reads only.
+#[tauri::command]
+pub(crate) fn check_service_line_stock(
+  id: i64,
+  quantity: i64,
+) -> Result<Vec<ServicePartStock>, String> {
+  check_service_stock(&open().map_err(|e| e.to_string())?, id, quantity)
+}
+
+fn check_service_stock(
+  connection: &Connection,
+  id: i64,
+  quantity: i64,
+) -> Result<Vec<ServicePartStock>, String> {
+  check_quantity(quantity)?;
+  ensure_version(connection, id).map_err(|e| e.to_string())?;
+  let mut checks = Vec::new();
+  for part in read_parts(connection, id, quantity).map_err(|e| e.to_string())? {
+    let kind = match part.kind {
+      PartKind::Labour => continue,
+      PartKind::Item => StockKind::Item,
+      PartKind::Assembly => StockKind::Assembly,
+    };
+    checks.push(ServicePartStock {
+      kind,
+      id: part.id,
+      check: check_stock(connection, kind, part.id, part.total_quantity)?,
+      name: part.name,
+      quantity: part.total_quantity,
+    });
+  }
+  Ok(checks)
 }
 
 fn check_stock(
@@ -547,28 +769,53 @@ fn ensure_not_finished(connection: &Connection, id: i64) -> Result<(), Error> {
   Ok(())
 }
 
-/// Reads the item, labour and assembly lines of `order`.
+/// Reads item, labour, assembly and service lines of `order`.
 fn with_lines(connection: &Connection, order: ServiceOrder) -> Result<CompleteServiceOrder, Error> {
   Ok(CompleteServiceOrder {
     items: read_lines(connection, order.id, "item", |row| {
       Ok(ServiceOrderItemLine {
         item: Item::from_row(row)?,
         quantity: row.get("line_quantity")?,
+        price: line_price(row)?,
       })
     })?,
     labours: read_lines(connection, order.id, "labour", |row| {
       Ok(ServiceOrderLabourLine {
         labour: Labour::from_row(row)?,
         quantity: row.get("line_quantity")?,
+        price: line_price(row)?,
       })
     })?,
     assemblies: read_lines(connection, order.id, "assembly", |row| {
       Ok(ServiceOrderAssemblyLine {
         assembly: Assembly::from_row(row)?,
         quantity: row.get("line_quantity")?,
+        price: line_price(row)?,
       })
     })?,
+    services: Some(read_service_lines(connection, order.id)?),
     service_order: order,
+  })
+}
+
+/// Line columns that [`read_lines`] adds after `<table>.*`, with an alias:
+/// `item` also has a `quantity` column (stock), and others may get one.
+const LINE_COLUMNS_SQL: &str = "line.quantity AS line_quantity,
+  line.unit_price AS line_unit_price, line.unit_cost AS line_unit_cost,
+  line.discount_amount AS line_discount_amount,
+  line.discount_percent AS line_discount_percent,
+  line.price_changed AS line_price_changed, line.price_estimated AS line_price_estimated";
+
+/// Frozen values of a row of [`read_lines`]. An empty price or cost (a line
+/// written by SQL, not by this module) counts as 0.
+fn line_price(row: &Row<'_>) -> Result<LinePrice, Error> {
+  Ok(LinePrice {
+    unit_price: row.get::<_, Option<f64>>("line_unit_price")?.unwrap_or(0.0),
+    unit_cost: row.get::<_, Option<f64>>("line_unit_cost")?.unwrap_or(0.0),
+    discount_amount: row.get("line_discount_amount")?,
+    discount_percent: row.get("line_discount_percent")?,
+    price_changed: row.get("line_price_changed")?,
+    price_estimated: row.get("line_price_estimated")?,
   })
 }
 
@@ -580,10 +827,8 @@ fn read_lines<T>(
   table: &str,
   map: impl FnMut(&Row<'_>) -> Result<T, Error>,
 ) -> Result<Vec<T>, Error> {
-  // `line_quantity` is aliased because `item` also has a `quantity` column
-  // (the quantity in stock).
   let mut statement = connection.prepare(&format!(
-    "SELECT {table}.*, line.quantity AS line_quantity
+    "SELECT {table}.*, {LINE_COLUMNS_SQL}
      FROM junc_service_order_{table} AS line
      JOIN {table} ON {table}.id = line.{table}_id
      WHERE line.service_order_id = ?1
@@ -594,38 +839,265 @@ fn read_lines<T>(
     .collect::<Result<Vec<_>, _>>()
 }
 
-/// Inserts the lines of `order` for the service order `id`.
-fn insert_lines(
+/// Service lines of order `id` with their parts, sorted by service name.
+fn read_service_lines(
   connection: &Connection,
   id: i64,
-  order: &CompleteServiceOrderInput,
-) -> Result<(), Error> {
-  for (table, column, lines) in [
-    ("junc_service_order_item", "item_id", &order.items),
-    ("junc_service_order_labour", "labour_id", &order.labours),
-    (
-      "junc_service_order_assembly",
-      "assembly_id",
-      &order.assemblies,
-    ),
+) -> Result<Vec<ServiceOrderServiceLine>, Error> {
+  let read: Vec<(Service, i64, LinePrice)> = read_lines(connection, id, "service", |row| {
+    Ok((
+      Service::from_row(row)?,
+      row.get("line_quantity")?,
+      line_price(row)?,
+    ))
+  })?;
+  read
+    .into_iter()
+    .map(|(service, quantity, price)| {
+      Ok(ServiceOrderServiceLine {
+        parts: read_parts(connection, service.id, quantity)?,
+        newest_version_id: newest_published_version(connection, service.id)?,
+        service,
+        quantity,
+        price,
+      })
+    })
+    .collect()
+}
+
+/// Lines of service version `id` as parts of a service line of `quantity`:
+/// labour, then items, then assemblies, each sorted by name.
+pub(crate) fn read_parts(
+  connection: &Connection,
+  id: i64,
+  quantity: i64,
+) -> Result<Vec<ServicePart>, Error> {
+  let mut parts = Vec::new();
+  for (kind, table) in [
+    (PartKind::Labour, "labour"),
+    (PartKind::Item, "item"),
+    (PartKind::Assembly, "assembly"),
   ] {
+    let cost = cost_sql(table, "target");
     let mut statement = connection.prepare(&format!(
-      "INSERT INTO {table} (service_order_id, {column}, quantity) VALUES (?1, ?2, ?3)"
+      "SELECT target.id, target.name, target.sku, part.quantity, COALESCE({cost}, 0)
+       FROM junc_service_{table} AS part JOIN {table} AS target ON target.id = part.{table}_id
+       WHERE part.service_id = ?1 ORDER BY target.name"
     ))?;
-    for line in lines {
-      statement.execute((id, line.id, line.quantity))?;
+    let rows = statement.query_map((id,), |row| {
+      Ok((
+        row.get(0)?,
+        row.get(1)?,
+        row.get(2)?,
+        row.get(3)?,
+        row.get(4)?,
+      ))
+    })?;
+    for row in rows {
+      let (part_id, name, sku, per_service, unit_cost): (i64, String, Option<String>, i64, f64) =
+        row?;
+      parts.push(ServicePart {
+        kind,
+        id: part_id,
+        name,
+        sku,
+        quantity: per_service,
+        total_quantity: per_service.checked_mul(quantity).ok_or_else(too_large)?,
+        unit_cost,
+      });
     }
+  }
+  Ok(parts)
+}
+
+/// Fails unless service `id` is a frozen version (status 4): a service line
+/// never points to a working copy, whose lines change.
+fn ensure_version(connection: &Connection, id: i64) -> Result<(), Error> {
+  let status: Option<i64> = connection
+    .query_row(
+      "SELECT status_id FROM service WHERE id = ?1",
+      (id,),
+      |row| row.get(0),
+    )
+    .optional()?;
+  if status != Some(STATUS_VERSION) {
+    return Err(Error::ToSqlConversionFailure(
+      format!("Service {id} is not a published service version").into(),
+    ));
   }
   Ok(())
 }
 
-/// Deletes all lines of the service order `id`.
-fn delete_lines(connection: &Connection, id: i64) -> Result<(), Error> {
-  for table in [
+/// Fails unless version `id` is newest published version of its service: a
+/// new service line never starts on an old version (Q41).
+fn ensure_newest_version(connection: &Connection, id: i64) -> Result<(), Error> {
+  if newest_published_version(connection, id)? != Some(id) {
+    return Err(Error::ToSqlConversionFailure(
+      format!("Service version {id} is not the newest published version of its service").into(),
+    ));
+  }
+  Ok(())
+}
+
+// ---- Frozen prices (SS-266) -------------------------------------------------
+
+/// Line tables of an order: `junc_service_order_<table>`, target column
+/// `<table>_id`.
+const LINE_TABLES: [&str; 4] = ["item", "labour", "assembly", "service"];
+
+/// Lines saved on an order, by (line table, target id): quantity and frozen
+/// values.
+pub(crate) type StoredLines = HashMap<(&'static str, i64), (i64, LinePrice)>;
+
+/// One line of an order as it is saved (or would be saved).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ResolvedLine {
+  /// Line table: item, labour, assembly or service.
+  pub(crate) table: &'static str,
+  /// Id of item, labour, assembly or service version.
+  pub(crate) target: i64,
+  pub(crate) quantity: i64,
+  pub(crate) price: LinePrice,
+}
+
+/// Lines saved on order `id` (none for an unknown id).
+pub(crate) fn stored_lines(connection: &Connection, id: i64) -> Result<StoredLines, Error> {
+  let mut stored = StoredLines::new();
+  for table in LINE_TABLES {
+    let mut statement = connection.prepare(&format!(
+      "SELECT line.{table}_id, {LINE_COLUMNS_SQL}
+       FROM junc_service_order_{table} AS line WHERE line.service_order_id = ?1"
+    ))?;
+    let rows = statement.query_map((id,), |row| {
+      Ok((row.get(0)?, row.get("line_quantity")?, line_price(row)?))
+    })?;
+    for row in rows {
+      let (target, quantity, price): (i64, i64, LinePrice) = row?;
+      stored.insert((table, target), (quantity, price));
+    }
+  }
+  Ok(stored)
+}
+
+/// Lines of `order` with their frozen values: a line already in `stored`
+/// keeps its values, a new line gets current values (record) or price of its
+/// version (service, which must be newest published version). A unit price
+/// in input (0 or more, rounded to cents) that differs from frozen price
+/// replaces it, sets "changed" and clears "estimated". Services left out of
+/// input: lines in `stored` stay as they are.
+pub(crate) fn resolve_lines(
+  connection: &Connection,
+  order: &CompleteServiceOrderInput,
+  stored: &StoredLines,
+) -> Result<Vec<ResolvedLine>, Error> {
+  let mut resolved = Vec::new();
+  let kept_services: Vec<ServiceOrderLineInput>;
+  let services = match &order.services {
+    Some(services) => services,
+    None => {
+      kept_services = stored
+        .iter()
+        .filter(|((table, _), _)| *table == "service")
+        .map(|((_, target), (quantity, _))| ServiceOrderLineInput {
+          id: *target,
+          quantity: *quantity,
+          unit_price: None,
+        })
+        .collect();
+      &kept_services
+    }
+  };
+  for (table, lines) in [
+    ("item", &order.items),
+    ("labour", &order.labours),
+    ("assembly", &order.assemblies),
+    ("service", services),
+  ] {
+    for line in lines {
+      let mut price = match stored.get(&(table, line.id)) {
+        Some((_, price)) => *price,
+        None if table == "service" => {
+          ensure_version(connection, line.id)?;
+          ensure_newest_version(connection, line.id)?;
+          version_price(connection, line.id)?
+        }
+        None => current_price(connection, table, line.id)?,
+      };
+      if let Some(unit_price) = line.unit_price {
+        if !unit_price.is_finite() || unit_price < 0.0 {
+          return Err(Error::ToSqlConversionFailure(
+            format!("The price of {table} {} must be 0 or more", line.id).into(),
+          ));
+        }
+        let unit_price = cents(unit_price);
+        if (unit_price - price.unit_price).abs() >= PRICE_EPSILON {
+          price.unit_price = unit_price;
+          price.price_changed = true;
+          price.price_estimated = false;
+        }
+      }
+      resolved.push(ResolvedLine {
+        table,
+        target: line.id,
+        quantity: line.quantity,
+        price,
+      });
+    }
+  }
+  resolved.sort_by_key(|line| (line.table, line.target));
+  Ok(resolved)
+}
+
+/// Inserts the lines of `order` for the service order `id`, with frozen values
+/// from `stored` or current ones (see [`resolve_lines`]). Service lines are
+/// written only when `order` has them.
+fn insert_lines(
+  connection: &Connection,
+  id: i64,
+  order: &CompleteServiceOrderInput,
+  stored: &StoredLines,
+) -> Result<(), Error> {
+  for line in resolve_lines(connection, order, stored)? {
+    if line.table == "service" && order.services.is_none() {
+      continue;
+    }
+    let table = line.table;
+    let price = line.price;
+    connection.execute(
+      &format!(
+        "INSERT INTO junc_service_order_{table} (service_order_id, {table}_id, quantity,
+           unit_price, unit_cost, discount_amount, discount_percent, price_changed,
+           price_estimated)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)"
+      ),
+      (
+        id,
+        line.target,
+        line.quantity,
+        price.unit_price,
+        price.unit_cost,
+        price.discount_amount,
+        price.discount_percent,
+        price.price_changed,
+        price.price_estimated,
+      ),
+    )?;
+  }
+  Ok(())
+}
+
+/// Deletes all item, labour and assembly lines of service order `id`,
+/// and its service lines when `services` is true.
+fn delete_lines(connection: &Connection, id: i64, services: bool) -> Result<(), Error> {
+  let mut tables = vec![
     "junc_service_order_item",
     "junc_service_order_labour",
     "junc_service_order_assembly",
-  ] {
+  ];
+  if services {
+    tables.push("junc_service_order_service");
+  }
+  for table in tables {
     connection.execute(
       &format!("DELETE FROM {table} WHERE service_order_id = ?1"),
       (id,),
@@ -634,13 +1106,15 @@ fn delete_lines(connection: &Connection, id: i64) -> Result<(), Error> {
   Ok(())
 }
 
-/// Rejects quantities below 1 or above [`MAX_QUANTITY`] and an item, labour
-/// or assembly that occurs twice.
+/// Rejects quantities below 1 or above [`MAX_QUANTITY`] and an item, labour,
+/// assembly or service version that occurs twice.
 fn validate_lines(order: &CompleteServiceOrderInput) -> Result<(), String> {
+  let no_services = Vec::new();
   for (kind, lines) in [
     ("item", &order.items),
     ("labour", &order.labours),
     ("assembly", &order.assemblies),
+    ("service", order.services.as_ref().unwrap_or(&no_services)),
   ] {
     let mut seen = HashSet::new();
     for line in lines {
@@ -757,7 +1231,11 @@ mod tests {
   }
 
   fn line(id: i64, quantity: i64) -> ServiceOrderLineInput {
-    ServiceOrderLineInput { id, quantity }
+    ServiceOrderLineInput {
+      id,
+      quantity,
+      unit_price: None,
+    }
   }
 
   /// Saves order 1 with these lines and 3 × labour 1, as update command does.
@@ -771,6 +1249,7 @@ mod tests {
       items,
       labours: vec![line(1, 3)],
       assemblies,
+      services: None,
     };
     validate_lines(&input).unwrap();
     update(connection, &input).unwrap().warnings
@@ -846,6 +1325,7 @@ mod tests {
       items: vec![],
       labours: vec![],
       assemblies: vec![],
+      services: None,
     };
     assert!(update(&connection, &input).is_err());
     // Delete of a "Fini" order keeps its stock used.
@@ -940,12 +1420,17 @@ mod tests {
 
   #[test]
   fn rejects_bad_lines() {
-    let line = |id, quantity| ServiceOrderLineInput { id, quantity };
+    let line = |id, quantity| ServiceOrderLineInput {
+      id,
+      quantity,
+      unit_price: None,
+    };
     let input = |items, labours| CompleteServiceOrderInput {
       service_order: ServiceOrder::default(),
       items,
       labours,
       assemblies: vec![],
+      services: None,
     };
     assert!(validate_lines(&input(vec![line(1, 0)], vec![])).is_err());
     assert!(validate_lines(&input(vec![line(1, 1), line(1, 2)], vec![])).is_err());
@@ -1149,6 +1634,514 @@ mod tests {
     assert_eq!(
       (small.unbuild, small.gives, small.covers),
       (1, i64::MAX, true)
+    );
+  }
+
+  // ---- Service lines (SS-266) ----
+
+  /// `seeded` plus published service 1 "Brake job" with version 2: 1 × labour
+  /// 1, 3 × item 1 and 1 × assembly 1 (kit of 2 × item 1).
+  fn with_service() -> Connection {
+    let connection = seeded();
+    connection
+      .execute_batch(
+        "INSERT INTO service (id, name, status_id) VALUES (1, 'Brake job', 2);
+         INSERT INTO service (id, name, status_id, price, version_of, version_number)
+           VALUES (2, 'Brake job', 4, 150.0, 1, 1);
+         INSERT INTO junc_service_labour (service_id, labour_id, quantity, unit_price) VALUES (2, 1, 1, 80.0);
+         INSERT INTO junc_service_item (service_id, item_id, quantity, unit_price) VALUES (2, 1, 3, 10.0);
+         INSERT INTO junc_service_assembly (service_id, assembly_id, quantity, unit_price)
+           VALUES (2, 1, 1, 40.0);",
+      )
+      .unwrap();
+    connection
+  }
+
+  /// Saves order 1 with only these service lines (`None`: keeps them).
+  fn save_services(
+    connection: &Connection,
+    services: Option<Vec<ServiceOrderLineInput>>,
+  ) -> Vec<String> {
+    let input = CompleteServiceOrderInput {
+      service_order: read(connection, 1).service_order,
+      items: vec![],
+      labours: vec![],
+      assemblies: vec![],
+      services,
+    };
+    validate_lines(&input).unwrap();
+    update(connection, &input).unwrap().warnings
+  }
+
+  #[test]
+  fn reads_service_line_with_parts() {
+    let connection = with_service();
+    // Assembly 1 has no cost: 2 × item 1 at 4.0.
+    connection
+      .execute_batch(
+        "UPDATE item SET cost = 4.0 WHERE id = 1;
+         UPDATE labour SET cost = 30.0 WHERE id = 1;",
+      )
+      .unwrap();
+    save_services(&connection, Some(vec![line(2, 2)]));
+    let services = read(&connection, 1).services.unwrap();
+    assert_eq!(services.len(), 1);
+    let service = &services[0];
+    assert_eq!(
+      (
+        service.service.id,
+        service.quantity,
+        service.newest_version_id
+      ),
+      (2, 2, Some(2))
+    );
+    let parts: Vec<(PartKind, i64, i64, i64, f64)> = service
+      .parts
+      .iter()
+      .map(|part| {
+        (
+          part.kind,
+          part.id,
+          part.quantity,
+          part.total_quantity,
+          part.unit_cost,
+        )
+      })
+      .collect();
+    assert_eq!(
+      parts,
+      vec![
+        (PartKind::Labour, 1, 1, 2, 30.0),
+        (PartKind::Item, 1, 3, 6, 4.0),
+        (PartKind::Assembly, 1, 1, 2, 8.0),
+      ]
+    );
+  }
+
+  #[test]
+  fn service_line_takes_items_and_kits_part_by_part() {
+    let connection = with_service();
+    save_services(&connection, Some(vec![line(2, 2)]));
+    // 2 services: 6 × item 1 and 2 kits; labour takes nothing.
+    assert!(
+      change_status(&connection, 1, STATUS_IN_PROGRESS)
+        .unwrap()
+        .is_empty()
+    );
+    assert_eq!(all_stock(&connection), (4, 1, 0));
+    assert_eq!(orders_holding_assembly(&connection, 1).unwrap(), 1);
+
+    // Return gives back exactly what it took.
+    change_status(&connection, 1, STATUS_WAITING).unwrap();
+    assert_eq!(all_stock(&connection), (10, 1, 2));
+    assert_eq!(orders_holding_assembly(&connection, 1).unwrap(), 0);
+  }
+
+  #[test]
+  fn service_line_adds_to_item_line_of_same_item_and_warns_when_short() {
+    let connection = with_service();
+    let input = CompleteServiceOrderInput {
+      service_order: read(&connection, 1).service_order,
+      items: vec![line(1, 2)],
+      labours: vec![],
+      assemblies: vec![],
+      services: Some(vec![line(2, 3)]),
+    };
+    update(&connection, &input).unwrap();
+    // 2 + 3 × 3 = 11 × item 1 (10 in stock), 3 kits (2 in stock).
+    let warnings = change_status(&connection, 1, STATUS_IN_PROGRESS).unwrap();
+    assert_eq!(all_stock(&connection), (-1, 1, -1));
+    assert_eq!(
+      warnings,
+      vec![
+        "B item: -1 in stock".to_string(),
+        "Assembly: -1 in stock".to_string()
+      ]
+    );
+  }
+
+  #[test]
+  fn quantity_edit_of_service_line_moves_only_the_difference() {
+    let connection = with_service();
+    save_services(&connection, Some(vec![line(2, 1)]));
+    change_status(&connection, 1, STATUS_IN_PROGRESS).unwrap();
+    assert_eq!(all_stock(&connection), (7, 1, 1));
+    save_services(&connection, Some(vec![line(2, 2)]));
+    assert_eq!(all_stock(&connection), (4, 1, 0));
+    // Line left out of input: kept, no stock moves.
+    save_services(&connection, None);
+    assert_eq!(all_stock(&connection), (4, 1, 0));
+    assert_eq!(read(&connection, 1).services.unwrap()[0].quantity, 2);
+    // Empty list: line removed, stock back.
+    save_services(&connection, Some(vec![]));
+    assert_eq!(all_stock(&connection), (10, 1, 2));
+    // Delete of an "En cours" order gives back its service parts.
+    save_services(&connection, Some(vec![line(2, 1)]));
+    delete(&connection, 1).unwrap();
+    assert_eq!(all_stock(&connection), (10, 1, 2));
+  }
+
+  #[test]
+  fn service_line_needs_a_version() {
+    let connection = with_service();
+    let input = |id| CompleteServiceOrderInput {
+      service_order: read(&connection, 1).service_order,
+      items: vec![],
+      labours: vec![],
+      assemblies: vec![],
+      services: Some(vec![line(id, 1)]),
+    };
+    // Working copy 1 and unknown 9 are refused.
+    assert!(update(&connection, &input(1)).is_err());
+    assert!(update(&connection, &input(9)).is_err());
+    // Same version twice, or quantity 0, is refused.
+    let mut twice = input(2);
+    twice.services = Some(vec![line(2, 1), line(2, 2)]);
+    assert!(validate_lines(&twice).is_err());
+    let mut zero = input(2);
+    zero.services = Some(vec![line(2, 0)]);
+    assert!(validate_lines(&zero).is_err());
+  }
+
+  #[test]
+  fn check_service_line_stock_checks_each_part() {
+    let connection = with_service();
+    // 4 services: 12 × item 1 (10 in stock), 4 kits (2 in stock).
+    let checks = check_service_stock(&connection, 2, 4).unwrap();
+    let rows: Vec<(StockKind, i64, i64, i64, i64)> = checks
+      .iter()
+      .map(|part| {
+        (
+          part.kind,
+          part.id,
+          part.quantity,
+          part.check.stock,
+          part.check.missing,
+        )
+      })
+      .collect();
+    assert_eq!(
+      rows,
+      vec![
+        (StockKind::Item, 1, 12, 10, 2),
+        (StockKind::Assembly, 1, 4, 2, 2),
+      ]
+    );
+    // Missing kits: build 2, which needs 4 × item 1.
+    assert_eq!(checks[1].check.build, 2);
+    // Enough stock: nothing missing.
+    assert!(
+      check_service_stock(&connection, 2, 1)
+        .unwrap()
+        .iter()
+        .all(|part| part.check.missing == 0)
+    );
+    // Not a version; bad quantity.
+    assert!(check_service_stock(&connection, 1, 1).is_err());
+    assert!(check_service_stock(&connection, 2, 0).is_err());
+  }
+
+  fn item_price(connection: &Connection, item_id: i64) -> LinePrice {
+    read(connection, 1)
+      .items
+      .into_iter()
+      .find(|line| line.item.id == item_id)
+      .unwrap()
+      .price
+  }
+
+  #[test]
+  fn new_line_freezes_current_price_and_keeps_it() {
+    let connection = seeded();
+    connection
+      .execute("UPDATE item SET price = 50.0, cost = 20.0 WHERE id = 2", ())
+      .unwrap();
+    save(&connection, vec![line(2, 1)], vec![]);
+    let frozen = item_price(&connection, 2);
+    assert_eq!(
+      (frozen.unit_price, frozen.unit_cost, frozen.price_changed),
+      (50.0, 20.0, false)
+    );
+
+    connection
+      .execute("UPDATE item SET price = 60.0, cost = 25.0 WHERE id = 2", ())
+      .unwrap();
+    save(&connection, vec![line(2, 3)], vec![]);
+    assert_eq!(item_price(&connection, 2), frozen);
+  }
+
+  #[test]
+  fn hand_price_replaces_frozen_price_and_marks_line_changed() {
+    let connection = seeded();
+    connection
+      .execute("UPDATE item SET price = 50.0, cost = 20.0 WHERE id = 2", ())
+      .unwrap();
+    let priced = |unit_price| ServiceOrderLineInput {
+      id: 2,
+      quantity: 1,
+      unit_price: Some(unit_price),
+    };
+
+    // Same as frozen price: no change.
+    save(&connection, vec![priced(50.0)], vec![]);
+    assert!(!item_price(&connection, 2).price_changed);
+
+    save(&connection, vec![priced(45.0)], vec![]);
+    let changed = item_price(&connection, 2);
+    assert_eq!(
+      (changed.unit_price, changed.unit_cost, changed.price_changed),
+      (45.0, 20.0, true)
+    );
+    // Left out: line keeps its hand price.
+    save(&connection, vec![line(2, 1)], vec![]);
+    assert_eq!(item_price(&connection, 2), changed);
+  }
+
+  #[test]
+  fn hand_price_must_be_0_or_more_and_is_rounded_to_cents() {
+    let connection = seeded();
+    let input = |unit_price| CompleteServiceOrderInput {
+      service_order: read(&connection, 1).service_order,
+      items: vec![ServiceOrderLineInput {
+        id: 2,
+        quantity: 1,
+        unit_price: Some(unit_price),
+      }],
+      labours: vec![],
+      assemblies: vec![],
+      services: None,
+    };
+    for bad in [-0.01, f64::NAN, f64::INFINITY] {
+      let error = update(&connection, &input(bad)).unwrap_err().to_string();
+      assert!(error.contains("must be 0 or more"), "{error}");
+    }
+    update(&connection, &input(12.346)).unwrap();
+    assert_eq!(item_price(&connection, 2).unit_price, 12.35);
+    update(&connection, &input(0.0)).unwrap();
+    assert_eq!(item_price(&connection, 2).unit_price, 0.0);
+  }
+
+  #[test]
+  fn hand_change_clears_estimated() {
+    let connection = seeded();
+    connection
+      .execute(
+        "UPDATE junc_service_order_item SET unit_price = 5.0, price_estimated = 1",
+        (),
+      )
+      .unwrap();
+    let priced = |unit_price| ServiceOrderLineInput {
+      id: 1,
+      quantity: 2,
+      unit_price: Some(unit_price),
+    };
+    // Same price: still estimated.
+    save(&connection, vec![priced(5.0)], vec![]);
+    let same = item_price(&connection, 1);
+    assert_eq!((same.price_changed, same.price_estimated), (false, true));
+
+    save(&connection, vec![priced(7.0)], vec![]);
+    let changed = item_price(&connection, 1);
+    assert_eq!(
+      (
+        changed.unit_price,
+        changed.price_changed,
+        changed.price_estimated
+      ),
+      (7.0, true, false)
+    );
+  }
+
+  #[test]
+  fn service_line_freezes_version_price_and_cost_of_parts() {
+    let connection = with_service();
+    // Assembly 1 has no cost: 2 × item 1 at 4.0.
+    connection
+      .execute_batch(
+        "UPDATE item SET cost = 4.0 WHERE id = 1;
+         UPDATE labour SET cost = 30.0 WHERE id = 1;",
+      )
+      .unwrap();
+    save_services(&connection, Some(vec![line(2, 2)]));
+    let price = read(&connection, 1).services.unwrap()[0].price;
+    // 30 × 1 + 4 × 3 + 8 × 1 for one service.
+    assert_eq!(
+      (
+        price.unit_price,
+        price.unit_cost,
+        price.discount_amount,
+        price.discount_percent
+      ),
+      (150.0, 50.0, None, None)
+    );
+  }
+
+  // ---- Reset prices (SS-266) ----
+
+  #[test]
+  fn reset_gives_current_prices_and_clears_flags() {
+    let connection = seeded();
+    connection
+      .execute_batch(
+        "UPDATE item SET price = 50.0, cost = 20.0 WHERE id = 1;
+         UPDATE labour SET price = 70.0, cost = 30.0 WHERE id = 1;
+         UPDATE junc_service_order_item SET unit_price = 5.0, price_estimated = 1;
+         UPDATE junc_service_order_labour SET price_changed = 1;",
+      )
+      .unwrap();
+    reset_prices(&connection, 1).unwrap();
+
+    let order = read(&connection, 1);
+    let item = &order.items[0];
+    assert_eq!(item.quantity, 2);
+    assert_eq!(
+      (
+        item.price.unit_price,
+        item.price.unit_cost,
+        item.price.price_changed,
+        item.price.price_estimated
+      ),
+      (50.0, 20.0, false, false)
+    );
+    let labour = order.labours[0].price;
+    assert_eq!(
+      (labour.unit_price, labour.unit_cost, labour.price_changed),
+      (70.0, 30.0, false)
+    );
+    assert_eq!(
+      order.assemblies[0].price,
+      current_price(&connection, "assembly", 1).unwrap()
+    );
+    // "En attente" holds no stock: nothing moves.
+    assert_eq!(all_stock(&connection), (10, 1, 2));
+  }
+
+  #[test]
+  fn reset_is_refused_unless_en_attente() {
+    let connection = seeded();
+    for status in [STATUS_IN_PROGRESS, STATUS_ARCHIVED, STATUS_FINISHED] {
+      change_status(&connection, 1, status).unwrap();
+      let error = reset_prices(&connection, 1).unwrap_err().to_string();
+      assert!(error.contains("En attente"), "{error}");
+    }
+    assert!(reset_prices(&connection, 9).is_err());
+  }
+
+  #[test]
+  fn reset_replaces_hand_price() {
+    let connection = seeded();
+    connection
+      .execute("UPDATE item SET price = 50.0, cost = 20.0 WHERE id = 2", ())
+      .unwrap();
+    let priced = ServiceOrderLineInput {
+      id: 2,
+      quantity: 4,
+      unit_price: Some(45.0),
+    };
+    save(&connection, vec![priced], vec![]);
+    assert!(item_price(&connection, 2).price_changed);
+
+    reset_prices(&connection, 1).unwrap();
+    let price = item_price(&connection, 2);
+    assert_eq!(
+      (price.unit_price, price.unit_cost, price.price_changed),
+      (50.0, 20.0, false)
+    );
+    assert_eq!(read(&connection, 1).items[0].quantity, 4);
+  }
+
+  /// Publishes version 3 of service 1: 2 × labour 1, price 200.
+  fn add_version_3(connection: &Connection) {
+    connection
+      .execute_batch(
+        "INSERT INTO service (id, name, status_id, price, version_of, version_number)
+           VALUES (3, 'Brake job', 4, 200.0, 1, 2);
+         INSERT INTO junc_service_labour (service_id, labour_id, quantity, unit_price)
+           VALUES (3, 1, 2, 80.0);",
+      )
+      .unwrap();
+  }
+
+  /// A saved line keeps its old version; a new line must be newest version.
+  #[test]
+  fn new_service_line_must_be_newest_version() {
+    let connection = with_service();
+    save_services(&connection, Some(vec![line(2, 1)]));
+    add_version_3(&connection);
+    let input = |services| CompleteServiceOrderInput {
+      service_order: read(&connection, 1).service_order,
+      items: vec![],
+      labours: vec![],
+      assemblies: vec![],
+      services: Some(services),
+    };
+
+    // Saved line on version 2 stays.
+    update(&connection, &input(vec![line(2, 3)])).unwrap();
+    assert_eq!(read(&connection, 1).services.unwrap()[0].service.id, 2);
+
+    // Removed, then added again: refused.
+    update(&connection, &input(vec![])).unwrap();
+    let error = update(&connection, &input(vec![line(2, 1)]))
+      .unwrap_err()
+      .to_string();
+    assert!(error.contains("newest published version"), "{error}");
+    update(&connection, &input(vec![line(3, 1)])).unwrap();
+
+    // Service no longer published: no newest version, refused.
+    update(&connection, &input(vec![])).unwrap();
+    connection
+      .execute("UPDATE service SET status_id = 3 WHERE id = 1", ())
+      .unwrap();
+    assert!(update(&connection, &input(vec![line(3, 1)])).is_err());
+  }
+
+  /// Line on version 2 moves to newest version 3, where a line already is:
+  /// one line remains, with both quantities.
+  #[test]
+  fn reset_moves_service_line_to_newest_version() {
+    let connection = with_service();
+    save_services(&connection, Some(vec![line(2, 2)]));
+    add_version_3(&connection);
+    save_services(&connection, Some(vec![line(2, 2), line(3, 1)]));
+    connection
+      .execute(
+        "UPDATE junc_service_order_service SET unit_price = 1.0, price_changed = 1",
+        (),
+      )
+      .unwrap();
+
+    reset_prices(&connection, 1).unwrap();
+    let services = read(&connection, 1).services.unwrap();
+    assert_eq!(services.len(), 1);
+    let service = &services[0];
+    assert_eq!((service.service.id, service.quantity), (3, 3));
+    assert_eq!(service.price, version_price(&connection, 3).unwrap());
+    assert_eq!(
+      (service.price.unit_price, service.price.price_changed),
+      (200.0, false)
+    );
+    assert_eq!(all_stock(&connection), (10, 1, 2));
+  }
+
+  /// Service no longer published: line stays on its version, at its price.
+  #[test]
+  fn reset_keeps_version_of_unpublished_service() {
+    let connection = with_service();
+    save_services(&connection, Some(vec![line(2, 2)]));
+    connection
+      .execute_batch(
+        "UPDATE junc_service_order_service SET unit_price = 1.0, price_changed = 1;
+         UPDATE service SET status_id = 3 WHERE id = 1;",
+      )
+      .unwrap();
+
+    reset_prices(&connection, 1).unwrap();
+    let service = &read(&connection, 1).services.unwrap()[0];
+    assert_eq!((service.service.id, service.quantity), (2, 2));
+    assert_eq!(
+      (service.price.unit_price, service.price.price_changed),
+      (150.0, false)
     );
   }
 }

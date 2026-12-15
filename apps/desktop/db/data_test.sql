@@ -536,6 +536,8 @@ INSERT INTO junc_assembly_item (assembly_id, item_id, quantity) VALUES
 --    stock below zero.".
 -- 4. List: order 13 back to "En attente" gives stock back -> no Banner; to
 --    "En cours" again -> Banner again.
+-- SS-277 rows (end of file) add 4 more rows below zero: add 4 to each Banner
+-- count above, so step 4 keeps a Banner (4 items).
 -- 5. "Create PO" on AutoParts Montreal: Pending PO with Clip Set x 5 at
 --    6.50. "Create PO" on "No vendor" asks for a vendor first.
 INSERT INTO item (id, sku, name, cost, price, quantity, discount_id, tax_class_id, low_stock_at) VALUES
@@ -558,3 +560,204 @@ INSERT INTO junc_service_order_item (service_order_id, item_id, quantity) VALUES
 (13, 14, 1), (13, 15, 1);
 INSERT INTO junc_service_order_assembly (service_order_id, assembly_id, quantity) VALUES
 (13, 11, 2), (13, 13, 1);
+
+--------------------------------------------------- -- SS-277: EVERY STATE AND MAIN COMBINATIONS ---------------------------------------------------
+-- Stocks below are after orders "En cours" (2) and "Fini" (3) took their lines:
+-- order 14 holds 1 x item 21 and 1 x kit 15 (through its service line), 16
+-- holds 2 x kit 16, 17 holds 3 x item 23, 18 holds 3 x item 20 and 1 x kit 17.
+-- Upcoming dates are in 2027; POs 13 to 15 arrive relative to load day.
+
+-- state: unused tag
+INSERT INTO tag (id, name) VALUES (6, 'Seasonal');
+
+-- state: 2 customers with same email in different case (customer 1 keeps
+-- lowest id for jean.tremblay@example.com)
+INSERT INTO customer (id, date_created, name, email, phone_number) VALUES
+(9, '2026-10-05', 'Jean-Paul Tremblay', 'JEAN.TREMBLAY@EXAMPLE.COM', '514-555-0109');
+
+-- state: archived item, low but left out of reorder list; on archived kit 14
+--        only, on order 15 and on Pending PO 8
+-- state: item with stock NULL and cost NULL
+-- state: low-stock item with only a non-preferred link (NULL cost)
+-- state: unused item (Delete possible)
+-- state: item below zero with no "En cours" line (Fini order 18 took 3 of 1)
+-- state: tax class 10 % on an order (item 20)
+INSERT INTO item (id, sku, name, cost, price, quantity, discount_id, tax_class_id, low_stock_at, archived) VALUES
+(16, 'ITM-BRK-006', 'Drum Brake Shoe Set', 12.00, 24.99, 1, NULL, 2, 5, 1),
+(17, 'ITM-SHP-001', 'Shop Rag Bundle', NULL, 9.99, NULL, NULL, 1, NULL, 0),
+(18, 'ITM-WHL-001', 'Wheel Bearing', 21.00, 44.99, 1, NULL, 2, 3, 0),
+(19, 'ITM-TIR-001', 'Tire Valve Stem', 1.50, 4.99, 40, NULL, 2, NULL, 0),
+(20, 'ITM-ELE-002', 'Fuse Assortment', 6.00, 14.99, -2, NULL, 4, NULL, 0),
+(21, 'ITM-BAT-003', 'Battery Hold-Down Bolt', 5.50, 12.99, 7, NULL, 2, NULL, 0),
+(22, 'ITM-SUS-001', 'Strut Mount Bearing', 18.50, 39.99, 1, NULL, 2, NULL, 0),
+(23, 'ITM-BRK-007', 'Brake Cleaner Spray', 4.25, 9.99, -2, NULL, 2, NULL, 0);
+
+-- state: archived labour (on published service 23)
+-- state: unused labour (Delete possible)
+-- state: labour duration 0 and NULL
+-- state: tax class 0 % on an order (labour 12)
+INSERT INTO labour (id, sku, name, cost, price, duration, discount_id, tax_class_id, archived) VALUES
+(9, 'LAB-ENG-002', 'Carburetor Rebuild', 60.00, 140.00, 150, NULL, 3, 1),
+(10, 'LAB-ELE-002', 'Headlight Aim', 10.00, 29.99, 20, NULL, 3, 0),
+(11, 'LAB-SHP-001', 'Courtesy Wash', 5.00, 15.00, 0, NULL, 3, 0),
+(12, 'LAB-DIA-001', 'Diagnostic Scan', 30.00, 79.99, NULL, NULL, 5, 0);
+
+-- state: archived assembly (kit stock 0)
+-- state: kit below zero with a short part (kit 16, order 16)
+-- 15 is a part of service 29; 17 is on Fini order 18.
+INSERT INTO assembly (id, sku, name, cost, price, discount_id, tax_class_id, quantity, low_stock_at, archived) VALUES
+(14, 'ASM-BRK-006', 'Drum Brake Kit', 30.00, 69.99, NULL, 1, 0, NULL, 1),
+(15, 'ASM-ELE-002', 'Battery Hold-Down Kit', 18.00, 39.99, NULL, 1, 1, NULL, 0),
+(16, 'ASM-SUS-002', 'Strut Mount Kit', 37.00, 89.99, NULL, 1, -2, NULL, 0),
+(17, 'ASM-ELE-003', 'Fuse Box Repair Kit', 15.00, 34.99, NULL, 4, 2, NULL, 0);
+INSERT INTO junc_assembly_item (assembly_id, item_id, quantity) VALUES
+(14, 16, 2),
+(15, 21, 2),
+(16, 22, 2),
+(17, 20, 1);
+
+-- state: archived box
+-- state: box with stock below zero (hand edit; boxes are on no order)
+INSERT INTO item_box (id, sku, name, cost, price, quantity, contained_item_id, contained_quantity, discount_id, tax_class_id, low_stock_at, archived) VALUES
+(7, 'BOX-FLT-002', 'Air Filter 10-Pack', 150.00, 299.99, 0, 3, 10, NULL, 1, NULL, 1),
+(8, 'BOX-BRK-002', 'Brake Fluid 12-Pack', 95.00, 179.99, -1, 7, 12, NULL, 1, 1, 0);
+
+-- state: links with none preferred, link with NULL cost (item 18)
+-- state: archived records keep their links (item 16, box 7)
+INSERT INTO junc_item_vendor (item_id, vendor_id, cost, vendor_sku, preferred) VALUES
+(16, 4, 12.00, NULL, 1),
+(18, 2, NULL, 'CAS-WB-44', 0),
+(20, 5, 6.00, NULL, 1),
+(21, 4, 5.50, NULL, 1),
+(22, 4, 18.50, 'NSA-SMB-2', 1),
+(23, 2, 4.25, NULL, 1);
+INSERT INTO junc_item_box_vendor (item_box_id, vendor_id, cost, vendor_sku, preferred) VALUES
+(7, 3, 150.00, NULL, 1),
+(8, 1, 95.00, NULL, 1);
+
+-- Services (working copy, then its versions):
+-- state: published with no version (unpublished changes, not on web yet)
+-- state: archived, never published
+-- state: published with a line of an archived labour (publish refused); no
+--        changes since v1 24
+-- state: category NULL and employee NULL; labour duration 0 and NULL on a
+--        published service (25, v1 26)
+-- state: draft with no lines
+-- state: draft with items only (Publish off)
+-- state: published service with a kit part (29, v1 30), on service lines of
+--        orders 14 and 15
+INSERT INTO service (id, name, description, category_id, employee_id, status_id, price, notes_internal, version_of, version_number, published_on) VALUES
+(21, 'Seasonal Tire Rotation', 'Rotate tires at each season change', 5, 3, 2, NULL, NULL, NULL, NULL, NULL),
+(22, 'Undercoat Rust Proofing', 'Spray rust proofing under vehicle', 5, 2, 3, NULL, 'Supplier stopped this product.', NULL, NULL, NULL),
+(23, 'Carburetor Service', 'Rebuild and adjust carburetor', 1, 2, 2, NULL, NULL, NULL, NULL, NULL),
+(24, 'Carburetor Service', 'Rebuild and adjust carburetor', 1, 2, 4, 140.00, NULL, 23, 1, '2026-06-10'),
+(25, 'Pre-Trip Check', 'Quick scan and wash before a long trip', NULL, NULL, 2, NULL, NULL, NULL, NULL, NULL),
+(26, 'Pre-Trip Check', 'Quick scan and wash before a long trip', NULL, NULL, 4, 94.99, NULL, 25, 1, '2026-11-01'),
+(27, 'Hybrid Battery Check', NULL, 3, NULL, 1, NULL, 'Idea: price not known yet.', NULL, NULL, NULL),
+(28, 'Wiper Refill', 'Replace both wiper blades', 5, 3, 1, NULL, NULL, NULL, NULL, NULL),
+(29, 'Battery Hold-Down Service', 'Replace battery hold-down and terminals', 3, 4, 2, NULL, NULL, NULL, NULL, NULL),
+(30, 'Battery Hold-Down Service', 'Replace battery hold-down and terminals', 3, 4, 4, 107.98, NULL, 29, 1, '2026-11-20');
+INSERT INTO junc_service_labour (service_id, labour_id, quantity, unit_price) VALUES
+(21, 6, 1, NULL),
+(22, 3, 1, NULL),
+(23, 9, 1, NULL), (24, 9, 1, 140.00),
+(25, 11, 1, NULL), (25, 12, 1, NULL), (26, 11, 1, 15.00), (26, 12, 1, 79.99),
+(29, 4, 1, NULL), (30, 4, 1, 55.00);
+INSERT INTO junc_service_item (service_id, item_id, quantity, unit_price) VALUES
+(28, 11, 2, NULL),
+(29, 21, 1, NULL), (30, 21, 1, 12.99);
+INSERT INTO junc_service_assembly (service_id, assembly_id, quantity, unit_price) VALUES
+(29, 15, 1, NULL), (30, 15, 1, 39.99);
+
+-- Service orders. Every line has an explicit price (frozen, not estimated).
+-- Service line unit cost = part costs of v1 30 (labour 4, item 21, kit 15):
+-- 25.00 + 5.50 + 18.00 = 48.50.
+INSERT INTO service_order (id, date_created, date_due, employee_id, customer_id, notes_receipt, notes_internal, status_id) VALUES
+(14, '2026-12-11', '2027-01-25', 4, 9, 'Appointment RDV-001020 · Battery Hold-Down Service (v1)', 'Parts set aside for this order.', 2),
+(15, '2026-12-12', '2026-12-22', 2, 4, NULL, 'Old drum brake shoes from stock: price lowered by hand.', 1),
+(16, '2026-12-13', '2027-01-20', 2, 3, 'Appointment RDV-001021 · Suspension Repair (v1)', 'Strut mount kits not built yet.', 2),
+(17, '2026-12-14', NULL, NULL, NULL, NULL, 'Walk-in: brake cleaner for shop use.', 2),
+(18, '2026-11-26', '2026-11-27', 4, 8, 'Fuses and fuse box repaired; diagnostic scan.', NULL, 3);
+
+-- state: service line with parts "En cours" (order 14, holds item 21 and kit
+--        15) and "En attente" (order 15, holds nothing)
+INSERT INTO junc_service_order_service (service_order_id, service_id, quantity, unit_price, unit_cost) VALUES
+(14, 30, 1, 107.98, 48.50),
+(15, 30, 2, 107.98, 48.50);
+
+-- state: line of an archived record on an open order, price changed by hand
+--        (order 15, item 16: 19.99, current 24.99)
+-- state: Fini order holding items and a kit, 10 % tax line (order 18)
+-- state: customer, employee and due date NULL ("En cours" order 17; its need
+--        date is today at each read of the reorder list, so it follows the
+--        current day)
+INSERT INTO junc_service_order_item (service_order_id, item_id, quantity, unit_price, unit_cost, price_changed) VALUES
+(15, 16, 1, 19.99, 12.00, 1),
+(17, 23, 3, 9.99, 4.25, 0),
+(18, 20, 3, 14.99, 6.00, 0);
+
+-- state: frozen price differs from current price, not changed by hand (order
+--        15, labour 2: 34.99, current 39.99)
+-- state: frozen percent discount (order 16) and fixed discount on a 0 % tax
+--        line (order 18, labour 12: 5.00 off)
+INSERT INTO junc_service_order_labour (service_order_id, labour_id, quantity, unit_price, unit_cost, discount_amount, discount_percent) VALUES
+(15, 2, 1, 34.99, 15.00, NULL, NULL),
+(16, 3, 1, 220.00, 100.00, NULL, 15),
+(18, 12, 1, 79.99, 30.00, 5.00, NULL);
+
+INSERT INTO junc_service_order_assembly (service_order_id, assembly_id, quantity, unit_price, unit_cost) VALUES
+(16, 16, 2, 89.99, 37.00),
+(18, 17, 1, 34.99, 15.00);
+
+-- Appointments, all upcoming in 2027. 20 and 21 already have their order;
+-- app makes an order for 19, 22, 23 and 24 on first Appointments page load.
+-- state: booking of a working copy (19 books 14: line of v2 16)
+-- state: booking of a draft, appointment with no number (RDV-000022) and no
+--        customer (22: order without lines, Banner)
+-- state: booking of a version of an archived service (23 books 13: order
+--        without lines, Banner)
+-- state: booking of a labour with duration 0 (24 books 26: 0 min)
+INSERT INTO appointment (id, appointment_number, date_taken, date_occurring, approved, service_id, customer_id, time_occurring, service_order_id) VALUES
+(19, 1019, '2026-12-10', '2027-01-08', 1, 14, 2, '10:00', NULL),
+(20, 1020, '2026-12-11', '2027-01-25', 1, 30, 9, '09:00', 14),
+(21, 1021, '2026-12-12', '2027-01-20', 1, 8, 3, '13:00', 16),
+(22, NULL, '2026-12-12', '2027-01-11', 1, 11, NULL, '15:30', NULL),
+(23, 1023, '2026-12-13', '2027-01-13', 1, 13, 5, '11:00', NULL),
+(24, 1024, '2026-12-13', '2027-01-14', 1, 26, 6, '08:30', NULL);
+
+-- Purchase orders.
+-- state: reorder "counts" and "too late": order 16 needs 4 x item 22 by
+--        2027-01-20 (appointment 21), 1 in stock. In Transit PO 7 (2027-01-15)
+--        counts 2; Pending PO 8 (2027-02-10) is too late; 1 still short.
+-- state: In Transit with no date (PO 9: never counts)
+-- state: Finished with received exact, short and over (PO 10)
+-- state: PO without lines (11) and without vendor (12)
+-- state: incoming today (13), tomorrow (14) and in 5 days (15): arrival is
+--        relative to load day
+INSERT INTO purchase_order (id, order_id, name, vendor_id, order_date, arrival_date, status_id) VALUES
+(7, 'PO-2026-007', 'Strut Mount Restock', 4, '2026-12-10', '2027-01-15', 2),
+(8, 'PO-2026-008', 'Strut Mounts and Drum Shoes', 4, '2026-12-12', '2027-02-10', 1),
+(9, 'PO-2026-009', 'Brake Cleaner Order', 2, '2026-12-13', NULL, 2),
+(10, 'PO-2026-010', 'Brake Parts Delivery', 1, '2026-11-02', '2026-11-06', 3),
+(11, 'PO-2026-011', 'Quebec Parts Draft', 3, '2026-12-14', NULL, 1),
+(12, 'PO-2026-012', 'Wheel Bearings', NULL, '2026-12-14', NULL, 1),
+(13, 'PO-2026-013', 'Motor Oil Delivery', 2, '2026-12-07', date('now', 'localtime'), 2),
+(14, 'PO-2026-014', 'Air Filter Delivery', 3, '2026-12-08', date('now', 'localtime', '+1 day'), 2),
+(15, 'PO-2026-015', 'Oil Bundle Delivery', 2, '2026-12-09', date('now', 'localtime', '+5 days'), 1);
+-- state: line cost set (PO 7, 8) and line of an archived item (PO 8, item 16)
+INSERT INTO junc_purchase_order_item (purchase_order_id, item_id, quantity, cost, received_quantity) VALUES
+(7, 22, 2, 18.50, NULL),
+(8, 22, 5, 18.50, NULL), (8, 16, 4, 12.00, NULL),
+(9, 23, 6, 4.25, NULL),
+(10, 6, 4, 48.00, 4), (10, 7, 10, 9.00, 8), (10, 8, 12, 6.00, 14),
+(12, 18, 3, NULL, NULL),
+(13, 2, 12, 28.00, NULL),
+(14, 3, 6, NULL, NULL);
+INSERT INTO junc_purchase_order_item_box (purchase_order_id, item_box_id, quantity, cost, received_quantity) VALUES
+(15, 2, 3, 45.00, NULL);
+
+-- state: shop name and address set (printed quotes and invoices). Last
+-- statement: load test checks it (a failing statement stops this file).
+UPDATE shop_settings SET shop_name = 'Garage Soteria',
+  address = '1234 rue Sainte-Catherine Ouest, Montréal, QC H3G 1P1'
+WHERE id = 1;

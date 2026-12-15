@@ -355,7 +355,7 @@ mod tests {
       .execute_batch(include_str!("../../../../db/data_test.sql"))
       .unwrap();
     migrate_services(&conn).unwrap();
-    assert_eq!(count(&conn, "SELECT COUNT(*) FROM service"), 20);
+    assert_eq!(count(&conn, "SELECT COUNT(*) FROM service"), 30);
     assert_eq!(
       count(&conn, "SELECT service_id FROM appointment WHERE id = 1"),
       6

@@ -93,6 +93,8 @@
   // failure comes back in lastError.
   let syncStatus = $state<WebSyncStatus | null>(null);
   let syncing = $state(false);
+  // Asked while a sync runs (Save of new settings): run once more after it.
+  let syncAgain = false;
   let syncError = $state<string | null>(null);
   let connectionOpen = $state(false);
 
@@ -106,20 +108,22 @@
           : null,
   );
 
+  // sync_web gives status also when not set up (then it sends nothing).
   async function sync() {
+    syncAgain = true;
     if (syncing) return;
     syncing = true;
-    syncError = null;
-    try {
-      syncStatus = await invoke<WebSyncStatus>("read_web_sync_status");
-      if (!syncStatus.setUp) return;
-      syncStatus = await invoke<WebSyncStatus>("sync_web");
-      await readAppointments();
-    } catch (e) {
-      syncError = String(e);
-    } finally {
-      syncing = false;
+    while (syncAgain) {
+      syncAgain = false;
+      syncError = null;
+      try {
+        syncStatus = await invoke<WebSyncStatus>("sync_web");
+        if (syncStatus.setUp) await readAppointments();
+      } catch (e) {
+        syncError = String(e);
+      }
     }
+    syncing = false;
   }
 
   const filters: { label: string; value: Filter }[] = [
@@ -344,7 +348,7 @@
         type="button"
         class="btn btn-secondary btn-sm"
         disabled={syncing || syncStatus?.setUp === false}
-        onclick={sync}>Refresh</button
+        onclick={sync}>{syncing ? "Syncing…" : "Refresh"}</button
       >
       <button
         type="button"
@@ -365,14 +369,18 @@
       {#if deleteError}{@render errorBanner(deleteError)}{/if}
       {#if syncError}{@render errorBanner(syncError)}{/if}
       {#if webBanner === "not-set-up"}
+        <!-- Shared Banner action can not be disabled: hidden while syncing -->
         <Banner
           tone="info"
-          actionLabel="Set up…"
+          actionLabel={syncing ? undefined : "Set up…"}
           onaction={() => (connectionOpen = true)}
           ><p>The web portal is not set up.</p></Banner
         >
       {:else if webBanner === "error" && syncStatus?.lastError}
-        <Banner tone="error" actionLabel="Try again" onaction={sync}
+        <Banner
+          tone="error"
+          actionLabel={syncing ? undefined : "Try again"}
+          onaction={sync}
           ><p>{webErrorText(syncStatus.lastError)}</p></Banner
         >
       {/if}

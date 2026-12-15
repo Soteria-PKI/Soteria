@@ -24,10 +24,9 @@
   let busy = $state(false);
   let testing = $state(false);
   let saveError = $state<string | null>(null);
+  type TestResult = { ok: true } | { ok: false; error: string };
   /** Result of last Test connection; null before one or after an edit. */
-  let testResult = $state<{ ok: true } | { ok: false; error: string } | null>(
-    null,
-  );
+  let testResult = $state<TestResult | null>(null);
   let addressInput = $state<HTMLInputElement | null>(null);
 
   const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -46,25 +45,34 @@
     }
   });
 
+  // Each edit counts up, so a test answer for older values is dropped.
+  let edits = 0;
+  function edited() {
+    edits += 1;
+    testResult = null;
+  }
+
   async function testConnection() {
     if (!loaded || testing || busy) return;
     testing = true;
     testResult = null;
+    const tested = edits;
+    let result: TestResult;
     try {
       await invoke("test_web_connection", {
         address: webAddress.trim(),
         key: webKey.trim(),
       });
-      testResult = { ok: true };
+      result = { ok: true };
     } catch (e) {
-      testResult = { ok: false, error: message(e) };
-    } finally {
-      testing = false;
+      result = { ok: false, error: message(e) };
     }
+    testing = false;
+    if (tested === edits) testResult = result;
   }
 
   async function save() {
-    if (!loaded || busy) return;
+    if (!loaded || busy || testing) return;
     busy = true;
     saveError = null;
     const settings: WebSettings = {
@@ -112,7 +120,7 @@
         disabled={!loaded || busy}
         bind:this={addressInput}
         bind:value={webAddress}
-        oninput={() => (testResult = null)}
+        oninput={edited}
         onkeydown={saveOnEnter}
       />
     </div>
@@ -126,7 +134,7 @@
         aria-describedby="web-key-help"
         disabled={!loaded || busy}
         bind:value={webKey}
-        oninput={() => (testResult = null)}
+        oninput={edited}
         onkeydown={saveOnEnter}
       />
       <span id="web-key-help" class="help-text"

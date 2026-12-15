@@ -21,11 +21,11 @@ Time: one feature takes about 45 seconds to say, so a part of 2 features takes a
 
 ## Part 1: Service orders
 
-**Stock and kits on service orders**: an order "En cours" or "Fini" takes items for its item lines and kits for its assembly lines.
+**Stock and assemblies on service orders**: an order "En cours" or "Fini" takes items for its item lines and built assemblies for its assembly lines.
 - **Difficulty:** When an order goes back to "En attente", it must give back exactly what it took.
 - **Why it is hard:** A recipe can change while an order holds stock, so the app must know what each line really took.
 - **Before:** `held_stock` read the current recipe in `junc_assembly_item` at each change. A recipe change gave back other items than the order took.
-- **Now:** An assembly line takes built kits from `assembly.quantity` and never reads the recipe. `move_stock` moves only the difference between before and after (SS-258).
+- **Now:** An assembly line takes built assemblies from `assembly.quantity` and never reads the recipe. `move_stock` moves only the difference between before and after (SS-258).
 
 **Frozen prices, totals and taxes**: each order line keeps its price, and a card shows the subtotal, the discounts, each tax and the total.
 - **Difficulty:** An old quote must keep its prices when prices change. A service line has parts with different tax classes.
@@ -42,10 +42,10 @@ Time: one feature takes about 45 seconds to say, so a part of 2 features takes a
 - **Now:** `publish_service` copies the working copy into a new row with a `version_of` link. Bookings and orders point to that frozen row, and the app compares the two.
 
 **Archive and restore**: users archive services, orders and inventory records in place of a delete, and restore them later.
-- **Difficulty:** Old orders and versions still link to archived records. An archived assembly can still have kits in stock.
+- **Difficulty:** Old orders and versions still link to archived records. An archived assembly can still have built assemblies in stock.
 - **Why it is hard:** A delete breaks every old order and version that links to the record, but the record must also leave the lists.
 - **Before:** The `define_table_crud` macro gave items, labour and assemblies a plain `DELETE`. SS-258, SS-259 and SS-262 disabled it, and nothing hid a record in its place.
-- **Now:** `archive_inventory` sets an `archived` flag and keeps all links, and the pickers show only active records. For kits in stock, the user chooses unbuild or discard.
+- **Now:** `archive_inventory` sets an `archived` flag and keeps all links, and the pickers show only active records. For built assemblies in stock, the user chooses unbuild or discard.
 
 ## Part 3: Inventory and purchasing
 

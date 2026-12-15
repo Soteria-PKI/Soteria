@@ -44,7 +44,7 @@ fn read_all(connection: &Connection) -> Result<Vec<AppointmentRow>, String> {
 /// of newest published version of its service, at that version's price. No
 /// published version: order has no line. Status "En attente" holds no stock,
 /// so no stock moves.
-fn create_service_orders(connection: &Connection) -> Result<(), String> {
+pub(crate) fn create_service_orders(connection: &Connection) -> Result<(), String> {
   let missing: Vec<i64> = sql(
     sql(connection.prepare(
       "SELECT id FROM appointment
@@ -60,7 +60,7 @@ fn create_service_orders(connection: &Connection) -> Result<(), String> {
       "INSERT INTO service_order (date_created, date_due, employee_id, customer_id, notes_receipt, status_id)
        SELECT date('now', 'localtime'), appointment.date_occurring, service.employee_id,
          appointment.customer_id,
-         'Appointment ' || COALESCE(appointment.appointment_number, appointment.id) || ' · '
+         'Appointment ' || printf('RDV-%06d', COALESCE(appointment.appointment_number, appointment.id)) || ' · '
            || service.name || COALESCE(' (v' || service.version_number || ')', ''),
          ?2
        FROM appointment JOIN service ON service.id = appointment.service_id
@@ -89,7 +89,8 @@ fn create_service_orders(connection: &Connection) -> Result<(), String> {
       // Note names version on line, which can be newer than booked one.
       sql(connection.execute(
         "UPDATE service_order SET notes_receipt =
-           'Appointment ' || (SELECT COALESCE(appointment_number, id) FROM appointment WHERE id = ?2)
+           'Appointment '
+             || (SELECT printf('RDV-%06d', COALESCE(appointment_number, id)) FROM appointment WHERE id = ?2)
            || ' · ' || service.name || ' (v' || service.version_number || ')'
          FROM service WHERE service.id = ?3 AND service_order.id = ?1",
         (order_id, appointment_id, version_id),
@@ -263,7 +264,7 @@ mod tests {
       .unwrap();
     assert_eq!(due, "2026-12-14");
     assert_eq!(status, STATUS_WAITING);
-    assert_eq!(notes, "Appointment 1006 · Brake Pad Replacement (v1)");
+    assert_eq!(notes, "Appointment RDV-001006 · Brake Pad Replacement (v1)");
     assert_eq!(employee, Some(2));
 
     // One service line of version 6 at its final price; no part lines.

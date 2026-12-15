@@ -4,7 +4,7 @@ use reqwest::{Client, Request, RequestBuilder, Response, StatusCode};
 use rusqlite::Connection;
 use serde::Deserialize;
 
-use super::ServicePush;
+use super::{AppointmentFeed, ServicePush};
 use crate::backend::db::tables::shop_settings::{self, WebSettings};
 
 /// The header in which the API key is sent, checked by the web backend.
@@ -103,6 +103,26 @@ impl WebPortalClient {
       .json(body);
 
     self.send(request).await.map(|_| ())
+  }
+
+  /// Approved, rejected and cancelled appointments that changed since
+  /// `since` (RFC 3339 UTC with `Z`), or all of them without it
+  /// (`GET /api/desktop/appointments`).
+  ///
+  /// # Errors
+  ///
+  /// Fails as [`WebPortalClient::send`], or when answer is not a feed.
+  pub async fn appointments(&self, since: Option<&str>) -> Result<AppointmentFeed, String> {
+    let url = match since {
+      Some(since) => self.url(&format!("/appointments?since={since}")),
+      None => self.url("/appointments"),
+    };
+    self
+      .send(self.http.get(url))
+      .await?
+      .json()
+      .await
+      .map_err(|_| String::from("The web portal sent appointments that can't be read."))
   }
 
   /// # Errors

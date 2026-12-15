@@ -30,6 +30,8 @@ export type EditLine = {
   /** Minutes for one unit; 0 for items and assemblies. */
   duration: number;
   quantity: number | null;
+  /** Record is archived (SS-264): line shows "Archived". */
+  archived?: boolean;
 };
 
 const money = new Intl.NumberFormat("en-CA", {
@@ -93,6 +95,7 @@ export const labourSource = (labour: Labour): LineSource => ({
   sku: labour.sku,
   unitPrice: labour.price ?? 0,
   duration: labour.duration ?? 0,
+  archived: labour.archived ?? false,
 });
 
 export const itemSource = (item: Item): LineSource => ({
@@ -102,6 +105,7 @@ export const itemSource = (item: Item): LineSource => ({
   sku: item.sku,
   unitPrice: item.price ?? 0,
   duration: 0,
+  archived: item.archived ?? false,
 });
 
 /** `assembly.price` is a manual price only: services use effective price. */
@@ -115,6 +119,7 @@ export const assemblySource = (
   sku: assembly.sku,
   unitPrice: effectivePrice,
   duration: 0,
+  archived: assembly.archived ?? false,
 });
 
 /** What line picker offers, in table order: labour, items, assemblies. */

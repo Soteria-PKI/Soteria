@@ -42,6 +42,8 @@
     id: number;
     name: string;
     sku: string | null;
+    /** Record is archived (SS-264): line shows "Archived" and keeps working. */
+    archived: boolean;
     quantity: number | null; // null while the quantity input is empty
     cost: number | null; // cost of one unit; empty is valid
     received: number | null; // set by receipt; empty on old Finished orders
@@ -95,6 +97,7 @@
       id: Number(item.id),
       name: item.name,
       sku: item.sku,
+      archived: item.archived ?? false,
       quantity: Number(quantity),
       cost: num(cost),
       received: num(receivedQuantity),
@@ -104,6 +107,7 @@
       id: Number(itemBox.id),
       name: itemBox.name,
       sku: itemBox.sku,
+      archived: itemBox.archived ?? false,
       quantity: Number(quantity),
       cost: num(cost),
       received: num(receivedQuantity),
@@ -234,8 +238,8 @@
     loadError = null;
     Promise.all([
       invoke<Vendor[]>("read_vendor"),
-      invoke<Item[]>("read_item"),
-      invoke<ItemBox[]>("read_item_box"),
+      invoke<Item[]>("read_active_item"),
+      invoke<ItemBox[]>("read_active_item_box"),
       invoke<JuncItemVendor[]>("read_junc_item_vendor"),
       invoke<JuncItemBoxVendor[]>("read_junc_item_box_vendor"),
     ])
@@ -438,6 +442,7 @@
       id,
       name: source.name,
       sku: source.sku,
+      archived: false,
       quantity: newLineQuantity,
       cost: newLineCost ?? null,
       received: null,
@@ -805,6 +810,11 @@
             </td>
             <td>
               <span class="cell-primary-text">{line.name}</span>
+              {#if line.archived}
+                <span class="status-text status-text-awaiting line-note"
+                  >Archived</span
+                >
+              {/if}
               {#if shortNote(line)}
                 <span class="status-text status-text-awaiting line-note">
                   {shortNote(line)}
@@ -903,6 +913,11 @@
             </td>
             <td>
               <span class="cell-primary-text">{line.name}</span>
+              {#if line.archived}
+                <span class="status-text status-text-awaiting line-note"
+                  >Archived</span
+                >
+              {/if}
               {#if note}
                 <span class="status-text status-text-awaiting line-note">
                   {note}

@@ -63,7 +63,8 @@ CREATE TABLE IF NOT EXISTS  tax_class (
 -- price empty = calculated from items (complete_assembly.rs). quantity and
 -- low_stock_at are last, also on item and item_box: inventory_migration.rs
 -- adds them to an old database with ADD COLUMN, and CRUD macro reads columns
--- by position. Empty low_stock_at = no threshold.
+-- by position. Empty low_stock_at = no threshold. archived (SS-264) is last
+-- on item, item_box, labour and assembly, for same reason.
 CREATE TABLE IF NOT EXISTS  assembly (
 	id                   INTEGER PRIMARY KEY  ,
 	sku                  TEXT     ,
@@ -74,6 +75,7 @@ CREATE TABLE IF NOT EXISTS  assembly (
 	tax_class_id         INT     ,
 	quantity             INT     ,
 	low_stock_at         INT     ,
+	archived             BOOLEAN NOT NULL DEFAULT 0   ,
 	FOREIGN KEY ( discount_id ) REFERENCES discount( id )  ,
 	FOREIGN KEY ( tax_class_id ) REFERENCES tax_class( id )  
  );
@@ -102,6 +104,7 @@ CREATE TABLE IF NOT EXISTS  labour (
 	duration             INT     ,
 	discount_id          INT     ,
 	tax_class_id         INTEGER   ,
+	archived             BOOLEAN NOT NULL DEFAULT 0   ,
 	FOREIGN KEY ( discount_id ) REFERENCES discount( id )  ,
 	FOREIGN KEY ( tax_class_id ) REFERENCES tax_class( id )  
  );
@@ -139,6 +142,7 @@ CREATE TABLE IF NOT EXISTS  item (
 	discount_id          INT     ,
 	tax_class_id         INTEGER   ,
 	low_stock_at         INT     ,
+	archived             BOOLEAN NOT NULL DEFAULT 0   ,
 	FOREIGN KEY ( discount_id ) REFERENCES discount( id )  ,
 	FOREIGN KEY ( tax_class_id ) REFERENCES tax_class( id )
  );
@@ -158,6 +162,7 @@ CREATE TABLE IF NOT EXISTS  item_box (
 	discount_id          INT     ,
 	tax_class_id         INTEGER   ,
 	low_stock_at         INT     ,
+	archived             BOOLEAN NOT NULL DEFAULT 0   ,
 	FOREIGN KEY ( discount_id ) REFERENCES discount( id )  ,
 	FOREIGN KEY ( tax_class_id ) REFERENCES tax_class( id )  ,
 	FOREIGN KEY ( contained_item_id ) REFERENCES item( id )  

@@ -3,6 +3,7 @@
 //! Frontend reads links with generic commands (`read_junc_item_vendor`,
 //! `read_junc_item_box_vendor`); only `set_vendor_links` writes them.
 
+use super::archive::refuse_archived;
 use super::complete_service::{in_transaction, sql};
 use rusqlite::Connection;
 use serde::Deserialize;
@@ -95,6 +96,7 @@ fn replace(
   if !exists {
     return Err(format!("{table} {id} not found"));
   }
+  refuse_archived(connection, table, id)?;
 
   sql(connection.execute(
     &format!("DELETE FROM {link_table} WHERE {table}_id = ?1"),
@@ -215,6 +217,32 @@ mod tests {
       .unwrap()
       .collect::<Result<_, _>>()
       .unwrap()
+  }
+
+  #[test]
+  fn refuses_archived_owner() {
+    use crate::backend::db::tables::archive::ARCHIVED_RECORD;
+    let connection = database();
+    connection
+      .execute_batch("UPDATE item SET archived = 1; UPDATE item_box SET archived = 1;")
+      .unwrap();
+    assert_eq!(
+      set(&connection, VendorLinkOwner::Item(1), &[]).unwrap_err(),
+      ARCHIVED_RECORD
+    );
+    assert_eq!(
+      set(
+        &connection,
+        VendorLinkOwner::ItemBox(1),
+        &[link(2, 1.0, true)]
+      )
+      .unwrap_err(),
+      ARCHIVED_RECORD
+    );
+    assert_eq!(
+      links(&connection, "junc_item_vendor", "item"),
+      vec![(1, Some(4.0), None, true)]
+    );
   }
 
   #[test]

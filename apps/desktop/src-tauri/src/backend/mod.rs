@@ -65,6 +65,10 @@ pub mod db {
 
     /// Tags of items, boxes, labour and assemblies (SS-262).
     pub mod tags;
+
+    /// Archive, restore and delete of items, boxes, labour and assemblies, and
+    /// reads without archived records for pickers (SS-264).
+    pub mod archive;
   }
 }
 

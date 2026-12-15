@@ -1,26 +1,20 @@
 import { apiRequest, HttpMethod } from "./api_client";
-import type { NewService } from "../types/NewService";
 import type { Service } from "../types/Service";
-import type { ServiceUpdate } from "../types/ServiceUpdate";
+import type { ServiceAvailability } from "../types/ServiceAvailability";
 
 /** Every service, inactive ones included. */
 export async function listServices(): Promise<Service[]> {
   return await apiRequest<Service[]>(HttpMethod.Get, "/services");
 }
 
-/** Administrators only. */
-export async function createService(newService: NewService): Promise<Service> {
-  return await apiRequest<Service>(HttpMethod.Post, "/services", newService);
-}
-
-/** Administrators only. */
-export async function updateService(
+/** Shows or hides a service on the booking page. Administrators only. */
+export async function setServiceAvailability(
   serviceId: number,
-  update: ServiceUpdate,
-): Promise<Service> {
-  return await apiRequest<Service>(
+  availability: ServiceAvailability,
+): Promise<void> {
+  await apiRequest<void>(
     HttpMethod.Patch,
-    `/services/${serviceId}`,
-    update,
+    `/services/${serviceId}/availability`,
+    availability,
   );
 }

@@ -1,30 +1,29 @@
 <!--
   @component
 
-  One service on the [services page](../../pages/ServicesPage.svelte), with its duration, a switch
-  to stop it from being requested, and a button to edit it.
+  One service on the [services page](../../pages/ServicesPage.svelte), with its category, duration,
+  price and version from the desktop app, and a switch to show or hide it on the booking page.
 
   @example
   ```svelte
-  <ServiceRow {service} onEdit={openEditor} onUpdate={update} />
+  <ServiceRow {service} onAvailabilityChange={changeAvailability} />
   ```
 -->
 
 <script lang="ts">
-  import { Button, Card, Switch } from "m3-svelte";
+  import { Card, Switch } from "m3-svelte";
+  import { formatMoney } from "../../lib/format/money_format";
   import type { Service } from "../../lib/types/Service";
-  import type { ServiceUpdate } from "../../lib/types/ServiceUpdate";
 
   interface Props {
     service: Service;
-    onEdit: (service: Service) => void;
-    onUpdate: (service: Service, update: ServiceUpdate) => void;
+    onAvailabilityChange: (service: Service, isActive: boolean) => void;
   }
 
-  const { service, onEdit, onUpdate }: Props = $props();
+  const { service, onAvailabilityChange }: Props = $props();
 
   function changeIsActive(event: Event & { currentTarget: HTMLInputElement }) {
-    onUpdate(service, { isActive: event.currentTarget.checked });
+    onAvailabilityChange(service, event.currentTarget.checked);
   }
 </script>
 
@@ -32,16 +31,21 @@
   <div class="ServiceRow">
     <div class="details">
       <span class="name">{service.name}</span>
-      <span class="description">
-        {service.durationMinutes} min
-        {#if service.description}· {service.description}{/if}
-      </span>
+      {#if service.categoryName}
+        <span class="category">{service.categoryName}</span>
+      {/if}
     </div>
+    <span class="duration">{service.durationMinutes} min</span>
+    {#if service.price !== null}
+      <span class="price">{formatMoney(service.price)}</span>
+    {/if}
+    {#if service.versionNumber !== null}
+      <span class="version">v{service.versionNumber}</span>
+    {/if}
     <label class="active">
       <Switch checked={service.isActive} onchange={changeIsActive} />
-      Can be requested
+      Available
     </label>
-    <Button variant="text" onclick={() => onEdit(service)}>Edit</Button>
   </div>
 </Card>
 
@@ -64,13 +68,19 @@
     @apply --m3-title-medium;
   }
 
-  .description {
+  .category,
+  .duration,
+  .version {
     @apply --m3-body-medium;
     color: var(--m3c-on-surface-variant);
   }
 
+  .price,
   .active {
     @apply --m3-label-large;
+  }
+
+  .active {
     display: flex;
     align-items: center;
     gap: 0.75rem;

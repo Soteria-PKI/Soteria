@@ -13,6 +13,7 @@
 <script lang="ts">
   import { Card } from "m3-svelte";
   import { formatDuration } from "../../lib/format/date_format";
+  import { formatMoney } from "../../lib/format/money_format";
   import type { Service } from "../../lib/types/Service";
 
   interface Props {
@@ -35,7 +36,10 @@
       >
         <span class="service">
           <span class="name">{service.name}</span>
-          <span class="duration">{formatDuration(service.durationMinutes)}</span>
+          <span class="duration">
+            {formatDuration(service.durationMinutes)}
+            {#if service.price !== null}· {formatMoney(service.price)}{/if}
+          </span>
           {#if service.description}
             <span class="description">{service.description}</span>
           {/if}

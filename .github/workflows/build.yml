@@ -50,5 +50,4 @@ jobs:
             target/release/bundle/msi/*.msi
             target/release/bundle/dmg/*.dmg
             target/release/bundle/deb/*.deb
-            target/release/bundle/appimage/*.AppImage
           retention-days: 90

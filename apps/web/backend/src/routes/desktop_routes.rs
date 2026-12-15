@@ -10,7 +10,7 @@ use crate::{
   appointments::{DesktopAppointmentFeed, DesktopAppointmentFeedQuery},
   auth::DesktopClient,
   error::ApiError,
-  services::{DesktopService, Service},
+  services::DesktopService,
 };
 
 /// `/api/desktop`: what the desktop app calls, with its API key, to send its
@@ -21,7 +21,6 @@ impl DesktopRoutes {
   pub fn router() -> Router<AppState> {
     Router::new()
       .route("/ping", get(Self::ping))
-      .route("/services", get(Self::services))
       .route("/services/{desktop_service_id}", put(Self::save_service))
       .route("/appointments", get(Self::appointments))
   }
@@ -54,22 +53,6 @@ impl DesktopRoutes {
       .await?;
 
     Ok(StatusCode::NO_CONTENT)
-  }
-
-  /// `GET /services`: the services that can be requested.
-  ///
-  /// # Errors
-  ///
-  /// - [`ApiError::InvalidApiKey`] when the API key is missing or wrong.
-  /// - The same as
-  ///   [`ServiceCatalogue::list`](crate::services::ServiceCatalogue::list).
-  async fn services(
-    State(state): State<AppState>,
-    _desktop_client: DesktopClient,
-  ) -> Result<Json<Vec<Service>>, ApiError> {
-    let services = state.services().list(false).await?;
-
-    Ok(Json(services))
   }
 
   /// `GET /appointments?since=<RFC 3339>`: appointments approved, rejected or
@@ -132,35 +115,6 @@ mod tests {
   /// Every service, hidden ones included.
   async fn all_services(pool: PgPool) -> Vec<Service> {
     ServiceCatalogue::new(pool).list(true).await.unwrap()
-  }
-
-  #[sqlx::test]
-  async fn requires_the_api_key(pool: PgPool) {
-    let router = ApiRouter::build(TestData::app_state(pool));
-    let without_key = Request::get("/api/desktop/services")
-      .body(Body::empty())
-      .unwrap();
-    let with_wrong_key = Request::get("/api/desktop/services")
-      .header(API_KEY_HEADER, "wrong key")
-      .body(Body::empty())
-      .unwrap();
-    let with_key = Request::get("/api/desktop/services")
-      .header(API_KEY_HEADER, TestData::DESKTOP_API_KEY)
-      .body(Body::empty())
-      .unwrap();
-
-    let without_key_status = router.clone().oneshot(without_key).await.unwrap().status();
-    let with_wrong_key_status = router
-      .clone()
-      .oneshot(with_wrong_key)
-      .await
-      .unwrap()
-      .status();
-    let with_key_status = router.oneshot(with_key).await.unwrap().status();
-
-    assert_eq!(without_key_status, 401);
-    assert_eq!(with_wrong_key_status, 401);
-    assert_eq!(with_key_status, 200);
   }
 
   #[sqlx::test]

@@ -24,6 +24,7 @@
   import NewItemDialog, {
     type CreatedRecord,
   } from "$lib/components/NewItemDialog.svelte";
+  import OrderPrint, { type PrintRow } from "$lib/components/OrderPrint.svelte";
   import OrderTotalsCard from "$lib/components/OrderTotalsCard.svelte";
   import PageHeader from "$lib/components/PageHeader.svelte";
   import Select, { type SelectOption } from "$lib/components/Select.svelte";
@@ -54,6 +55,7 @@
   import type { ServicePart } from "$lib/types/ServicePart";
   import type { PartKind } from "$lib/types/PartKind";
   import type { OrderTotals } from "$lib/types/OrderTotals";
+  import type { ShopSettings } from "$lib/types/ShopSettings";
   import type { Employee } from "$lib/types/Employee";
   import type { Customer } from "$lib/types/Customer";
   import type { StockCheck } from "$lib/types/StockCheck";
@@ -474,6 +476,56 @@
       saveError = e instanceof Error ? e.message : String(e);
     } finally {
       resetting = false;
+    }
+  }
+
+  // ---- Print quote and invoice (SS-266, Q40) --------------------------------
+
+  // Empty shop settings print no name and no address.
+  let shop = $state<ShopSettings>({ shopName: null, address: null });
+  $effect(() => {
+    invoke<ShopSettings>("read_shop_settings")
+      .then((s) => (shop = s))
+      .catch((e) => console.error(e));
+  });
+
+  const printCustomer = $derived(
+    customers.find((c) => c.id === draft?.customerId) ?? null,
+  );
+
+  // Lines as on screen: a service is one row, its parts are included.
+  const printRows = $derived<PrintRow[]>(
+    draft
+      ? [
+          ...draft.services.map((s) => ({
+            key: `service:${s.versionId}`,
+            name: s.name,
+            sub: `Service${s.versionNumber === null ? "" : ` v${s.versionNumber}`} · parts and labour included`,
+            quantity: s.quantity ?? 0,
+            unitPrice: s.unitPrice ?? s.price.unitPrice,
+            discount: lineDiscount(s),
+            total: lineTotal(s),
+          })),
+          ...draft.lines.map((l) => ({
+            key: lineKey(l.kind, l.id),
+            name: l.name,
+            sub: l.sku?.trim() ?? "",
+            quantity: l.quantity ?? 0,
+            unitPrice: l.unitPrice ?? l.price.unitPrice,
+            discount: lineDiscount(l),
+            total: lineTotal(l),
+          })),
+        ]
+      : [],
+  );
+
+  // Webview on macOS needs Rust print call; elsewhere window.print() is a
+  // fallback when that call fails (as on PO page).
+  async function printOrder() {
+    try {
+      await invoke("print_window");
+    } catch {
+      window.print();
     }
   }
 
@@ -1009,6 +1061,24 @@
                   {resetting ? "Resetting…" : "Reset prices"}
                 </button>
               {/if}
+              {#if locked}
+                <button
+                  type="button"
+                  class="btn btn-secondary"
+                  onclick={printOrder}
+                >
+                  Print invoice
+                </button>
+              {:else if !isNew}
+                <button
+                  type="button"
+                  class="btn btn-secondary"
+                  disabled={stockBusy}
+                  onclick={printOrder}
+                >
+                  Print quote
+                </button>
+              {/if}
             </div>
           </div>
         </div>
@@ -1375,6 +1445,20 @@
           <OrderTotalsCard {totals} {showCost} />
         </div>
       </div>
+
+      {#if !isNew}
+        <OrderPrint
+          title={locked ? "Invoice" : "Quote"}
+          shopName={shop.shopName?.trim() ?? ""}
+          address={shop.address?.trim() ?? ""}
+          orderId={order.id}
+          date={draft.dateCreated}
+          customer={printCustomer}
+          notes={draft.notesReceipt.trim()}
+          rows={printRows}
+          {totals}
+        />
+      {/if}
     {/if}
   </div>
 </section>

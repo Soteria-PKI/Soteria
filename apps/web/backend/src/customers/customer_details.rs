@@ -7,7 +7,7 @@ use crate::error::ApiError;
 /// [`AppointmentRequest`](crate::appointments::AppointmentRequest). The email
 /// identifies the customer: a later request with the same email updates their
 /// name and phone number.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, sqlx::FromRow, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct CustomerDetails {

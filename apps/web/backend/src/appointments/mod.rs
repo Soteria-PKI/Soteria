@@ -9,6 +9,7 @@ mod appointment_rejection;
 mod appointment_request;
 mod appointment_status;
 mod busy_slot;
+mod desktop_feed;
 mod scheduling;
 mod time_slot;
 
@@ -19,5 +20,6 @@ pub use appointment_rejection::*;
 pub use appointment_request::*;
 pub use appointment_status::*;
 pub use busy_slot::*;
+pub use desktop_feed::*;
 pub use scheduling::*;
 pub use time_slot::*;

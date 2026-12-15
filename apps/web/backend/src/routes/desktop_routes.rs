@@ -1,20 +1,23 @@
 use axum::{
   Json, Router,
-  extract::{Path, State},
+  extract::{Path, Query, State},
   http::StatusCode,
-  routing::{get, post, put},
+  routing::{get, put},
 };
 
 use crate::{
   app_state::AppState,
-  appointments::{AppointmentRequest, AppointmentRequestResult},
+  appointments::{
+    AppointmentRequest, AppointmentRequestResult, DesktopAppointmentFeed,
+    DesktopAppointmentFeedQuery,
+  },
   auth::DesktopClient,
   error::ApiError,
   services::{DesktopService, Service},
 };
 
 /// `/api/desktop`: what the desktop app calls, with its API key, to send its
-/// services, request appointments and follow up on them.
+/// services, request appointments, follow up on them and copy decided ones.
 pub struct DesktopRoutes;
 
 impl DesktopRoutes {
@@ -23,7 +26,10 @@ impl DesktopRoutes {
       .route("/ping", get(Self::ping))
       .route("/services", get(Self::services))
       .route("/services/{desktop_service_id}", put(Self::save_service))
-      .route("/appointments", post(Self::request_appointment))
+      .route(
+        "/appointments",
+        get(Self::appointments).post(Self::request_appointment),
+      )
       .route("/appointments/{appointment_number}", get(Self::appointment))
   }
 
@@ -73,6 +79,24 @@ impl DesktopRoutes {
     Ok(Json(services))
   }
 
+  /// `GET /appointments?since=<RFC 3339>`: appointments approved, rejected or
+  /// cancelled since the last sync.
+  ///
+  /// # Errors
+  ///
+  /// - [`ApiError::InvalidApiKey`] when the API key is missing or wrong.
+  /// - The same as
+  ///   [`AppointmentScheduler::changed_since`](crate::appointments::AppointmentScheduler::changed_since).
+  async fn appointments(
+    State(state): State<AppState>,
+    _desktop_client: DesktopClient,
+    Query(query): Query<DesktopAppointmentFeedQuery>,
+  ) -> Result<Json<DesktopAppointmentFeed>, ApiError> {
+    let feed = state.scheduler().changed_since(query.since).await?;
+
+    Ok(Json(feed))
+  }
+
   /// `POST /appointments` with an [`AppointmentRequest`].
   ///
   /// # Errors
@@ -114,13 +138,17 @@ impl DesktopRoutes {
 #[cfg(test)]
 mod tests {
   use axum::{body::Body, http::Request};
+  use http_body_util::BodyExt;
+  use serde_json::{Value, json};
   use sqlx::PgPool;
   use tower::ServiceExt;
 
   use crate::{
+    appointments::AppointmentScheduler,
     auth::API_KEY_HEADER,
     routes::ApiRouter,
     services::{Service, ServiceCatalogue, ServiceUpdate},
+    staff::StaffRole,
     test_support::TestData,
   };
 
@@ -265,5 +293,85 @@ mod tests {
 
     assert_eq!(with_key_status, 204);
     assert_eq!(without_key_status, 401);
+  }
+
+  /// Sends `GET /api/desktop/appointments` with `query` and `api_key`,
+  /// returning the response's status and JSON body.
+  async fn get_appointments(pool: PgPool, query: &str, api_key: &str) -> (u16, Value) {
+    let request = Request::get(format!("/api/desktop/appointments{query}"))
+      .header(API_KEY_HEADER, api_key)
+      .body(Body::empty())
+      .unwrap();
+
+    let response = ApiRouter::build(TestData::app_state(pool))
+      .oneshot(request)
+      .await
+      .unwrap();
+    let status = response.status().as_u16();
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    let json = serde_json::from_slice(&body).unwrap_or(Value::Null);
+
+    (status, json)
+  }
+
+  #[sqlx::test]
+  async fn sends_approved_appointments_to_the_desktop(pool: PgPool) {
+    let test_data = TestData::new(pool.clone());
+    let staff = test_data.staff(StaffRole::Internal).await;
+    let service_id = test_data.service(60, true).await;
+    let scheduler = AppointmentScheduler::new(pool.clone());
+    let result = scheduler
+      .request(&TestData::request(service_id, 24))
+      .await
+      .unwrap();
+    let appointment_id: i64 =
+      sqlx::query_scalar("SELECT id FROM appointment WHERE appointment_number = $1")
+        .bind(&result.appointment_number)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    scheduler.approve(appointment_id, staff.id).await.unwrap();
+
+    let (status, body) = get_appointments(pool, "", TestData::DESKTOP_API_KEY).await;
+
+    let appointment = &body["appointments"][0];
+    assert_eq!(status, 200);
+    assert_eq!(body["appointments"].as_array().unwrap().len(), 1);
+    assert_eq!(appointment["id"], appointment_id);
+    assert_eq!(appointment["appointmentNumber"], result.appointment_number);
+    assert_eq!(appointment["status"], "approved");
+    assert_eq!(appointment["desktopVersionId"], Value::Null);
+    assert_eq!(
+      appointment["customer"],
+      json!({ "name": "Ada", "email": "ada@example.com", "phoneNumber": null })
+    );
+    assert!(
+      appointment["dateOccurring"]
+        .as_str()
+        .unwrap()
+        .ends_with('Z')
+    );
+    assert!(appointment["updatedAt"].is_string());
+    assert!(body["now"].is_string());
+  }
+
+  #[sqlx::test]
+  async fn reads_appointments_since_a_cursor(pool: PgPool) {
+    let (status, body) = get_appointments(
+      pool,
+      "?since=2026-12-14T15:00:00Z",
+      TestData::DESKTOP_API_KEY,
+    )
+    .await;
+
+    assert_eq!(status, 200);
+    assert_eq!(body["appointments"], json!([]));
+  }
+
+  #[sqlx::test]
+  async fn refuses_the_appointments_without_the_right_key(pool: PgPool) {
+    let (status, _) = get_appointments(pool, "", "wrong key").await;
+
+    assert_eq!(status, 401);
   }
 }

@@ -2,6 +2,7 @@ use sqlx::PgPool;
 
 mod cancellations;
 mod decisions;
+mod desktop_feed;
 mod queries;
 mod requests;
 
@@ -14,6 +15,7 @@ mod requests;
 /// - `decisions.rs`: [`AppointmentScheduler::approve`],
 ///   [`AppointmentScheduler::reject`] and
 ///   [`AppointmentScheduler::check_availability`].
+/// - `desktop_feed.rs`: [`AppointmentScheduler::changed_since`].
 /// - `queries.rs`: [`AppointmentScheduler::list`],
 ///   [`AppointmentScheduler::find`],
 ///   [`AppointmentScheduler::find_by_number`],

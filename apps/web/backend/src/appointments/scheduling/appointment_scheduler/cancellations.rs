@@ -53,8 +53,8 @@ impl AppointmentScheduler {
     }
 
     let result = sqlx::query_as(
-      "UPDATE appointment SET status = 'cancelled', cancelled_at = now() WHERE id = $1 \
-       RETURNING appointment_number, date_occurring, status, rejection_reason",
+      "UPDATE appointment SET status = 'cancelled', cancelled_at = now(), updated_at = now() \
+       WHERE id = $1 RETURNING appointment_number, date_occurring, status, rejection_reason",
     )
     .bind(appointment_id)
     .fetch_one(&mut *transaction)

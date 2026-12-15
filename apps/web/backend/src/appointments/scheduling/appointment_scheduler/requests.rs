@@ -29,12 +29,14 @@ impl AppointmentScheduler {
     }
 
     let mut transaction = self.pool.begin().await?;
-    let active_duration_minutes: Option<i32> =
-      sqlx::query_scalar("SELECT duration_minutes FROM service WHERE id = $1 AND is_active")
-        .bind(request.service_id)
-        .fetch_optional(&mut *transaction)
-        .await?;
-    let Some(duration_minutes) = active_duration_minutes else {
+    // desktop_version_id copied so desktop app gets version that was booked.
+    let active_service: Option<(i32, Option<i64>)> = sqlx::query_as(
+      "SELECT duration_minutes, desktop_version_id FROM service WHERE id = $1 AND is_active",
+    )
+    .bind(request.service_id)
+    .fetch_optional(&mut *transaction)
+    .await?;
+    let Some((duration_minutes, desktop_version_id)) = active_service else {
       return Err(
         ScheduleConflict::ServiceUnavailable {
           service_id: request.service_id,
@@ -62,12 +64,14 @@ impl AppointmentScheduler {
     .fetch_one(&mut *transaction)
     .await?;
     let result = sqlx::query_as(
-      "INSERT INTO appointment (date_occurring, service_id, customer_id) VALUES ($1, $2, $3) \
+      "INSERT INTO appointment (date_occurring, service_id, customer_id, desktop_version_id) \
+       VALUES ($1, $2, $3, $4) \
        RETURNING appointment_number, date_occurring, status, rejection_reason",
     )
     .bind(request.date_occurring)
     .bind(request.service_id)
     .bind(customer_id)
+    .bind(desktop_version_id)
     .fetch_one(&mut *transaction)
     .await?;
 

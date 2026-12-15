@@ -46,8 +46,8 @@ impl AppointmentScheduler {
     .await?;
 
     sqlx::query(
-      "UPDATE appointment SET status = 'approved', decided_by = $2, decided_at = now() \
-       WHERE id = $1",
+      "UPDATE appointment SET status = 'approved', decided_by = $2, decided_at = now(), \
+       updated_at = now() WHERE id = $1",
     )
     .bind(appointment_id)
     .bind(staff_account_id)
@@ -82,7 +82,7 @@ impl AppointmentScheduler {
 
     sqlx::query(
       "UPDATE appointment SET status = 'rejected', rejection_reason = $3, decided_by = $2, \
-       decided_at = now() WHERE id = $1",
+       decided_at = now(), updated_at = now() WHERE id = $1",
     )
     .bind(appointment_id)
     .bind(staff_account_id)

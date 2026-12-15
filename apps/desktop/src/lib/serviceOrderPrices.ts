@@ -46,13 +46,18 @@ export type PricedLine = {
 
 const quantityOf = (line: PricedLine) => line.quantity ?? 0;
 
-/** Dollars off line: amount off each unit, else percent off line. */
+/**
+ * Dollars off line: amount off each unit, else percent off line. Never more
+ * than unit price × quantity, so a line total is never below 0.
+ */
 export function lineDiscount(line: PricedLine): number {
   const quantity = quantityOf(line);
   const { unitPrice, discountAmount, discountPercent } = line.price;
-  if (discountAmount !== null) return cents(discountAmount * quantity);
+  const gross = unitPrice * quantity;
+  if (discountAmount !== null)
+    return cents(Math.min(discountAmount * quantity, gross));
   if (discountPercent !== null)
-    return cents((unitPrice * quantity * discountPercent) / 100);
+    return cents(Math.min((gross * discountPercent) / 100, gross));
   return 0;
 }
 

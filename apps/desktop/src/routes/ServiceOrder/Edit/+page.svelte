@@ -197,6 +197,10 @@
     lines: toLines(c),
   });
 
+  // Quantity that save, totals and print use. An empty input keeps Save and
+  // Print off, so 1 only lets totals load while user types.
+  const inputQuantity = (l: Line | ServiceLine) => l.quantity ?? 1;
+
   // Body of create_complete_service_order / update_complete_service_order.
   const toInput = (id: number, d: Draft): CompleteServiceOrderInput => {
     const linesOf = (kind: LineKind) =>
@@ -204,7 +208,7 @@
         .filter((l) => l.kind === kind)
         .map((l) => ({
           id: l.id,
-          quantity: l.quantity ?? 1,
+          quantity: inputQuantity(l),
           unitPrice: unitPriceInput(l),
         }));
     const serviceOrder: ServiceOrder = {
@@ -224,7 +228,7 @@
       assemblies: linesOf("assembly"),
       services: d.services.map((s) => ({
         id: s.versionId,
-        quantity: s.quantity ?? 1,
+        quantity: inputQuantity(s),
         unitPrice: unitPriceInput(s),
       })),
     };
@@ -451,13 +455,27 @@
     ),
   );
 
-  /** Values a line shows: from Rust, else frozen ones; null on a new line. */
-  const shownPrice = (line: Line | ServiceLine) =>
-    resolved.get(
-      "versionId" in line
-        ? `service:${line.versionId}`
-        : lineKey(line.kind, line.id),
-    ) ?? line.price;
+  /**
+   * Values a line shows: from Rust once totals of current draft are back,
+   * before that frozen ones with typed price. Null ("—"): a bad input, or a
+   * new line whose current values are not back yet.
+   */
+  const shownPrice = (line: Line | ServiceLine): LinePrice | null => {
+    if (!lineValid(line)) return null;
+    if (totalsReady) {
+      const key =
+        "versionId" in line
+          ? `service:${line.versionId}`
+          : lineKey(line.kind, line.id);
+      return resolved.get(key) ?? line.price;
+    }
+    return (
+      line.price && {
+        ...line.price,
+        unitPrice: line.unitPrice ?? line.price.unitPrice,
+      }
+    );
+  };
 
   // A new line keeps its current values as frozen ones, so its input shows
   // that price. A price typed before answer stays a hand price.
@@ -539,12 +557,14 @@
     customers.find((c) => c.id === draft?.customerId) ?? null,
   );
 
-  // A line without values yet prints 0.
+  // Print is off until totals of a valid draft are back, so each line has
+  // its values from Rust; 0 only covers a line that Rust left out.
   const printValues = (line: Line | ServiceLine) => {
     const price = shownPrice(line);
-    const priced = price && { quantity: line.quantity, price };
+    const quantity = inputQuantity(line);
+    const priced = price && { quantity, price };
     return {
-      quantity: line.quantity ?? 0,
+      quantity,
       unitPrice: price?.unitPrice ?? 0,
       discount: priced ? lineDiscount(priced) : 0,
       total: priced ? lineTotal(priced) : 0,
@@ -577,6 +597,7 @@
   // Webview on macOS needs Rust print call; elsewhere window.print() is a
   // fallback when that call fails (as on PO page).
   async function printOrder() {
+    if (printOff) return;
     try {
       await invoke("print_window");
     } catch {
@@ -921,6 +942,17 @@
     }
   }
 
+  /** Why Print is off (its tooltip); null: Print works. */
+  const printOff = $derived(
+    saving || resetting || stockBusy
+      ? "Wait until current action ends"
+      : !valid
+        ? "Fix invalid fields first"
+        : !totalsReady
+          ? "Totals are loading"
+          : null,
+  );
+
   // ---- Saving -------------------------------------------------------------
 
   // Save with status Fini waits for "Mark as Fini?" to be confirmed.
@@ -1122,7 +1154,8 @@
                 <button
                   type="button"
                   class="btn btn-secondary"
-                  disabled={!totalsReady}
+                  disabled={printOff !== null}
+                  title={printOff ?? undefined}
                   onclick={printOrder}
                 >
                   Print invoice
@@ -1131,7 +1164,8 @@
                 <button
                   type="button"
                   class="btn btn-secondary"
-                  disabled={stockBusy || !totalsReady}
+                  disabled={printOff !== null}
+                  title={printOff ?? undefined}
                   onclick={printOrder}
                 >
                   Print quote
@@ -1528,7 +1562,7 @@
           customer={printCustomer}
           notes={draft.notesReceipt.trim()}
           rows={printRows}
-          {totals}
+          totals={totalsReady ? totals : null}
         />
       {/if}
     {/if}

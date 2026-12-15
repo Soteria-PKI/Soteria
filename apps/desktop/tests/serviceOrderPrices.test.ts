@@ -124,3 +124,13 @@ test("totals rows: subtotal, discounts, a row per tax, total", () => {
     ],
   );
 });
+
+test("discount is capped at line total, as in Rust", () => {
+  // $25 off a $10 item, 2 units: 20 off, line at 0.
+  const amount = line(2, frozen({ discountAmount: 25 }));
+  assert.equal(lineDiscount(amount), 20);
+  assert.equal(lineTotal(amount), 0);
+  const percent = line(1, frozen({ unitPrice: 30, discountPercent: 150 }));
+  assert.equal(lineDiscount(percent), 30);
+  assert.equal(lineTotal(percent), 0);
+});

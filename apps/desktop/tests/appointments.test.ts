@@ -37,6 +37,8 @@ const row = (
     customerId: 1,
     timeOccurring,
     serviceOrderId: 6,
+    webAppointmentId: null,
+    isNew: false,
   },
   customerName,
   customerEmail: "jean.tremblay@example.com",

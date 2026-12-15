@@ -422,6 +422,7 @@ CREATE TABLE IF NOT EXISTS  appointment (
 	time_occurring       TEXT NOT NULL    ,
 	service_order_id     INTEGER   ,
 	web_appointment_id   INTEGER   ,
+	is_new               BOOLEAN NOT NULL DEFAULT 0   ,
 	FOREIGN KEY ( customer_id ) REFERENCES customer( id )  ,
 	FOREIGN KEY ( service_id ) REFERENCES service( id )  ,
 	FOREIGN KEY ( service_order_id ) REFERENCES service_order( id )
@@ -433,6 +434,8 @@ CREATE TABLE IF NOT EXISTS  appointment (
 -- also works on an old database where this column does not exist yet.
 -- web_appointment_id is id of a web portal appointment (plan 011), empty for
 -- one made on desktop; web_sync_migration.rs makes it unique same way.
+-- is_new (SS-279) is 1 for a web appointment that a sync inserted, until
+-- user opens it or its service order; local and test data stay 0.
 
 ---------------------------------------------------
 ---                  so_status                  ---

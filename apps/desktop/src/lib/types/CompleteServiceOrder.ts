@@ -12,4 +12,10 @@ export type CompleteServiceOrder = { serviceOrder: ServiceOrder, items: Array<Se
 /**
  * Service lines (SS-266). Always sent; optional in TypeScript only.
  */
-services?: Array<ServiceOrderServiceLine>, };
+services?: Array<ServiceOrderServiceLine>, 
+/**
+ * Appointment of this order is new (SS-279): a web sync inserted it and
+ * nobody opened it or this order since. `false` for an order without
+ * appointment.
+ */
+isNew: boolean, };

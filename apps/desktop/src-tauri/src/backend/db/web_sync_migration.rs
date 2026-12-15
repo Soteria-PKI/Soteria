@@ -6,10 +6,12 @@
 use super::database_connection::has_column;
 use rusqlite::{Connection, Result};
 
-/// New columns as `(table, column, type)`, in schema order. None has a
-/// default, so an old row gets empty values.
-const NEW_COLUMNS: [(&str, &str, &str); 7] = [
+/// New columns as `(table, column, type)`, in schema order. Only
+/// `appointment.is_new` (SS-279) has a default (0: not new); other columns of
+/// an old row get empty values.
+const NEW_COLUMNS: [(&str, &str, &str); 8] = [
   ("appointment", "web_appointment_id", "INTEGER"),
+  ("appointment", "is_new", "BOOLEAN NOT NULL DEFAULT 0"),
   ("service", "web_sent_version_id", "INTEGER"),
   ("shop_settings", "web_address", "TEXT"),
   ("shop_settings", "web_key", "TEXT"),
@@ -122,6 +124,8 @@ mod tests {
       )
       .unwrap();
     assert_eq!((appointment.id, appointment.service_order_id), (1, None));
+    // An old appointment is not new (SS-279).
+    assert!(!appointment.is_new);
   }
 
   #[test]

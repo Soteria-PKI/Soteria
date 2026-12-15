@@ -16,4 +16,13 @@ export type Appointment = {
    * Id of linked service order (made from this appointment), if any.
    */
   serviceOrderId: number | null;
+  /**
+   * Id of appointment on web portal; `None` for one made on desktop.
+   */
+  webAppointmentId: number | null;
+  /**
+   * Inserted by a web sync and not opened yet (SS-279); opening its
+   * popover or its service order clears it.
+   */
+  isNew: boolean;
 };

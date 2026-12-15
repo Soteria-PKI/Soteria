@@ -140,6 +140,7 @@
     labours: [],
     assemblies: [],
     services: [],
+    isNew: false,
   });
 
   // Items, then labour, then assemblies, each sorted by name by the backend.

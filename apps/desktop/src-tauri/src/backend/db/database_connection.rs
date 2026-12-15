@@ -11,9 +11,9 @@ pub fn connect_database(database_path: &Path) -> Result<(), String> {
   let command = conn.execute("SELECT version FROM sale WHERE id = 1", ());
   if command.is_err() {
     let _ = conn.execute_batch(TEST_DATA);
+    // SS-266: test data comes after migration, so its lines get prices here.
+    super::so_price_migration::fill_missing_line_prices(&conn).map_err(|e| e.to_string())?;
   }
-  // SS-266: test data comes after migration, so its lines get prices here.
-  super::so_price_migration::fill_missing_line_prices(&conn).map_err(|e| e.to_string())?;
   Ok(())
 }
 

@@ -83,33 +83,19 @@ impl ServiceCatalogue {
 
     let description = Self::cleaned_description(desktop_service.description.as_deref());
     let category_name = Self::cleaned_description(desktop_service.category_name.as_deref());
-    let update_result = sqlx::query(
-      "UPDATE service SET \
-         name = $2, description = $3, category_name = $4, duration_minutes = $5, \
-         price = $6, desktop_version_id = $7, version_number = $8, \
-         is_active = is_active AND $9 \
-       WHERE desktop_service_id = $1",
-    )
-    .bind(desktop_service_id)
-    .bind(name)
-    .bind(&description)
-    .bind(&category_name)
-    .bind(desktop_service.duration_minutes)
-    .bind(desktop_service.price)
-    .bind(desktop_service.desktop_version_id)
-    .bind(desktop_service.version_number)
-    .bind(desktop_service.published)
-    .execute(&self.pool)
-    .await?;
-    if update_result.rows_affected() > 0 {
-      return Ok(());
-    }
-
+    // One statement: two saves of a new service at once can't both insert.
     sqlx::query(
       "INSERT INTO service \
          (desktop_service_id, name, description, category_name, duration_minutes, \
           price, desktop_version_id, version_number, is_active) \
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
+       ON CONFLICT (desktop_service_id) DO UPDATE SET \
+         name = EXCLUDED.name, description = EXCLUDED.description, \
+         category_name = EXCLUDED.category_name, \
+         duration_minutes = EXCLUDED.duration_minutes, price = EXCLUDED.price, \
+         desktop_version_id = EXCLUDED.desktop_version_id, \
+         version_number = EXCLUDED.version_number, \
+         is_active = service.is_active AND EXCLUDED.is_active",
     )
     .bind(desktop_service_id)
     .bind(name)

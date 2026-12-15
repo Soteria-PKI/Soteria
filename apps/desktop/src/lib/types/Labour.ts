@@ -2,7 +2,8 @@
 
 export type Labour = { id: number, sku: string | null, name: string, cost: number | null, price: number | null, duration: number | null, discountId: number | null, taxClassId: number | null, 
 /**
- * Archived (SS-264, `archive.rs`). Reads always give it. Create without it
- * makes an active record; generic `update` keeps stored value.
+ * Archived (SS-264, `archive.rs`). Reads always give it. Create always
+ * makes an active record; generic `update` keeps stored value, and
+ * `update_` command refuses an archived record.
  */
 archived?: boolean, };

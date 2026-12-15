@@ -122,6 +122,8 @@
   };
 
   const today = () => new Date().toISOString().slice(0, 10);
+  const errorText = (e: unknown) =>
+    e instanceof Error ? e.message : String(e);
 
   const blankOrder = (): CompleteServiceOrder => ({
     serviceOrder: {
@@ -423,6 +425,8 @@
   );
   /** Draft input of newest answer that counted. */
   let totalsFor = $state<string | null>(null);
+  /** Newest call failed; stays until a call works, old totals stay hidden. */
+  let totalsError = $state<string | null>(null);
   // Before totals of current draft are back, a new line has no price and
   // would print 0.
   const totalsReady = $derived(
@@ -441,10 +445,12 @@
         if (token !== totalsToken) return;
         totals = next;
         totalsFor = input;
+        totalsError = null;
         fillNewLines(next);
       })
       .catch((e) => {
-        if (token === totalsToken) console.error(e);
+        if (token !== totalsToken) return;
+        totalsError = errorText(e);
       });
   });
 
@@ -520,10 +526,11 @@
   // ---- Order from an appointment (SS-266, Q41) ------------------------------
 
   let appointments = $state<Appointment[]>([]);
+  let appointmentsError = $state<string | null>(null);
   onMount(() => {
     invoke<Appointment[]>("read_appointment")
       .then((a) => (appointments = a))
-      .catch((e) => console.error(e));
+      .catch((e) => (appointmentsError = errorText(e)));
   });
 
   // Appointment with a service made this order, but no published version
@@ -544,12 +551,15 @@
 
   // ---- Print quote and invoice (SS-266, Q40) --------------------------------
 
-  // Empty shop settings print no name and no address.
-  let shop = $state<ShopSettings>({ shopName: null, address: null });
+  // Empty shop settings print no name and no address. Null while they load
+  // or after a failed read: Print stays off, so no quote prints without its
+  // header.
+  let shop = $state<ShopSettings | null>(null);
+  let shopError = $state<string | null>(null);
   onMount(() => {
     invoke<ShopSettings>("read_shop_settings")
       .then((s) => (shop = s))
-      .catch((e) => console.error(e));
+      .catch((e) => (shopError = errorText(e)));
   });
   let shopDetailsOpen = $state(false);
 
@@ -948,9 +958,15 @@
       ? "Wait until current action ends"
       : !valid
         ? "Fix invalid fields first"
-        : !totalsReady
-          ? "Totals are loading"
-          : null,
+        : totalsError
+          ? "Totals could not be computed"
+          : shopError
+            ? "Print header could not be read"
+            : !totalsReady
+              ? "Totals are loading"
+              : !shop
+                ? "Shop details are loading"
+                : null,
   );
 
   // ---- Saving -------------------------------------------------------------
@@ -1121,6 +1137,16 @@
           {/if}
           {#if saveError}
             <Banner tone="error">{saveError}</Banner>
+          {/if}
+          {#if appointmentsError}
+            <Banner tone="error">
+              Appointments could not be read: {appointmentsError}
+            </Banner>
+          {/if}
+          {#if shopError && !isNew}
+            <Banner tone="error">
+              Print header could not be read, so Print is off: {shopError}
+            </Banner>
           {/if}
           {#if createdName}
             <Banner tone="success" ondismiss={() => (createdName = null)}>
@@ -1548,15 +1574,15 @@
         </form>
 
         <div class="so-side">
-          <OrderTotalsCard {totals} {showCost} />
+          <OrderTotalsCard {totals} error={totalsError} {showCost} />
         </div>
       </div>
 
       {#if !isNew}
         <OrderPrint
           title={locked ? "Invoice" : "Quote"}
-          shopName={shop.shopName?.trim() ?? ""}
-          address={shop.address?.trim() ?? ""}
+          shopName={shop?.shopName?.trim() ?? ""}
+          address={shop?.address?.trim() ?? ""}
           orderId={order.id}
           date={draft.dateCreated}
           customer={printCustomer}
@@ -1581,6 +1607,7 @@
   <ShopDetailsDialog
     onsaved={(settings) => {
       shop = settings;
+      shopError = null;
       shopDetailsOpen = false;
     }}
     oncancel={() => (shopDetailsOpen = false)}

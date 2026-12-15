@@ -2,26 +2,28 @@
   // Totals card of a service order (SS-266): Key-value rows (C17, plain).
   // Cost rows only with "Show cost" (Q39).
   import { formatMoney } from "$lib/services";
-  import {
-    moneyText,
-    percentText,
-    totalsRows,
-  } from "$lib/serviceOrderPrices";
+  import { moneyText, percentText, totalsRows } from "$lib/serviceOrderPrices";
   import type { OrderTotals } from "$lib/types/OrderTotals";
+  import Banner from "./Banner.svelte";
 
   let {
     totals,
+    error = null,
     showCost = false,
   }: {
     /** Null while first totals load. */
     totals: OrderTotals | null;
+    /** Last totals call failed: card shows it instead of old totals. */
+    error?: string | null;
     showCost?: boolean;
   } = $props();
 </script>
 
 <aside class="card card-pad-md totals-card">
   <h2 class="card-title">Totals</h2>
-  {#if totals}
+  {#if error}
+    <Banner tone="error">Totals could not be computed: {error}</Banner>
+  {:else if totals}
     <dl class="kv-rows">
       {#each totalsRows(totals) as row (row.key)}
         <div>

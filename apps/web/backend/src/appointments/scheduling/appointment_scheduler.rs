@@ -6,8 +6,8 @@ mod desktop_feed;
 mod queries;
 mod requests;
 
-/// Takes appointment requests from the desktop app and from customers on the
-/// web portal, lets staff decide on them, and lets customers cancel them. Its
+/// Takes appointment requests from customers on the web portal, lets staff
+/// decide on them, and lets customers cancel them. Its
 /// methods are split by purpose:
 ///
 /// - `requests.rs`: [`AppointmentScheduler::request`].
@@ -18,7 +18,6 @@ mod requests;
 /// - `desktop_feed.rs`: [`AppointmentScheduler::changed_since`].
 /// - `queries.rs`: [`AppointmentScheduler::list`],
 ///   [`AppointmentScheduler::find`],
-///   [`AppointmentScheduler::find_by_number`],
 ///   [`AppointmentScheduler::find_for_customer`] and
 ///   [`AppointmentScheduler::busy_slots`].
 #[derive(Debug, Clone)]

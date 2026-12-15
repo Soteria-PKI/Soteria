@@ -7,7 +7,7 @@ use crate::{
 };
 
 impl AppointmentScheduler {
-  /// Records a request from the desktop app or the web portal's booking page
+  /// Records a request from the web portal's booking page
   /// as a pending appointment, and creates or updates its customer (found by
   /// email).
   ///
@@ -85,7 +85,11 @@ mod tests {
   use sqlx::PgPool;
 
   use super::*;
-  use crate::{appointments::AppointmentStatus, staff::StaffRole, test_support::TestData};
+  use crate::{
+    appointments::{AppointmentLookup, AppointmentStatus},
+    staff::StaffRole,
+    test_support::TestData,
+  };
 
   #[sqlx::test]
   async fn records_a_pending_appointment(pool: PgPool) {
@@ -96,15 +100,13 @@ mod tests {
 
     let result = scheduler.request(&request).await.unwrap();
 
+    let lookup = AppointmentLookup {
+      appointment_number: result.appointment_number.clone(),
+      email: request.customer.email.clone(),
+    };
     assert_eq!(result.status, AppointmentStatus::Pending);
     assert!(result.appointment_number.starts_with("RDV-"));
-    assert_eq!(
-      scheduler
-        .find_by_number(&result.appointment_number)
-        .await
-        .unwrap(),
-      result
-    );
+    assert_eq!(scheduler.find_for_customer(&lookup).await.unwrap(), result);
   }
 
   #[sqlx::test]

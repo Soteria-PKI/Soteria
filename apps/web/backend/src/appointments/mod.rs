@@ -1,5 +1,5 @@
-//! Appointments: requested from the desktop app or by customers on the web
-//! portal's public pages, then approved or rejected by staff through
+//! Appointments: requested by customers on the web portal's public pages,
+//! then approved or rejected by staff through
 //! [`AppointmentScheduler`]. Customers can also cancel their own.
 
 mod appointment;

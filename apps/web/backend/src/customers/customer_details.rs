@@ -3,7 +3,7 @@ use ts_rs::TS;
 
 use crate::error::ApiError;
 
-/// Who an appointment is for, sent by the desktop app inside an
+/// Who an appointment is for, sent inside an
 /// [`AppointmentRequest`](crate::appointments::AppointmentRequest). The email
 /// identifies the customer: a later request with the same email updates their
 /// name and phone number.

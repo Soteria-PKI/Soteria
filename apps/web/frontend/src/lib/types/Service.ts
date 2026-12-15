@@ -15,7 +15,7 @@ description: string | null,
  */
 durationMinutes: number, 
 /**
- * Whether it can still be requested from the desktop app.
+ * Whether it is shown on the booking page.
  */
 isActive: boolean, 
 /**

@@ -1,4 +1,4 @@
-//! Customers: the people who request appointments from the desktop app.
+//! Customers: the people who request appointments on the web portal.
 
 mod customer_details;
 

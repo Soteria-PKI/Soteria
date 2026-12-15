@@ -4,8 +4,8 @@ use ts_rs::TS;
 
 use crate::customers::CustomerDetails;
 
-/// What the desktop app, or a customer on the web portal's booking page,
-/// sends to request an appointment
+/// What a customer on the web portal's booking page sends to request an
+/// appointment
 /// ([`AppointmentScheduler::request`](crate::appointments::AppointmentScheduler::request)).
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

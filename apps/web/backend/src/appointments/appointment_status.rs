@@ -7,7 +7,7 @@ use ts_rs::TS;
 #[serde(rename_all = "lowercase")]
 #[ts(export)]
 pub enum AppointmentStatus {
-  /// Waiting for a staff member. Every request from the desktop app starts
+  /// Waiting for a staff member. Every request starts
   /// here ([`AppointmentScheduler::request`](super::AppointmentScheduler::request)).
   Pending,
   /// Accepted by a staff member

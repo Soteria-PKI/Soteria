@@ -2,8 +2,8 @@
 import type { CustomerDetails } from "./CustomerDetails";
 
 /**
- * What the desktop app, or a customer on the web portal's booking page,
- * sends to request an appointment
+ * What a customer on the web portal's booking page sends to request an
+ * appointment
  * ([`AppointmentScheduler::request`](crate::appointments::AppointmentScheduler::request)).
  */
 export type AppointmentRequest = { serviceId: number, dateOccurring: string, customer: CustomerDetails, };

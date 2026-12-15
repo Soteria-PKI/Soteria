@@ -1,13 +1,13 @@
 use sqlx::PgPool;
 
-use super::{DesktopService, NewService, Service, ServiceUpdate};
+use super::{DesktopService, Service};
 use crate::error::ApiError;
 
 /// The longest a service can last: one day.
 pub const MAX_DURATION_MINUTES: i32 = 24 * 60;
 
-/// Manages the services customers can book: the desktop app lists the active
-/// ones, and administrators add and change them.
+/// Manages the services customers can book: the desktop app sends them, and
+/// administrators show or hide them on the booking page.
 #[derive(Debug, Clone)]
 pub struct ServiceCatalogue {
   pool: PgPool,
@@ -40,67 +40,23 @@ impl ServiceCatalogue {
     Ok(services)
   }
 
-  /// Adds a service, active from the start.
+  /// Shows the service on the booking page when `is_active`, hides it
+  /// otherwise.
   ///
   /// # Errors
   ///
-  /// [`ApiError::Validation`] when the name is empty or the duration isn't
-  /// between 1 and [`MAX_DURATION_MINUTES`].
-  pub async fn create(&self, new_service: &NewService) -> Result<Service, ApiError> {
-    let name = Self::checked_name(&new_service.name)?;
-    Self::check_duration(new_service.duration_minutes)?;
-
-    let description = Self::cleaned_description(new_service.description.as_deref());
-    let service = sqlx::query_as(
-      "INSERT INTO service (name, description, duration_minutes) VALUES ($1, $2, $3) \
-       RETURNING id, name, description, duration_minutes, is_active, \
-         price::float8 AS price, category_name, version_number",
-    )
-    .bind(name)
-    .bind(description)
-    .bind(new_service.duration_minutes)
-    .fetch_one(&self.pool)
-    .await?;
-
-    Ok(service)
-  }
-
-  /// Changes the fields given in `update`, leaving the others as they are.
-  ///
-  /// # Errors
-  ///
-  /// - [`ApiError::Validation`], as for [`ServiceCatalogue::create`].
-  /// - [`ApiError::NotFound`] when no service has this id.
-  pub async fn update(&self, service_id: i64, update: &ServiceUpdate) -> Result<Service, ApiError> {
-    let name = match &update.name {
-      Some(name) => Some(Self::checked_name(name)?),
-      None => None,
-    };
-    if let Some(duration_minutes) = update.duration_minutes {
-      Self::check_duration(duration_minutes)?;
+  /// [`ApiError::NotFound`] when no service has this id.
+  pub async fn set_availability(&self, service_id: i64, is_active: bool) -> Result<(), ApiError> {
+    let result = sqlx::query("UPDATE service SET is_active = $2 WHERE id = $1")
+      .bind(service_id)
+      .bind(is_active)
+      .execute(&self.pool)
+      .await?;
+    if result.rows_affected() == 0 {
+      return Err(ApiError::NotFound("service"));
     }
 
-    let is_description_updated = update.description.is_some();
-    let description = Self::cleaned_description(update.description.as_deref());
-    sqlx::query_as(
-      "UPDATE service SET \
-         name = COALESCE($2, name), \
-         description = CASE WHEN $3 THEN $4 ELSE description END, \
-         duration_minutes = COALESCE($5, duration_minutes), \
-         is_active = COALESCE($6, is_active) \
-       WHERE id = $1 \
-       RETURNING id, name, description, duration_minutes, is_active, \
-         price::float8 AS price, category_name, version_number",
-    )
-    .bind(service_id)
-    .bind(name)
-    .bind(is_description_updated)
-    .bind(description)
-    .bind(update.duration_minutes)
-    .bind(update.is_active)
-    .fetch_optional(&self.pool)
-    .await?
-    .ok_or(ApiError::NotFound("service"))
+    Ok(())
   }
 
   /// Adds or changes the service the desktop app knows as
@@ -231,32 +187,20 @@ mod tests {
   }
 
   #[sqlx::test]
-  async fn updates_only_the_given_fields(pool: PgPool) {
-    let catalogue = ServiceCatalogue::new(pool.clone());
-    let service_id = TestData::new(pool).service(60, true).await;
-    let update = ServiceUpdate {
-      duration_minutes: Some(90),
-      description: Some("  ".to_string()),
-      ..Default::default()
-    };
-
-    let service = catalogue.update(service_id, &update).await.unwrap();
-
-    assert_eq!(service.duration_minutes, 90);
-    assert_eq!(service.description, None);
-    assert_eq!(service.name, TestData::SERVICE_NAME);
-  }
-
-  #[sqlx::test]
   async fn refuses_invalid_durations(pool: PgPool) {
     let catalogue = ServiceCatalogue::new(pool);
-    let new_service = NewService {
+    let desktop_service = DesktopService {
       name: "Inspection".to_string(),
       description: None,
+      category_name: None,
       duration_minutes: 0,
+      price: 50.0,
+      desktop_version_id: 1,
+      version_number: 1,
+      published: true,
     };
 
-    let result = catalogue.create(&new_service).await;
+    let result = catalogue.save_from_desktop(1, &desktop_service).await;
 
     assert!(matches!(result, Err(ApiError::Validation(_))));
   }

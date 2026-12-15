@@ -14,7 +14,7 @@ pub struct Service {
   /// How long an appointment for it lasts, used to find overlapping
   /// appointments.
   pub duration_minutes: i32,
-  /// Whether it can still be requested from the desktop app.
+  /// Whether it is shown on the booking page.
   pub is_active: bool,
   /// The final price of the version sent by the desktop app
   /// ([`ServiceCatalogue::save_from_desktop`](super::ServiceCatalogue::save_from_desktop)).

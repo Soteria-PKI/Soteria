@@ -1,9 +1,10 @@
 //! The web backend of Soteria.
 //!
-//! The desktop app sends appointment requests to it (see
-//! [`routes::DesktopRoutes`]), and staff approve or reject them from the web
-//! portal (see [`routes::AppointmentRoutes`]). Everything is stored in
-//! PostgreSQL, using the migrations in `migrations/`.
+//! Customers request appointments on its public pages (see
+//! [`routes::PublicRoutes`]), staff approve or reject them from the web portal
+//! (see [`routes::AppointmentRoutes`]) and the desktop app sends its services
+//! and copies decided appointments (see [`routes::DesktopRoutes`]). Everything
+//! is stored in PostgreSQL, using the migrations in `migrations/`.
 
 pub mod app_state;
 pub mod appointments;

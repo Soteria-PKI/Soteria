@@ -7,17 +7,14 @@ use axum::{
 
 use crate::{
   app_state::AppState,
-  appointments::{
-    AppointmentRequest, AppointmentRequestResult, DesktopAppointmentFeed,
-    DesktopAppointmentFeedQuery,
-  },
+  appointments::{DesktopAppointmentFeed, DesktopAppointmentFeedQuery},
   auth::DesktopClient,
   error::ApiError,
   services::{DesktopService, Service},
 };
 
 /// `/api/desktop`: what the desktop app calls, with its API key, to send its
-/// services, request appointments, follow up on them and copy decided ones.
+/// services and copy decided appointments.
 pub struct DesktopRoutes;
 
 impl DesktopRoutes {
@@ -26,11 +23,7 @@ impl DesktopRoutes {
       .route("/ping", get(Self::ping))
       .route("/services", get(Self::services))
       .route("/services/{desktop_service_id}", put(Self::save_service))
-      .route(
-        "/appointments",
-        get(Self::appointments).post(Self::request_appointment),
-      )
-      .route("/appointments/{appointment_number}", get(Self::appointment))
+      .route("/appointments", get(Self::appointments))
   }
 
   /// `GET /ping`: lets the desktop app test its address and key.
@@ -96,43 +89,6 @@ impl DesktopRoutes {
 
     Ok(Json(feed))
   }
-
-  /// `POST /appointments` with an [`AppointmentRequest`].
-  ///
-  /// # Errors
-  ///
-  /// - [`ApiError::InvalidApiKey`] when the API key is missing or wrong.
-  /// - The same as
-  ///   [`AppointmentScheduler::request`](crate::appointments::AppointmentScheduler::request).
-  async fn request_appointment(
-    State(state): State<AppState>,
-    _desktop_client: DesktopClient,
-    Json(request): Json<AppointmentRequest>,
-  ) -> Result<(StatusCode, Json<AppointmentRequestResult>), ApiError> {
-    let result = state.scheduler().request(&request).await?;
-
-    Ok((StatusCode::CREATED, Json(result)))
-  }
-
-  /// `GET /appointments/{appointment_number}`: where a request is at.
-  ///
-  /// # Errors
-  ///
-  /// - [`ApiError::InvalidApiKey`] when the API key is missing or wrong.
-  /// - The same as
-  ///   [`AppointmentScheduler::find_by_number`](crate::appointments::AppointmentScheduler::find_by_number).
-  async fn appointment(
-    State(state): State<AppState>,
-    _desktop_client: DesktopClient,
-    Path(appointment_number): Path<String>,
-  ) -> Result<Json<AppointmentRequestResult>, ApiError> {
-    let result = state
-      .scheduler()
-      .find_by_number(&appointment_number)
-      .await?;
-
-    Ok(Json(result))
-  }
 }
 
 #[cfg(test)]
@@ -147,7 +103,7 @@ mod tests {
     appointments::AppointmentScheduler,
     auth::API_KEY_HEADER,
     routes::ApiRouter,
-    services::{Service, ServiceCatalogue, ServiceUpdate},
+    services::{Service, ServiceCatalogue},
     staff::StaffRole,
     test_support::TestData,
   };
@@ -227,12 +183,8 @@ mod tests {
   async fn updates_a_known_service_and_keeps_the_staff_switch(pool: PgPool) {
     put_service(pool.clone(), TestData::DESKTOP_API_KEY, 89.99, true).await;
     let service_id = all_services(pool.clone()).await[0].id;
-    let staff_switch_off = ServiceUpdate {
-      is_active: Some(false),
-      ..Default::default()
-    };
     ServiceCatalogue::new(pool.clone())
-      .update(service_id, &staff_switch_off)
+      .set_availability(service_id, false)
       .await
       .unwrap();
 

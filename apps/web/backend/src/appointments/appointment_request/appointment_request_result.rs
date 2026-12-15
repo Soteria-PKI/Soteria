@@ -4,12 +4,10 @@ use ts_rs::TS;
 
 use crate::appointments::AppointmentStatus;
 
-/// What the desktop app or the customer learns about a request: right after
-/// sending it
+/// What the customer learns about a request: right after sending it
 /// ([`AppointmentScheduler::request`](crate::appointments::AppointmentScheduler::request)),
 /// when following up on it
-/// ([`AppointmentScheduler::find_by_number`](crate::appointments::AppointmentScheduler::find_by_number),
-/// [`AppointmentScheduler::find_for_customer`](crate::appointments::AppointmentScheduler::find_for_customer)),
+/// ([`AppointmentScheduler::find_for_customer`](crate::appointments::AppointmentScheduler::find_for_customer)),
 /// and after cancelling it
 /// ([`AppointmentScheduler::cancel`](crate::appointments::AppointmentScheduler::cancel)).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, sqlx::FromRow, TS)]

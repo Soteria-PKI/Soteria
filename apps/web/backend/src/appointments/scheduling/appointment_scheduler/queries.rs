@@ -62,25 +62,6 @@ impl AppointmentScheduler {
       .ok_or(ApiError::NotFound("appointment"))
   }
 
-  /// Finds a request by the number given back to the desktop app.
-  ///
-  /// # Errors
-  ///
-  /// [`ApiError::NotFound`] when no appointment has this number.
-  pub async fn find_by_number(
-    &self,
-    appointment_number: &str,
-  ) -> Result<AppointmentRequestResult, ApiError> {
-    sqlx::query_as(
-      "SELECT appointment_number, date_occurring, status, rejection_reason \
-       FROM appointment WHERE appointment_number = $1",
-    )
-    .bind(appointment_number)
-    .fetch_optional(&self.pool)
-    .await?
-    .ok_or(ApiError::NotFound("appointment"))
-  }
-
   /// Finds a request for a customer on the web portal's tracking page, by its
   /// number and the email it was requested with.
   ///

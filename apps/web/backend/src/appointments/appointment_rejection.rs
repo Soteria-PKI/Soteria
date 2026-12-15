@@ -7,7 +7,7 @@ use ts_rs::TS;
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct AppointmentRejection {
-  /// Why it was rejected, shown to the customer through the desktop app.
+  /// Why it was rejected, shown to the customer on the tracking page.
   /// `None` when staff don't give a reason.
   #[ts(optional)]
   pub reason: Option<String>,

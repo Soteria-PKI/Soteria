@@ -6,7 +6,7 @@
  */
 export type AppointmentRejection = { 
 /**
- * Why it was rejected, shown to the customer through the desktop app.
+ * Why it was rejected, shown to the customer on the tracking page.
  * `None` when staff don't give a reason.
  */
 reason?: string, };

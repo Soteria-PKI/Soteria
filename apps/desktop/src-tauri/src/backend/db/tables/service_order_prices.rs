@@ -195,7 +195,7 @@ fn draft_totals(connection: &Connection, draft: &CompleteServiceOrderInput) -> R
 }
 
 /// Rounds dollars to cents.
-fn cents(amount: f64) -> f64 {
+pub(crate) fn cents(amount: f64) -> f64 {
   (amount * 100.0).round() / 100.0
 }
 

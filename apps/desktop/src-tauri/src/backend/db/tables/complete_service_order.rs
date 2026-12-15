@@ -30,7 +30,7 @@ use super::complete_assembly::{
 };
 use super::complete_service::{PRICE_EPSILON, newest_published_version};
 use super::crud_tables::{Assembly, Item, Labour, Service, ServiceOrder};
-use super::service_order_prices::{LinePrice, current_price, version_price};
+use super::service_order_prices::{LinePrice, cents, current_price, version_price};
 use crate::backend::db::service_migration::STATUS_VERSION;
 use rusqlite::{Connection, Error, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
@@ -985,9 +985,10 @@ pub(crate) fn stored_lines(connection: &Connection, id: i64) -> Result<StoredLin
 
 /// Lines of `order` with their frozen values: a line already in `stored`
 /// keeps its values, a new line gets current values (record) or price of its
-/// version (service, which must be newest published version). A unit price in input that differs from frozen price
-/// replaces it and sets "changed". Services left out of input: lines in
-/// `stored` stay as they are.
+/// version (service, which must be newest published version). A unit price
+/// in input (0 or more, rounded to cents) that differs from frozen price
+/// replaces it, sets "changed" and clears "estimated". Services left out of
+/// input: lines in `stored` stay as they are.
 pub(crate) fn resolve_lines(
   connection: &Connection,
   order: &CompleteServiceOrderInput,
@@ -1026,11 +1027,18 @@ pub(crate) fn resolve_lines(
         }
         None => current_price(connection, table, line.id)?,
       };
-      if let Some(unit_price) = line.unit_price
-        && (unit_price - price.unit_price).abs() >= PRICE_EPSILON
-      {
-        price.unit_price = unit_price;
-        price.price_changed = true;
+      if let Some(unit_price) = line.unit_price {
+        if !unit_price.is_finite() || unit_price < 0.0 {
+          return Err(Error::ToSqlConversionFailure(
+            format!("The price of {table} {} must be 0 or more", line.id).into(),
+          ));
+        }
+        let unit_price = cents(unit_price);
+        if (unit_price - price.unit_price).abs() >= PRICE_EPSILON {
+          price.unit_price = unit_price;
+          price.price_changed = true;
+          price.price_estimated = false;
+        }
       }
       resolved.push(ResolvedLine {
         table,
@@ -1891,6 +1899,57 @@ mod tests {
     // Left out: line keeps its hand price.
     save(&connection, vec![line(2, 1)], vec![]);
     assert_eq!(item_price(&connection, 2), changed);
+  }
+
+  #[test]
+  fn hand_price_must_be_0_or_more_and_is_rounded_to_cents() {
+    let connection = seeded();
+    let input = |unit_price| CompleteServiceOrderInput {
+      service_order: read(&connection, 1).service_order,
+      items: vec![ServiceOrderLineInput {
+        id: 2,
+        quantity: 1,
+        unit_price: Some(unit_price),
+      }],
+      labours: vec![],
+      assemblies: vec![],
+      services: None,
+    };
+    for bad in [-0.01, f64::NAN, f64::INFINITY] {
+      let error = update(&connection, &input(bad)).unwrap_err().to_string();
+      assert!(error.contains("must be 0 or more"), "{error}");
+    }
+    update(&connection, &input(12.346)).unwrap();
+    assert_eq!(item_price(&connection, 2).unit_price, 12.35);
+    update(&connection, &input(0.0)).unwrap();
+    assert_eq!(item_price(&connection, 2).unit_price, 0.0);
+  }
+
+  #[test]
+  fn hand_change_clears_estimated() {
+    let connection = seeded();
+    connection
+      .execute(
+        "UPDATE junc_service_order_item SET unit_price = 5.0, price_estimated = 1",
+        (),
+      )
+      .unwrap();
+    let priced = |unit_price| ServiceOrderLineInput {
+      id: 1,
+      quantity: 2,
+      unit_price: Some(unit_price),
+    };
+    // Same price: still estimated.
+    save(&connection, vec![priced(5.0)], vec![]);
+    let same = item_price(&connection, 1);
+    assert_eq!((same.price_changed, same.price_estimated), (false, true));
+
+    save(&connection, vec![priced(7.0)], vec![]);
+    let changed = item_price(&connection, 1);
+    assert_eq!(
+      (changed.unit_price, changed.price_changed, changed.price_estimated),
+      (7.0, true, false)
+    );
   }
 
   #[test]

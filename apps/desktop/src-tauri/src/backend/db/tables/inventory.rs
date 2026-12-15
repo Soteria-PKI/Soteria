@@ -544,7 +544,7 @@ pub(crate) fn create_for_order(
       item_box.name = item_box.name.trim().to_string();
       item_box.sku = trimmed(item_box.sku);
       item_box.quantity = Some(0);
-      let id = sql(item_box.insert(connection))?;
+      let id = insert_box(connection, &item_box)?;
       (Some(VendorLinkOwner::ItemBox(id)), id)
     }
     OrderRecord::Labour(mut labour) => {
@@ -1455,6 +1455,19 @@ mod order_record_tests {
       create(&connection, item("fit"), None),
       Err(SKU_IN_USE.into())
     );
+  }
+
+  #[test]
+  fn box_with_archived_item_inside_is_refused() {
+    let connection = database();
+    connection
+      .execute("UPDATE item SET archived = 1 WHERE id = 1", ())
+      .unwrap();
+    assert_eq!(
+      create(&connection, item_box(Some(1), Some(10)), link(1, 40.0)).unwrap_err(),
+      "Pad is archived."
+    );
+    assert_eq!(count(&connection, "SELECT COUNT(*) FROM item_box"), 0);
   }
 
   #[test]

@@ -85,9 +85,15 @@ pub(crate) fn usage(
        FROM junc_service_{table} AS line JOIN service ON service.id = line.service_id
        WHERE line.{table}_id = ?1 AND service.status_id = {STATUS_VERSION}"
     ))?;
+    // An order counts once, with a line of this record or a service line
+    // whose version has it as a part.
     usage.service_orders = count(&format!(
-      "SELECT COUNT(DISTINCT service_order_id) FROM junc_service_order_{table}
-       WHERE {table}_id = ?1"
+      "SELECT COUNT(*) FROM service_order AS so
+       WHERE EXISTS (SELECT 1 FROM junc_service_order_{table} AS line
+                     WHERE line.service_order_id = so.id AND line.{table}_id = ?1)
+          OR EXISTS (SELECT 1 FROM junc_service_order_service AS line
+                       JOIN junc_service_{table} AS part ON part.service_id = line.service_id
+                     WHERE line.service_order_id = so.id AND part.{table}_id = ?1)"
     ))?;
   }
   if matches!(kind, InventoryType::Item | InventoryType::ItemBox) {
@@ -658,6 +664,25 @@ mod tests {
     assert_eq!(usage(&connection, Labour, 1).unwrap().service_orders, 1);
     assert_eq!(usage(&connection, Assembly, 1).unwrap().service_orders, 1);
     assert!(unused(&connection, ItemBox, 1));
+  }
+
+  #[test]
+  fn counts_service_orders_with_record_as_part_of_service_line() {
+    let connection = database();
+    run(
+      &connection,
+      "INSERT INTO junc_service_item (service_id, item_id, quantity) VALUES (3, 1, 2);
+       INSERT INTO junc_service_labour (service_id, labour_id, quantity) VALUES (3, 1, 1);
+       INSERT INTO service_order (id, date_created) VALUES (3, '2026-01-03');
+       INSERT INTO junc_service_order_service (service_order_id, service_id, quantity)
+         VALUES (1, 3, 1), (2, 3, 1);
+       INSERT INTO junc_service_order_item (service_order_id, item_id) VALUES (1, 1), (3, 1);",
+    );
+    // Order 1 has item 1 on a line and in its service: counted once.
+    assert_eq!(usage(&connection, Item, 1).unwrap().service_orders, 3);
+    assert_eq!(usage(&connection, Labour, 1).unwrap().service_orders, 2);
+    assert_eq!(usage(&connection, Item, 2).unwrap().service_orders, 0);
+    assert_eq!(usage(&connection, Assembly, 1).unwrap().service_orders, 0);
   }
 
   #[test]

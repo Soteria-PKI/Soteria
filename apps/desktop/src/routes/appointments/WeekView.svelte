@@ -83,6 +83,11 @@
               onselect(entry.row, e.currentTarget.getBoundingClientRect());
             }}
           >
+            {#if entry.row.appointment.isNew}
+              <span class="status-pill status-pill-awaiting status-pill-inline"
+                >New</span
+              >
+            {/if}
             {entryLabel(entry.row)}
           </button>
         {/each}

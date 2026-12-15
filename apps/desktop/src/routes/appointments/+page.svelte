@@ -203,6 +203,22 @@
     setView("week");
   }
 
+  // Opening a popover clears "New" (SS-279). Row is a $state proxy, so list
+  // and calendar update without a reload.
+  async function select(row: AppointmentRow, box: DOMRect) {
+    selected = { row, box };
+
+    if (!row.appointment.isNew) return;
+
+    try {
+      await invoke("mark_appointment_seen", { id: row.appointment.id });
+      row.appointment.isNew = false;
+    } catch (e) {
+      // "New" stays shown until next open; nothing else depends on it.
+      console.error(e);
+    }
+  }
+
   // Delete removes appointment only; its service order stays (SS-248).
   let deleting = $state<AppointmentRow | null>(null);
   let deleteBusy = $state(false);
@@ -398,6 +414,8 @@
               {@render sortHeader("time", "Time")}
               <th class="col-customer">Customer</th>
               <th class="col-service">Service</th>
+              <!-- No header text (approved design): "New" pill speaks for itself -->
+              <th class="col-new" aria-label="New"></th>
               <th class="col-booked">Booked on</th>
               <th class="col-order">Service order</th>
               <th class="col-action" aria-label="Actions"></th>
@@ -426,6 +444,11 @@
                 <td>{r.appointment.timeOccurring}</td>
                 <td>{r.customerName ?? "—"}</td>
                 <td>{r.serviceName ?? "—"}</td>
+                <td>
+                  {#if r.appointment.isNew}
+                    <span class="status-pill status-pill-awaiting">New</span>
+                  {/if}
+                </td>
                 <td>{r.appointment.dateTaken}</td>
                 <td>
                   {#if href}
@@ -446,7 +469,7 @@
               </tr>
             {:else}
               <tr>
-                <td colspan="8" class="list-message">
+                <td colspan="9" class="list-message">
                   {#if loadError && !loading}
                     {@render errorBanner(loadError)}
                   {:else}
@@ -469,7 +492,7 @@
           {anchor}
           {today}
           selectedId={selected?.row.appointment.id ?? null}
-          onselect={(row, box) => (selected = { row, box })}
+          onselect={select}
           onmore={showWeekOf}
         />
       {:else}
@@ -477,7 +500,7 @@
           {byDate}
           {anchor}
           selectedId={selected?.row.appointment.id ?? null}
-          onselect={(row, box) => (selected = { row, box })}
+          onselect={select}
         />
       {/if}
     </div>
@@ -566,6 +589,7 @@
 
   .col-number,
   .col-time,
+  .col-new,
   .col-action {
     width: var(--table-col-narrow-width);
   }

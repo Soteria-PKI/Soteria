@@ -208,13 +208,19 @@ The build writes the program to `target/release/` and the installers to `target/
 
 | System | Program | Installers in `target/release/bundle/` |
 | --- | --- | --- |
-| Linux | `target/release/soteria` | `deb/`, `rpm/` and `appimage/` |
+| Linux | `target/release/soteria` | `deb/` and `rpm/` |
 | Windows | `target\release\soteria.exe` | `msi/` (`.msi`) and `nsis/` (`-setup.exe`) |
 | macOS | `target/release/soteria` | `macos/Soteria.app` and `dmg/` (`.dmg`) |
 
 **Check:** the program file of the table is there, and `target/release/bundle/` has at least one installer folder.
 
-If the build makes the program but one installer fails (for example the AppImage on NixOS), you can use the program file in step 9.
+If the build makes the program but one installer fails, you can use the program file in step 9.
+
+On NixOS, run the build in a shell with the Tauri libraries (tested on 2026-12-14):
+
+```bash
+nix-shell -p pkg-config gtk3 webkitgtk_4_1 libsoup_3 openssl glib cairo pango gdk-pixbuf atk --run "moon run desktop:build-app"
+```
 
 ## 9. Start the built app with a fresh database
 
@@ -242,7 +248,13 @@ Start the app:
 ./target/release/soteria
 ```
 
-You can also install the `.deb` or `.rpm` file, or start the `.AppImage` file.
+On NixOS, start it in a shell with the libraries (tested on 2026-12-14):
+
+```bash
+nix-shell -p gtk3 webkitgtk_4_1 libsoup_3 openssl glib --run ./target/release/soteria
+```
+
+On Debian or Ubuntu you can also install the `.deb` file, and on Fedora the `.rpm` file.
 
 ### Windows (PowerShell)
 

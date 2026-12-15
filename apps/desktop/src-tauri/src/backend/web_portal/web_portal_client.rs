@@ -1,10 +1,10 @@
 use std::time::Duration;
 
-use reqwest::{Client, Request, Response, StatusCode};
+use reqwest::{Client, Request, RequestBuilder, Response, StatusCode};
 use rusqlite::Connection;
-use serde::{Deserialize, de::DeserializeOwned};
+use serde::Deserialize;
 
-use super::PortalService;
+use super::ServicePush;
 use crate::backend::db::tables::shop_settings::{self, WebSettings};
 
 /// The header in which the API key is sent, checked by the web backend.
@@ -86,16 +86,23 @@ impl WebPortalClient {
     }
   }
 
-  /// The services that can be requested.
+  /// Creates or updates service `desktop_service_id` (a working copy) on web
+  /// portal (`PUT /api/desktop/services/{id}`, 204).
   ///
   /// # Errors
   ///
-  /// Fails when key is wrong, web portal cannot be reached, or its answer
-  /// cannot be read.
-  pub async fn list_services(&self) -> Result<Vec<PortalService>, String> {
-    let request = self.http.get(self.url("/services"));
+  /// Fails as [`WebPortalClient::send`].
+  pub async fn push_service(
+    &self,
+    desktop_service_id: i64,
+    body: &ServicePush,
+  ) -> Result<(), String> {
+    let request = self
+      .http
+      .put(self.url(&format!("/services/{desktop_service_id}")))
+      .json(body);
 
-    self.send(request).await
+    self.send(request).await.map(|_| ())
   }
 
   /// # Errors
@@ -120,16 +127,14 @@ impl WebPortalClient {
     format!("{}/api/desktop{path}", self.base_url)
   }
 
-  /// Sends a request with the API key and reads the answer as `T`.
+  /// Sends a request with API key. An answer outside 2xx is an error.
   ///
   /// # Errors
   ///
-  /// Returns a message that can be shown to the user when:
-  ///
-  /// - the web portal can't be reached;
-  /// - the web portal refuses the request (see [`WebPortalClient::error_message`]);
-  /// - the answer can't be read as `T`.
-  async fn send<T: DeserializeOwned>(&self, request: reqwest::RequestBuilder) -> Result<T, String> {
+  /// Returns a message that can be shown to user when web portal
+  /// can't be reached or refuses request (see
+  /// [`WebPortalClient::error_message`]).
+  async fn send(&self, request: RequestBuilder) -> Result<Response, String> {
     let response = request
       .header(API_KEY_HEADER, &self.api_key)
       .send()
@@ -139,10 +144,7 @@ impl WebPortalClient {
       return Err(Self::error_message(response).await);
     }
 
-    response
-      .json()
-      .await
-      .map_err(|e| format!("The web portal's answer can't be read: {e}"))
+    Ok(response)
   }
 
   /// The message of an error response, or its status when it has none.

@@ -151,7 +151,6 @@ pub fn run() {
       backend::account::read_password_requirements,
       backend::account::create_account,
       backend::account::login,
-      web_portal_commands::list_portal_services,
       web_portal_commands::test_web_connection,
     })
     .run(tauri::generate_context!())

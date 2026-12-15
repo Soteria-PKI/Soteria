@@ -40,6 +40,28 @@ pub(crate) const ALREADY_ARCHIVED: &str = "This record is already archived.";
 
 pub(crate) const NOT_ARCHIVED: &str = "This record is not archived.";
 
+/// Error of a change to an archived record.
+pub(crate) const ARCHIVED_RECORD: &str = "This record is archived. Restore it to change it.";
+
+/// Refuses a change to record `id` of `table` (item, item_box, labour or
+/// assembly) while it is archived. An unknown record passes: callers give
+/// their own error for it.
+pub(crate) fn refuse_archived(connection: &Connection, table: &str, id: i64) -> Result<(), String> {
+  let archived: Option<bool> = sql(
+    connection
+      .query_row(
+        &format!("SELECT archived FROM {table} WHERE id = ?1"),
+        (id,),
+        |row| row.get(0),
+      )
+      .optional(),
+  )?;
+  if archived == Some(true) {
+    return Err(ARCHIVED_RECORD.into());
+  }
+  Ok(())
+}
+
 /// Archives record `id` of type `kind`, in one transaction. Refused for an
 /// item on an active assembly. An assembly with kits in stock needs
 /// `kit_choice`; stock of other types stays as it is.
@@ -660,7 +682,7 @@ mod tests {
     assert_eq!(json[0]["assembly"]["archived"], false);
   }
 
-  /// A form sends a record without `archived`: create makes it active, and
+  /// Create makes an active record, whatever a form sends in `archived`, and
   /// a generic update keeps an archived record archived.
   #[test]
   fn generic_writes_do_not_change_archived() {
@@ -681,6 +703,89 @@ mod tests {
       .query_row("SELECT name FROM item WHERE id = 2", (), |row| row.get(0))
       .unwrap();
     assert_eq!(name, "Clip 2");
+
+    // A sent `archived: true` does not archive a new record.
+    let mut archived_sent = sent;
+    archived_sent.archived = true;
+    archived_sent.sku = Some("I9".into());
+    let new_id = archived_sent.insert(&connection).unwrap();
+    assert!(!archived(&connection, ItemType, new_id));
+  }
+
+  /// `update_` commands use `update_active`; other commands their own check.
+  #[test]
+  fn archived_record_refuses_changes() {
+    use super::super::inventory::{NewInventoryRecord, change_type, save_box};
+    let connection = database();
+    run(&connection, |c| archive(c, ItemType, 2, None)).unwrap();
+    run(&connection, |c| archive(c, BoxType, 1, None)).unwrap();
+    run(&connection, |c| archive(c, LabourType, 1, None)).unwrap();
+
+    let read_item = |id: i64| {
+      connection
+        .query_row("SELECT * FROM item WHERE id = ?1", (id,), Item::from_row)
+        .unwrap()
+    };
+    let mut clip = read_item(2);
+    clip.name = "Clip 2".into();
+    assert_eq!(
+      clip.update_active(&connection).unwrap_err(),
+      ARCHIVED_RECORD
+    );
+    let mut labour = connection
+      .query_row("SELECT * FROM labour WHERE id = 1", (), Labour::from_row)
+      .unwrap();
+    labour.name = "Fit 2".into();
+    assert_eq!(
+      labour.update_active(&connection).unwrap_err(),
+      ARCHIVED_RECORD
+    );
+    let mut old_kit = connection
+      .query_row(
+        "SELECT * FROM assembly WHERE id = 2",
+        (),
+        Assembly::from_row,
+      )
+      .unwrap();
+    old_kit.name = "Older kit".into();
+    assert_eq!(
+      old_kit.update_active(&connection).unwrap_err(),
+      ARCHIVED_RECORD
+    );
+    let mut clip_box = connection
+      .query_row("SELECT * FROM item_box WHERE id = 1", (), ItemBox::from_row)
+      .unwrap();
+    clip_box.name = "Clip box 2".into();
+    assert_eq!(
+      run(&connection, |c| save_box(c, &clip_box)).unwrap_err(),
+      ARCHIVED_RECORD
+    );
+    assert_eq!(read_item(2).name, "Clip");
+
+    // Item 3 is unused and has no stock.
+    run(&connection, |c| archive(c, ItemType, 3, None)).unwrap();
+    let moved = run(&connection, |c| {
+      change_type(
+        c,
+        ItemType,
+        3,
+        NewInventoryRecord::Assembly(complete_assembly::CompleteAssemblyInput {
+          assembly: Assembly {
+            sku: Some("I3".into()),
+            name: "Nut".into(),
+            ..Default::default()
+          },
+          items: Vec::new(),
+        }),
+      )
+    });
+    assert_eq!(moved.unwrap_err(), ARCHIVED_RECORD);
+
+    // An active record still saves.
+    let mut pad = read_item(1);
+    pad.name = "Pad 2".into();
+    assert_eq!(pad.update_active(&connection), Ok(1));
+    assert_eq!(read_item(1).name, "Pad 2");
   }
 
   /// An open purchase order with an archived box still receives it.

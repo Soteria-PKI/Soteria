@@ -1,6 +1,7 @@
 //! Rules shared by the 4 inventory types: item, box, labour and assembly.
 //! Ids repeat across their 4 tables, so a record is a type and an id.
 
+use super::archive::refuse_archived;
 use super::complete_assembly::{self, CompleteAssemblyInput};
 use super::complete_service::{in_transaction, open, sql};
 use super::complete_service_order::orders_holding_assembly;
@@ -186,6 +187,7 @@ pub(crate) fn change_type(
       .optional(),
   )?
   .ok_or_else(|| format!("{table} {id} not found"))?;
+  refuse_archived(connection, table, id)?;
   if sql(usage(connection, kind, id))?.total() > 0 {
     return Err("This record is in use, so its type cannot change".into());
   }
@@ -339,8 +341,8 @@ pub(crate) fn create_box(item_box: ItemBox) -> Result<(), String> {
   in_transaction(|connection| insert_box(connection, &item_box).map(|_| ()))
 }
 
-/// Saves a box, as generic `update_item_box` does, but refused when it gets an archived
-/// item inside (SS-264).
+/// Saves a box, as generic `update_item_box` does: refused while it is archived,
+/// and when it gets an archived item inside (SS-264).
 #[tauri::command]
 pub(crate) fn update_box(item_box: ItemBox) -> Result<(), String> {
   in_transaction(|connection| save_box(connection, &item_box))
@@ -353,7 +355,7 @@ pub(crate) fn insert_box(connection: &Connection, item_box: &ItemBox) -> Result<
 
 pub(crate) fn save_box(connection: &Connection, item_box: &ItemBox) -> Result<(), String> {
   refuse_archived_box_item(connection, item_box, Some(item_box.id))?;
-  sql(item_box.update(connection))?;
+  item_box.update_active(connection)?;
   Ok(())
 }
 

@@ -129,8 +129,9 @@ pub mod no_delete {
       pub(crate) quantity: Option<i64>,
       /// Low-stock threshold; empty = none.
       pub(crate) low_stock_at: Option<i64>,
-      /// Archived (SS-264, `archive.rs`). Reads always give it. Create without it
-      /// makes an active record; generic `update` keeps stored value.
+      /// Archived (SS-264, `archive.rs`). Reads always give it. Create always
+      /// makes an active record; generic `update` keeps stored value, and
+      /// `update_` command refuses an archived record.
       #[serde(default)]
       #[ts(as = "Option<bool>", optional)]
       pub(crate) archived: bool,
@@ -146,8 +147,9 @@ pub mod no_delete {
       pub(crate) tax_class_id: Option<i64>,
       /// Low-stock threshold; empty = none.
       pub(crate) low_stock_at: Option<i64>,
-      /// Archived (SS-264, `archive.rs`). Reads always give it. Create without it
-      /// makes an active record; generic `update` keeps stored value.
+      /// Archived (SS-264, `archive.rs`). Reads always give it. Create always
+      /// makes an active record; generic `update` keeps stored value, and
+      /// `update_` command refuses an archived record.
       #[serde(default)]
       #[ts(as = "Option<bool>", optional)]
       pub(crate) archived: bool,
@@ -165,8 +167,9 @@ pub mod no_delete {
       pub(crate) tax_class_id: Option<i64>,
       /// Low-stock threshold; empty = none.
       pub(crate) low_stock_at: Option<i64>,
-      /// Archived (SS-264, `archive.rs`). Reads always give it. Create without it
-      /// makes an active record; generic `update` keeps stored value.
+      /// Archived (SS-264, `archive.rs`). Reads always give it. Create always
+      /// makes an active record; generic `update` keeps stored value, and
+      /// `update_` command refuses an archived record.
       #[serde(default)]
       #[ts(as = "Option<bool>", optional)]
       pub(crate) archived: bool,
@@ -180,8 +183,9 @@ pub mod no_delete {
       pub(crate) duration: Option<i64>,
       pub(crate) discount_id: Option<i64>,
       pub(crate) tax_class_id: Option<i64>,
-      /// Archived (SS-264, `archive.rs`). Reads always give it. Create without it
-      /// makes an active record; generic `update` keeps stored value.
+      /// Archived (SS-264, `archive.rs`). Reads always give it. Create always
+      /// makes an active record; generic `update` keeps stored value, and
+      /// `update_` command refuses an archived record.
       #[serde(default)]
       #[ts(as = "Option<bool>", optional)]
       pub(crate) archived: bool,

@@ -3,6 +3,7 @@
 //! `read_tags` reads all tags with their links; only `set_tags` writes tags
 //! and links (type change of a record moves its links, `inventory.rs`).
 
+use super::archive::refuse_archived;
 use super::complete_service::{in_transaction, open, sql};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -136,6 +137,7 @@ fn replace(connection: &Connection, owner: TagOwner, names: &[String]) -> Result
   if !exists {
     return Err(format!("{table} {id} not found"));
   }
+  refuse_archived(connection, table, id)?;
 
   // Lowest id wins if old rows have one name 2 times.
   let mut known: HashMap<String, i64> = HashMap::new();
@@ -367,6 +369,24 @@ mod tests {
     let connection = database();
     assert!(set(&connection, TagOwner::Labour(9), &["New"]).is_err());
     assert!(set(&connection, TagOwner::ItemBox(9), &[]).is_err());
+    assert_eq!(tag_names(&connection), vec!["Brakes", "Engine", "  "]);
+  }
+
+  #[test]
+  fn refuses_archived_owner_and_changes_nothing() {
+    use crate::backend::db::tables::archive::ARCHIVED_RECORD;
+    let connection = database();
+    connection
+      .execute("UPDATE item SET archived = 1 WHERE id = 1", ())
+      .unwrap();
+    assert_eq!(
+      set(&connection, TagOwner::Item(1), &["New"]).unwrap_err(),
+      ARCHIVED_RECORD
+    );
+    assert_eq!(
+      names_of(&connection, TagOwner::Item(1)),
+      vec!["Brakes", "Engine"]
+    );
     assert_eq!(tag_names(&connection), vec!["Brakes", "Engine", "  "]);
   }
 

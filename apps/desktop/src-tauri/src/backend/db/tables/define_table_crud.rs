@@ -32,6 +32,8 @@
 ///   pub(crate) fn from_row(row: &Row) -> Result<Self, Error> {}
 ///   pub(crate) fn insert(&self, connection: &Connection) -> Result<i64, Error> {} // new id
 ///   pub(crate) fn update(&self, connection: &Connection) -> Result<usize, Error> {} // rows changed
+///   // update, refused for an archived record (SS-264); `update_appointment` uses it
+///   pub(crate) fn update_active(&self, connection: &Connection) -> Result<usize, String> {}
 /// }
 /// ```
 ///
@@ -94,28 +96,36 @@ macro_rules! define_table_crud {
             Ok(Self { id, $($k,)+ })
           }
 
-          /// Inserts this row (ignoring `id`) and returns the new id.
+          /// Inserts this row (ignoring `id`) and returns the new id. Columns in
+          /// `SKIPPED_ON_WRITE` get their default value.
           pub(crate) fn insert(&self, connection: &Connection) -> Result<i64, Error> {
-            let params: Vec<String> = (1..=Self::COLUMNS.len()).map(|i| format!("?{i}")).collect();
+            let values: Vec<&dyn ToSql> = vec![$(&self.$k),+];
+            let (columns, params): (Vec<&str>, Vec<&dyn ToSql>) = Self::COLUMNS
+              .iter()
+              .zip(values)
+              .filter(|(column, _)| !SKIPPED_ON_WRITE.contains(column))
+              .map(|(column, value)| (*column, value))
+              .unzip();
+            let numbers: Vec<String> = (1..=columns.len()).map(|i| format!("?{i}")).collect();
             let command = format!(
               "INSERT INTO {} ({}) VALUES ({})",
               Self::TABLE,
-              Self::COLUMNS.join(","),
-              params.join(",")
+              columns.join(","),
+              numbers.join(",")
             );
 
-            connection.execute(&command, ($(&self.$k,)+))?;
+            connection.execute(&command, params_from_iter(params))?;
             Ok(connection.last_insert_rowid())
           }
 
           /// Updates the row with this `id`. Returns the number of rows changed.
-          /// Columns in `KEPT_ON_UPDATE` keep their stored value.
+          /// Columns in `SKIPPED_ON_WRITE` keep their stored value.
           pub(crate) fn update(&self, connection: &Connection) -> Result<usize, Error> {
             let values: Vec<&dyn ToSql> = vec![$(&self.$k),+];
             let (fields, params): (Vec<String>, Vec<&dyn ToSql>) = Self::COLUMNS
               .iter()
               .zip(values)
-              .filter(|(column, _)| !KEPT_ON_UPDATE.contains(column))
+              .filter(|(column, _)| !SKIPPED_ON_WRITE.contains(column))
               .enumerate()
               .map(|(i, (column, value))| (format!("{column} = ?{}", i + 1), value))
               .unzip();
@@ -127,6 +137,19 @@ macro_rules! define_table_crud {
             );
 
             connection.execute(&command, params_from_iter(params))
+          }
+
+          /// [`update`](Self::update) of `update_` command: refused for an
+          /// archived record, in a table with an `archived` column (SS-264).
+          pub(crate) fn update_active(&self, connection: &Connection) -> Result<usize, String> {
+            if Self::COLUMNS.contains(&"archived") {
+              $crate::backend::db::tables::archive::refuse_archived(
+                connection,
+                Self::TABLE,
+                self.id,
+              )?;
+            }
+            self.update(connection).map_err(|error| error.to_string())
           }
         }
 
@@ -175,12 +198,9 @@ macro_rules! define_table_crud {
 
         #[tauri::command]
         pub(crate) fn [<update_ $table_name: snake>](with: $table_name) -> Result<(), String> {
-          err_wrap(|| {
-            let connection: Connection = Connection::open("soteria-db")?;
-            with.update(&connection)?;
-            connection.close().map_err(|(_, v)| v)?;
-            Ok(())
-          })
+          let connection = err_wrap(|| Connection::open("soteria-db"))?;
+          with.update_active(&connection)?;
+          err_wrap(|| connection.close().map_err(|(_, v)| v))
         }
 
         #[tauri::command]
@@ -197,9 +217,10 @@ macro_rules! define_table_crud {
     )+
 
     /// Columns that only their own commands write (SS-264: `archived`, see
-    /// `archive.rs`). A form that sends a record without them changes nothing.
+    /// `archive.rs`): create gives them their default value, update keeps
+    /// stored value, whatever a form sends.
     #[allow(dead_code)]
-    const KEPT_ON_UPDATE: &[&str] = &["archived"];
+    const SKIPPED_ON_WRITE: &[&str] = &["archived"];
 
     fn err_wrap<T, F>(cb: F) -> Result<T, String>
     where

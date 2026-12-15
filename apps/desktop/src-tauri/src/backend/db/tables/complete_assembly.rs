@@ -11,6 +11,7 @@
 //!
 //! Build and unbuild move stock between items and kits (`assembly.quantity`).
 
+use super::archive::refuse_archived;
 use super::complete_service::{in_transaction, open, sql};
 use super::complete_service_order::orders_holding_assembly;
 use super::crud_tables::{Assembly, Item};
@@ -224,6 +225,7 @@ fn update(connection: &Connection, input: CompleteAssemblyInput) -> Result<(), S
   if !exists {
     return Err(not_found(id));
   }
+  refuse_archived(connection, Assembly::TABLE, id)?;
   refuse_new_archived_items(connection, Some(id), &input.items)?;
   check_sku_free(
     connection,
@@ -381,8 +383,8 @@ fn write_cost(connection: &Connection, id: i64) -> Result<(), String> {
 
 /// Builds `quantity` kits of assembly `id`: takes their items from stock and
 /// adds kits to `assembly.quantity`. Refused when an item is short, with one
-/// `"<item>: <needed> needed, <stock> in stock"` per short item. Returns new
-/// kit stock.
+/// `"<item>: <needed> needed, <stock> in stock"` per short item, and for an
+/// archived assembly. Returns new kit stock.
 #[tauri::command]
 pub(crate) fn build_assembly(id: i64, quantity: i64) -> Result<i64, String> {
   in_transaction(|connection| build(connection, id, quantity))
@@ -390,10 +392,17 @@ pub(crate) fn build_assembly(id: i64, quantity: i64) -> Result<i64, String> {
 
 /// Unbuilds `quantity` kits of assembly `id`: takes kits from
 /// `assembly.quantity` and gives their items back to stock. Refused above
-/// kit stock. Returns new kit stock.
+/// kit stock and for an archived assembly. Returns new kit stock.
 #[tauri::command]
 pub(crate) fn unbuild_assembly(id: i64, quantity: i64) -> Result<i64, String> {
-  in_transaction(|connection| unbuild(connection, id, quantity))
+  in_transaction(|connection| unbuild_active(connection, id, quantity))
+}
+
+/// Unbuild of Unbuild button. Archive and delete use [`unbuild`]: an
+/// assembly can lose its kits as it is archived.
+fn unbuild_active(connection: &Connection, id: i64, quantity: i64) -> Result<i64, String> {
+  refuse_archived(connection, Assembly::TABLE, id)?;
+  unbuild(connection, id, quantity)
 }
 
 /// One item of an assembly recipe, with its stock. Empty line quantity counts
@@ -458,6 +467,7 @@ pub(crate) fn kit_stock(connection: &Connection, id: i64) -> Result<(String, i64
 
 fn build(connection: &Connection, id: i64, quantity: i64) -> Result<i64, String> {
   check_quantity(quantity)?;
+  refuse_archived(connection, Assembly::TABLE, id)?;
   let (_, stock) = kit_stock(connection, id)?;
   let parts = parts(connection, id)?;
   if parts.is_empty() {
@@ -1032,6 +1042,27 @@ mod tests {
       .map(|l| (l.item.id, l.quantity))
       .collect();
     assert_eq!(lines, vec![(1, 3)]);
+  }
+
+  #[test]
+  fn archived_assembly_refuses_save_and_kit_moves() {
+    use crate::backend::db::tables::archive::ARCHIVED_RECORD;
+    let connection = database();
+    let id = kit(&connection, Some(2), Some(10), Some(5));
+    connection
+      .execute("UPDATE assembly SET archived = 1 WHERE id = ?1", (id,))
+      .unwrap();
+    let mut renamed = input(vec![line(1, 2), line(2, 1)]);
+    renamed.assembly.id = id;
+    renamed.assembly.name = "Other kit".into();
+    assert_eq!(update(&connection, renamed).unwrap_err(), ARCHIVED_RECORD);
+    assert_eq!(one(&connection, id).assembly.name, "Brake kit");
+    assert_eq!(build(&connection, id, 1).unwrap_err(), ARCHIVED_RECORD);
+    assert_eq!(
+      unbuild_active(&connection, id, 1).unwrap_err(),
+      ARCHIVED_RECORD
+    );
+    assert_eq!(stocks(&connection, id), (Some(2), Some(10), Some(5)));
   }
 
   #[test]

@@ -232,6 +232,8 @@
 
   // The dropdown options are only needed when the form is editable.
   let optionsLoaded = false;
+  /** Pickers and "New item…" need vendors, items and boxes. */
+  let optionsReady = $state(false);
   $effect(() => {
     if (!editable || optionsLoaded) return;
     optionsLoaded = true;
@@ -261,6 +263,7 @@
             vendorSku: l.vendorSku,
           })),
         ];
+        optionsReady = true;
       })
       .catch((e) => {
         optionsLoaded = false;
@@ -471,7 +474,8 @@
   let createdName = $state<string | null>(null);
 
   /**
-   * Line of a created item or box at top, quantity 1, cost of dialog. With a
+   * Line of a created item or box at top of its kind (items before boxes, as
+   * a read gives them), quantity 1, cost of dialog. With a
    * vendor, record has a link to it, so picker lists it under that vendor.
    */
   function addCreated(created: CreatedRecord) {
@@ -497,7 +501,11 @@
       quantity: 1,
       cost: record.cost,
       received: null,
+      archived: false,
     });
+    draft.lines.sort(
+      (a, b) => Number(a.kind === "itemBox") - Number(b.kind === "itemBox"),
+    );
     createdName = record.name;
   }
 
@@ -725,7 +733,7 @@
         <button
           type="button"
           class="btn btn-secondary btn-sm"
-          disabled={saving}
+          disabled={saving || !optionsReady}
           onclick={() => (newItemOpen = true)}
         >
           <Icon name="plus" size="sm" />

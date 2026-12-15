@@ -430,6 +430,7 @@
       name: record.name,
       sku: record.sku,
       quantity: 1,
+      archived: false,
     });
     draft.lines.sort((a, b) => KINDS.indexOf(a.kind) - KINDS.indexOf(b.kind));
     createdName = record.name;

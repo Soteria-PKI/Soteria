@@ -39,6 +39,9 @@ pub(crate) fn prepare(conn: &Connection) -> rusqlite::Result<()> {
 
   // SS-266: frozen prices of service order lines.
   super::so_price_migration::migrate_service_order_prices(conn)?;
+
+  // Plan 011: web portal connection.
+  super::web_sync_migration::migrate_web_sync(conn)?;
   Ok(())
 }
 

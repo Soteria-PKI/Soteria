@@ -33,6 +33,9 @@ pub mod db {
   /// Frozen prices of service order lines (SS-266).
   pub mod so_price_migration;
 
+  /// Web appointment id, sent service version and web settings (plan 011).
+  pub mod web_sync_migration;
+
   /// Table modules.
   pub mod tables {
     /// Table definitions.
@@ -72,7 +75,8 @@ pub mod db {
     /// Frozen prices of service order lines (SS-266).
     pub mod service_order_prices;
 
-    /// Shop name and address for printed quotes (SS-266).
+    /// Shop name and address for printed quotes (SS-266), and web portal
+    /// address and key (plan 011).
     pub mod shop_settings;
 
     /// Archive, restore and delete of items, boxes, labour and assemblies, and
@@ -81,7 +85,7 @@ pub mod db {
   }
 }
 
-/// Requesting appointments from the web portal, which staff approve or reject.
+/// HTTP client of web portal (plan 011): address and key from shop settings.
 pub mod web_portal;
 
 /// Utility modules.

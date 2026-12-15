@@ -7,7 +7,7 @@ pub use backend::db::{
     shop_settings, tags, vendor_links,
   },
 };
-use backend::web_portal::{WebPortalClient, web_portal_commands};
+use backend::web_portal::web_portal_commands;
 use std::fs;
 use tauri::Manager;
 
@@ -16,7 +16,6 @@ pub fn run() {
   tauri::Builder::default()
     .plugin(tauri_plugin_opener::init())
     .plugin(tauri_plugin_dialog::init())
-    .manage(WebPortalClient::from_build_env())
     .setup(|app| {
       let mut database_path = app.path().app_data_dir()?;
       println!("{:?}", database_path);
@@ -133,6 +132,9 @@ pub fn run() {
       // SS-266: service order prices.
       shop_settings::read_shop_settings,
       shop_settings::update_shop_settings,
+      // Plan 011: web portal connection.
+      shop_settings::read_web_settings,
+      shop_settings::update_web_settings,
       complete_service_order::reset_service_order_prices,
       service_order_prices::read_service_order_totals,
       // SS-264: archive, restore, delete; reads without archived records.
@@ -150,8 +152,7 @@ pub fn run() {
       backend::account::create_account,
       backend::account::login,
       web_portal_commands::list_portal_services,
-      web_portal_commands::request_portal_appointment,
-      web_portal_commands::read_portal_appointment_status,
+      web_portal_commands::test_web_connection,
     })
     .run(tauri::generate_context!())
     .expect("error while running tauri application");

@@ -24,6 +24,7 @@
   import NewItemDialog, {
     type CreatedRecord,
   } from "$lib/components/NewItemDialog.svelte";
+  import OrderTotalsCard from "$lib/components/OrderTotalsCard.svelte";
   import PageHeader from "$lib/components/PageHeader.svelte";
   import Select, { type SelectOption } from "$lib/components/Select.svelte";
   import { formatMoney } from "$lib/services";
@@ -50,6 +51,7 @@
   import type { LinePrice } from "$lib/types/LinePrice";
   import type { ServicePart } from "$lib/types/ServicePart";
   import type { PartKind } from "$lib/types/PartKind";
+  import type { OrderTotals } from "$lib/types/OrderTotals";
   import type { Employee } from "$lib/types/Employee";
   import type { Customer } from "$lib/types/Customer";
   import type { StockCheck } from "$lib/types/StockCheck";
@@ -420,6 +422,33 @@
       draft.lines.every(lineValid) &&
       draft.services.every(lineValid),
   );
+
+  // ---- Totals (SS-266) ----------------------------------------------------
+
+  // Rust computes totals of draft as it would save it (taxes per tax class).
+  let totals = $state<OrderTotals | null>(null);
+  let totalsToken = 0;
+  const totalsInput = $derived(
+    order && draft ? JSON.stringify(toInput(order.id, draft)) : null,
+  );
+
+  // Waits for a short pause in typing; a later answer wins over an earlier one.
+  $effect(() => {
+    const input = totalsInput;
+    if (input === null) return;
+    const token = ++totalsToken;
+    const timer = setTimeout(async () => {
+      try {
+        const next = await invoke<OrderTotals>("read_service_order_totals", {
+          order: JSON.parse(input),
+        });
+        if (token === totalsToken) totals = next;
+      } catch (e) {
+        if (token === totalsToken) console.error(e);
+      }
+    }, 150);
+    return () => clearTimeout(timer);
+  });
 
   // ---- Adding and removing lines ----------------------------------------
 
@@ -877,402 +906,411 @@
       />
       <Banner tone="error">{error}</Banner>
     {:else if complete && order && draft}
-      <PageHeader
-        backHref={back.href}
-        backLabel={back.label}
-        title={isNew ? "New service order" : `Service order #${order.id}`}
-      >
-        {#snippet status()}
-          {#if !isNew && savedStatus}
-            <span class="status-pill {variant ? `status-pill-${variant}` : ''}">
-              {savedStatus}
-            </span>
-          {/if}
-        {/snippet}
-        {#snippet actions()}
-          {#if !locked}
-            <button
-              type="button"
-              class="btn btn-danger"
-              disabled={saving || stockBusy}
-              onclick={cancel}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              form="so-form"
-              class="btn btn-success"
-              disabled={saving || stockBusy || !valid || (!isNew && !dirty)}
-            >
-              {saving ? "Saving…" : isNew ? "Create" : "Save"}
-            </button>
-          {/if}
-        {/snippet}
-      </PageHeader>
-
-      {#if locked}
-        <Banner tone="info">
-          This service order is finished and can no longer be changed.
-        </Banner>
-      {/if}
-      {#if saveError}
-        <Banner tone="error">{saveError}</Banner>
-      {/if}
-      {#if createdName}
-        <Banner tone="success" ondismiss={() => (createdName = null)}>
-          {createdName} created and added.
-        </Banner>
-      {/if}
-
-      <form
-        id="so-form"
-        onsubmit={(e) => {
-          e.preventDefault();
-          save();
-        }}
-      >
-        <!-- A disabled fieldset makes every input in it read-only at once. -->
-        <fieldset disabled={locked}>
-          <div class="card card-pad-md">
-            <dl>
-              <dt><label class="input-label" for="so-status">Status</label></dt>
-              <dd>
-                <Select
-                  id="so-status"
-                  options={statusOptions}
-                  value={draft.statusId}
-                  disabled={locked}
-                  onchange={(v) => changeStatus(Number(v))}
-                />
-              </dd>
-
-              <dt>
-                <label class="input-label" for="so-date-created">
-                  Creation date
-                </label>
-              </dt>
-              <dd>
-                <span class="date-field">
-                  <input
-                    id="so-date-created"
-                    class="form-input"
-                    aria-invalid={draft.dateCreated.trim() === "" ||
-                      badDates.dateCreated}
-                    type="date"
-                    max={MAX_DATE}
-                    bind:value={draft.dateCreated}
-                    oninput={checkDate("dateCreated")}
-                    onchange={checkDate("dateCreated")}
-                    onblur={checkDate("dateCreated")}
-                    required
-                  />
-                  <span class="date-field-icon">
-                    <Icon name="calendar" size="sm" />
-                  </span>
+      <div class="so-body">
+        <div class="so-top">
+          <PageHeader
+            backHref={back.href}
+            backLabel={back.label}
+            title={isNew ? "New service order" : `Service order #${order.id}`}
+          >
+            {#snippet status()}
+              {#if !isNew && savedStatus}
+                <span class="status-pill {variant ? `status-pill-${variant}` : ''}">
+                  {savedStatus}
                 </span>
-              </dd>
-
-              <dt>
-                <label class="input-label" for="so-date-due">Due date</label>
-              </dt>
-              <dd>
-                <span class="date-field">
-                  <input
-                    id="so-date-due"
-                    class="form-input"
-                    aria-invalid={badDates.dateDue}
-                    type="date"
-                    max={MAX_DATE}
-                    bind:value={draft.dateDue}
-                    oninput={checkDate("dateDue")}
-                    onchange={checkDate("dateDue")}
-                    onblur={checkDate("dateDue")}
-                  />
-                  <span class="date-field-icon">
-                    <Icon name="calendar" size="sm" />
-                  </span>
-                </span>
-              </dd>
-
-              <dt>
-                <label class="input-label" for="so-employee">Employee</label>
-              </dt>
-              <dd>
-                <Select
-                  id="so-employee"
-                  options={employeeOptions}
-                  value={draft.employeeId}
-                  disabled={locked}
-                  onchange={(v) => {
-                    if (draft) draft.employeeId = v === null ? null : Number(v);
-                  }}
-                />
-              </dd>
-
-              <dt>
-                <label class="input-label" for="so-customer">Customer</label>
-              </dt>
-              <dd>
-                <Select
-                  id="so-customer"
-                  options={customerOptions}
-                  value={draft.customerId}
-                  disabled={locked}
-                  onchange={(v) => {
-                    if (draft) draft.customerId = v === null ? null : Number(v);
-                  }}
-                />
-              </dd>
-            </dl>
-          </div>
-
-          <!-- Contents table has its own card look; add line sits on top, so
-               large orders need no scrolling to add a line. -->
-          <div class="contents-card">
-            <div class="contents-head">
-              <h2 class="card-title">Contents</h2>
+              {/if}
+            {/snippet}
+            {#snippet actions()}
               {#if !locked}
                 <button
                   type="button"
-                  class="btn btn-secondary btn-sm"
+                  class="btn btn-danger"
                   disabled={saving || stockBusy}
-                  onclick={() => (newItemOpen = true)}
+                  onclick={cancel}
                 >
-                  <Icon name="plus" size="sm" />
-                  New item…
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  form="so-form"
+                  class="btn btn-success"
+                  disabled={saving || stockBusy || !valid || (!isNew && !dirty)}
+                >
+                  {saving ? "Saving…" : isNew ? "Create" : "Save"}
                 </button>
               {/if}
+            {/snippet}
+          </PageHeader>
+
+          {#if locked}
+            <Banner tone="info">
+              This service order is finished and can no longer be changed.
+            </Banner>
+          {/if}
+          {#if saveError}
+            <Banner tone="error">{saveError}</Banner>
+          {/if}
+          {#if createdName}
+            <Banner tone="success" ondismiss={() => (createdName = null)}>
+              {createdName} created and added.
+            </Banner>
+          {/if}
+        </div>
+
+        <form
+          id="so-form"
+          class="so-main"
+          onsubmit={(e) => {
+            e.preventDefault();
+            save();
+          }}
+        >
+          <!-- A disabled fieldset makes every input in it read-only at once. -->
+          <fieldset disabled={locked}>
+            <div class="card card-pad-md">
+              <dl>
+                <dt><label class="input-label" for="so-status">Status</label></dt>
+                <dd>
+                  <Select
+                    id="so-status"
+                    options={statusOptions}
+                    value={draft.statusId}
+                    disabled={locked}
+                    onchange={(v) => changeStatus(Number(v))}
+                  />
+                </dd>
+
+                <dt>
+                  <label class="input-label" for="so-date-created">
+                    Creation date
+                  </label>
+                </dt>
+                <dd>
+                  <span class="date-field">
+                    <input
+                      id="so-date-created"
+                      class="form-input"
+                      aria-invalid={draft.dateCreated.trim() === "" ||
+                        badDates.dateCreated}
+                      type="date"
+                      max={MAX_DATE}
+                      bind:value={draft.dateCreated}
+                      oninput={checkDate("dateCreated")}
+                      onchange={checkDate("dateCreated")}
+                      onblur={checkDate("dateCreated")}
+                      required
+                    />
+                    <span class="date-field-icon">
+                      <Icon name="calendar" size="sm" />
+                    </span>
+                  </span>
+                </dd>
+
+                <dt>
+                  <label class="input-label" for="so-date-due">Due date</label>
+                </dt>
+                <dd>
+                  <span class="date-field">
+                    <input
+                      id="so-date-due"
+                      class="form-input"
+                      aria-invalid={badDates.dateDue}
+                      type="date"
+                      max={MAX_DATE}
+                      bind:value={draft.dateDue}
+                      oninput={checkDate("dateDue")}
+                      onchange={checkDate("dateDue")}
+                      onblur={checkDate("dateDue")}
+                    />
+                    <span class="date-field-icon">
+                      <Icon name="calendar" size="sm" />
+                    </span>
+                  </span>
+                </dd>
+
+                <dt>
+                  <label class="input-label" for="so-employee">Employee</label>
+                </dt>
+                <dd>
+                  <Select
+                    id="so-employee"
+                    options={employeeOptions}
+                    value={draft.employeeId}
+                    disabled={locked}
+                    onchange={(v) => {
+                      if (draft) draft.employeeId = v === null ? null : Number(v);
+                    }}
+                  />
+                </dd>
+
+                <dt>
+                  <label class="input-label" for="so-customer">Customer</label>
+                </dt>
+                <dd>
+                  <Select
+                    id="so-customer"
+                    options={customerOptions}
+                    value={draft.customerId}
+                    disabled={locked}
+                    onchange={(v) => {
+                      if (draft) draft.customerId = v === null ? null : Number(v);
+                    }}
+                  />
+                </dd>
+              </dl>
             </div>
-            <table class="data-table contents-table">
-              <!-- Fixed column widths; Name fills rest. -->
-              <colgroup>
-                <col />
-                <col class="col-changed" />
-                <col class="col-qty" />
-                <col class="col-price" />
-                <col class="col-money" />
-                <col class="col-money" />
-                {#if !locked}<col class="col-action" />{/if}
-              </colgroup>
-              <thead>
-                <tr>
-                  <!-- Changed column has no header: Name header spans it. -->
-                  <th colspan="2">Name</th>
-                  <th class="col-qty">Qty</th>
-                  <th class="col-price" class:cell-money={locked}>
-                    Unit price
-                  </th>
-                  <th class="cell-money">Discount</th>
-                  <th class="cell-money">Total</th>
-                  {#if !locked}<th class="col-action"></th>{/if}
-                </tr>
-              </thead>
-              <tbody>
+
+            <!-- Contents table has its own card look; add line sits on top, so
+                 large orders need no scrolling to add a line. -->
+            <div class="contents-card">
+              <div class="contents-head">
+                <h2 class="card-title">Contents</h2>
                 {#if !locked}
-                  <tr class="add-row">
-                    <td colspan="2">
-                      <Select
-                        ariaLabel="Item, labour or assembly to add"
-                        placeholder="Add an item, labour or assembly…"
-                        options={lineOptions}
-                        value={newLine || null}
-                        onchange={(v) => (newLine = v === null ? "" : String(v))}
-                      />
-                    </td>
-                    <td class="col-qty">
-                      <input
-                        class="form-input qty-input-sm"
-                        type="number"
-                        min="1"
-                        step="1"
-                        aria-label="Quantity to add"
-                        aria-invalid={!quantityValid(newLineQuantity)}
-                        bind:value={newLineQuantity}
-                        onkeydown={(e) => {
-                          // Enter adds the line instead of submitting the form.
-                          if (e.key === "Enter") {
-                            e.preventDefault();
-                            addLine();
-                          }
-                        }}
-                      />
-                    </td>
-                    <td colspan="3"></td>
-                    <td class="col-action">
-                      <button
-                        type="button"
-                        class="btn btn-secondary btn-sm"
-                        disabled={!canAdd || stockBusy}
-                        onclick={addLine}
-                      >
-                        Add
-                      </button>
-                    </td>
-                  </tr>
+                  <button
+                    type="button"
+                    class="btn btn-secondary btn-sm"
+                    disabled={saving || stockBusy}
+                    onclick={() => (newItemOpen = true)}
+                  >
+                    <Icon name="plus" size="sm" />
+                    New item…
+                  </button>
                 {/if}
-                {#each draft.services as service, index (service.versionId)}
+              </div>
+              <table class="data-table contents-table">
+                <!-- Fixed column widths; Name fills rest. -->
+                <colgroup>
+                  <col />
+                  <col class="col-changed" />
+                  <col class="col-qty" />
+                  <col class="col-price" />
+                  <col class="col-money" />
+                  <col class="col-money" />
+                  {#if !locked}<col class="col-action" />{/if}
+                </colgroup>
+                <thead>
                   <tr>
-                    <td>
-                      <span class="cell-primary-text">
-                        {service.name}{service.versionNumber === null
-                          ? ""
-                          : ` · v${service.versionNumber}`}
-                      </span>
-                      <span class="cell-sub-text line-sub">
-                        Service · {service.parts.length}
-                        {service.parts.length === 1 ? "part" : "parts"}
-                      </span>
-                    </td>
-                    {@render changedCell(service)}
-                    <td class="col-qty">
-                      {#if locked}
-                        {service.quantity}
-                      {:else}
+                    <!-- Changed column has no header: Name header spans it. -->
+                    <th colspan="2">Name</th>
+                    <th class="col-qty">Qty</th>
+                    <th class="col-price" class:cell-money={locked}>
+                      Unit price
+                    </th>
+                    <th class="cell-money">Discount</th>
+                    <th class="cell-money">Total</th>
+                    {#if !locked}<th class="col-action"></th>{/if}
+                  </tr>
+                </thead>
+                <tbody>
+                  {#if !locked}
+                    <tr class="add-row">
+                      <td colspan="2">
+                        <Select
+                          ariaLabel="Item, labour or assembly to add"
+                          placeholder="Add an item, labour or assembly…"
+                          options={lineOptions}
+                          value={newLine || null}
+                          onchange={(v) => (newLine = v === null ? "" : String(v))}
+                        />
+                      </td>
+                      <td class="col-qty">
                         <input
                           class="form-input qty-input-sm"
-                          aria-invalid={!quantityValid(service.quantity)}
                           type="number"
                           min="1"
                           step="1"
-                          aria-label="Quantity of {service.name}"
-                          bind:value={draft.services[index].quantity}
+                          aria-label="Quantity to add"
+                          aria-invalid={!quantityValid(newLineQuantity)}
+                          bind:value={newLineQuantity}
+                          onkeydown={(e) => {
+                            // Enter adds the line instead of submitting the form.
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              addLine();
+                            }
+                          }}
                         />
-                      {/if}
-                    </td>
-                    {@render priceCells(service)}
-                    {#if !locked}
+                      </td>
+                      <td colspan="3"></td>
                       <td class="col-action">
                         <button
                           type="button"
-                          class="icon-btn icon-btn-ghost icon-btn-xs"
-                          aria-label="Remove {service.name}"
-                          title="Remove"
-                          onclick={() => removeService(index)}
+                          class="btn btn-secondary btn-sm"
+                          disabled={!canAdd || stockBusy}
+                          onclick={addLine}
                         >
-                          <Icon name="close" size="xs" />
+                          Add
                         </button>
                       </td>
-                    {/if}
-                  </tr>
-                  {#each service.parts as part (`${part.kind}:${part.id}`)}
-                    <tr class="part-row">
-                      <td>
-                        <span class="cell-primary-text">↳ {part.name}</span>
-                        <span class="cell-sub-text line-sub part-sub"
-                          >{`    ${PART_LABEL[part.kind]}${part.sku?.trim() ? ` · ${part.sku.trim()}` : ""}`}</span
-                        >
-                      </td>
-                      <td></td>
-                      <td class="col-qty">
-                        {part.quantity * (service.quantity ?? 0)}
-                      </td>
-                      <td colspan={locked ? 3 : 4}></td>
                     </tr>
+                  {/if}
+                  {#each draft.services as service, index (service.versionId)}
+                    <tr>
+                      <td>
+                        <span class="cell-primary-text">
+                          {service.name}{service.versionNumber === null
+                            ? ""
+                            : ` · v${service.versionNumber}`}
+                        </span>
+                        <span class="cell-sub-text line-sub">
+                          Service · {service.parts.length}
+                          {service.parts.length === 1 ? "part" : "parts"}
+                        </span>
+                      </td>
+                      {@render changedCell(service)}
+                      <td class="col-qty">
+                        {#if locked}
+                          {service.quantity}
+                        {:else}
+                          <input
+                            class="form-input qty-input-sm"
+                            aria-invalid={!quantityValid(service.quantity)}
+                            type="number"
+                            min="1"
+                            step="1"
+                            aria-label="Quantity of {service.name}"
+                            bind:value={draft.services[index].quantity}
+                          />
+                        {/if}
+                      </td>
+                      {@render priceCells(service)}
+                      {#if !locked}
+                        <td class="col-action">
+                          <button
+                            type="button"
+                            class="icon-btn icon-btn-ghost icon-btn-xs"
+                            aria-label="Remove {service.name}"
+                            title="Remove"
+                            onclick={() => removeService(index)}
+                          >
+                            <Icon name="close" size="xs" />
+                          </button>
+                        </td>
+                      {/if}
+                    </tr>
+                    {#each service.parts as part (`${part.kind}:${part.id}`)}
+                      <tr class="part-row">
+                        <td>
+                          <span class="cell-primary-text">↳ {part.name}</span>
+                          <span class="cell-sub-text line-sub part-sub"
+                            >{`    ${PART_LABEL[part.kind]}${part.sku?.trim() ? ` · ${part.sku.trim()}` : ""}`}</span
+                          >
+                        </td>
+                        <td></td>
+                        <td class="col-qty">
+                          {part.quantity * (service.quantity ?? 0)}
+                        </td>
+                        <td colspan={locked ? 3 : 4}></td>
+                      </tr>
+                    {/each}
                   {/each}
-                {/each}
-                {#each draft.lines as line, index (lineKey(line.kind, line.id))}
-                  <tr>
-                    <td>
-                      <span class="line-name">
-                        <span class="line-title">
-                          <span class="cell-primary-text">{line.name}</span>
-                          {#if line.archived}
+                  {#each draft.lines as line, index (lineKey(line.kind, line.id))}
+                    <tr>
+                      <td>
+                        <span class="line-name">
+                          <span class="line-title">
+                            <span class="cell-primary-text">{line.name}</span>
+                            {#if line.archived}
+                              <span class="status-text status-text-awaiting"
+                                >Archived</span
+                              >
+                            {/if}
+                          </span>
+                          {#if lineNeedsReorder(line, neededKeys, kitParts)}
                             <span class="status-text status-text-awaiting"
-                              >Archived</span
+                              >Reorder</span
                             >
                           {/if}
                         </span>
-                        {#if lineNeedsReorder(line, neededKeys, kitParts)}
-                          <span class="status-text status-text-awaiting"
-                            >Reorder</span
-                          >
-                        {/if}
-                      </span>
-                      <span class="cell-sub-text line-sub">
-                        {KIND_LABEL[line.kind]}{line.sku?.trim()
-                          ? ` · ${line.sku.trim()}`
-                          : ""}
-                      </span>
-                    </td>
-                    {@render changedCell(line)}
-                    <td class="col-qty">
-                      {#if locked}
-                        {line.quantity}
-                      {:else}
-                        <input
-                          class="form-input qty-input-sm"
-                          aria-invalid={!quantityValid(line.quantity)}
-                          type="number"
-                          min="1"
-                          step="1"
-                          aria-label="Quantity of {line.name}"
-                          bind:value={draft.lines[index].quantity}
-                          onfocus={() => (quantityBefore = line.quantity)}
-                          onchange={() => checkRaise(line)}
-                        />
-                      {/if}
-                    </td>
-                    {@render priceCells(line)}
-                    {#if !locked}
-                      <td class="col-action">
-                        <button
-                          type="button"
-                          class="icon-btn icon-btn-ghost icon-btn-xs"
-                          aria-label="Remove {line.name}"
-                          title="Remove"
-                          onclick={() => removeLine(index)}
-                        >
-                          <Icon name="close" size="xs" />
-                        </button>
+                        <span class="cell-sub-text line-sub">
+                          {KIND_LABEL[line.kind]}{line.sku?.trim()
+                            ? ` · ${line.sku.trim()}`
+                            : ""}
+                        </span>
                       </td>
-                    {/if}
-                  </tr>
-                {/each}
-                {#if draft.services.length === 0 && draft.lines.length === 0}
-                  <tr class="state-row">
-                    <td colspan={locked ? 6 : 7}>
-                      <p class="empty-state">Nothing on this order yet.</p>
-                    </td>
-                  </tr>
-                {/if}
-              </tbody>
-            </table>
-          </div>
+                      {@render changedCell(line)}
+                      <td class="col-qty">
+                        {#if locked}
+                          {line.quantity}
+                        {:else}
+                          <input
+                            class="form-input qty-input-sm"
+                            aria-invalid={!quantityValid(line.quantity)}
+                            type="number"
+                            min="1"
+                            step="1"
+                            aria-label="Quantity of {line.name}"
+                            bind:value={draft.lines[index].quantity}
+                            onfocus={() => (quantityBefore = line.quantity)}
+                            onchange={() => checkRaise(line)}
+                          />
+                        {/if}
+                      </td>
+                      {@render priceCells(line)}
+                      {#if !locked}
+                        <td class="col-action">
+                          <button
+                            type="button"
+                            class="icon-btn icon-btn-ghost icon-btn-xs"
+                            aria-label="Remove {line.name}"
+                            title="Remove"
+                            onclick={() => removeLine(index)}
+                          >
+                            <Icon name="close" size="xs" />
+                          </button>
+                        </td>
+                      {/if}
+                    </tr>
+                  {/each}
+                  {#if draft.services.length === 0 && draft.lines.length === 0}
+                    <tr class="state-row">
+                      <td colspan={locked ? 6 : 7}>
+                        <p class="empty-state">Nothing on this order yet.</p>
+                      </td>
+                    </tr>
+                  {/if}
+                </tbody>
+              </table>
+            </div>
 
-          <div class="card card-pad-md">
-            <dl>
-              <dt>
-                <label class="input-label" for="so-notes-internal">
-                  Internal notes
-                </label>
-              </dt>
-              <dd>
-                <input
-                  id="so-notes-internal"
-                  class="form-input"
-                  placeholder="Only internal"
-                  bind:value={draft.notesInternal}
-                />
-              </dd>
+            <div class="card card-pad-md">
+              <dl>
+                <dt>
+                  <label class="input-label" for="so-notes-internal">
+                    Internal notes
+                  </label>
+                </dt>
+                <dd>
+                  <input
+                    id="so-notes-internal"
+                    class="form-input"
+                    placeholder="Only internal"
+                    bind:value={draft.notesInternal}
+                  />
+                </dd>
 
-              <dt>
-                <label class="input-label" for="so-notes-receipt">
-                  Receipt notes
-                </label>
-              </dt>
-              <dd>
-                <input
-                  id="so-notes-receipt"
-                  class="form-input"
-                  placeholder="Appears on receipts"
-                  bind:value={draft.notesReceipt}
-                />
-              </dd>
-            </dl>
-          </div>
-        </fieldset>
-      </form>
+                <dt>
+                  <label class="input-label" for="so-notes-receipt">
+                    Receipt notes
+                  </label>
+                </dt>
+                <dd>
+                  <input
+                    id="so-notes-receipt"
+                    class="form-input"
+                    placeholder="Appears on receipts"
+                    bind:value={draft.notesReceipt}
+                  />
+                </dd>
+              </dl>
+            </div>
+          </fieldset>
+        </form>
+
+        <div class="so-side">
+          <OrderTotalsCard {totals} />
+        </div>
+      </div>
     {/if}
   </div>
 </section>
@@ -1378,6 +1416,48 @@
     flex-direction: column;
     gap: var(--space-16);
   }
+  /* Detail with panel (SS-266): header, Banners and tools over main column;
+     Totals card at side panel width starts at Order card. */
+  .so-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--layout-side-panel-width);
+    grid-template-areas:
+      "top ."
+      "main side";
+    gap: var(--space-16) var(--space-24);
+    align-items: start;
+  }
+  .so-top {
+    grid-area: top;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-16);
+    min-width: 0;
+  }
+  .so-main {
+    grid-area: main;
+    min-width: 0;
+  }
+  .so-side {
+    grid-area: side;
+  }
+  /* Main column needs 824 for 2 form columns (see dl below): sidebar 240 +
+     gutters 32 + scrollbar 12 + 824 + gap 24 + panel 280 = 1412. Narrower
+     window: Totals card goes under Notes, right-aligned. */
+  @media (max-width: 1411px) {
+    .so-body {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas:
+        "top"
+        "main"
+        "side";
+    }
+    .so-side {
+      justify-self: end;
+      width: var(--layout-side-panel-width);
+    }
+  }
+
   /* The fieldset only groups the inputs; it has no look of its own. */
   fieldset {
     display: flex;
